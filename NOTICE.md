@@ -8,7 +8,8 @@ openHealth's own code is licensed under the **GNU AGPL v3.0** (see [LICENSE](LIC
 The accounts (sessions, passkeys, passwords, invites, recovery codes, admin, phone pairing), the HTTP helpers, the
 web container and the look come from [openRunning](https://github.com/antoni-heredia/openRunning), which ported them
 from [openGym](https://github.com/DuarteSantos8/openGym), Copyright (C) 2026 Duarte Santos, AGPL v3.0. Files copied
-or adapted say so in their header.
+or adapted say so in their header. Placing a photo behind a share card (decode, drag, pinch, the shade under the
+text) follows openGym's frontend/src/lib/share-card.js.
 
 ## openScale
 

@@ -1,14 +1,75 @@
 // A chart as an image to share, drawn by hand on a canvas (no screenshot), as openRunning draws its activities: the
-// measure and its trend, the chart of the range with its reference lines, a few figures. Story (9:16) or square, dark or
-// light. The phone hands it to the share sheet or saves it in the gallery (the Share plugin); a browser shares or
-// downloads it.
+// measure and its trend, the chart of the range with its reference lines, a few figures. Story (9:16) or square; dark,
+// light, see-through, or over a photo of yours moved and zoomed into place (as openGym's share card does it: its
+// decodePhoto, panBy and zoomTo, lib/share-card.js, AGPL-3.0). The photo never leaves the phone on its own, and the
+// image made is a new picture (no EXIF, no location). The phone hands it to the share sheet or saves it in the gallery
+// (the Share plugin); a browser shares or downloads it.
 
 import { lang, num } from '../i18n.ts'
 import { isNative, Share } from './native.ts'
 
 export type CardFormat = 'story' | 'square'
-/** Dark, light, or see-through (a sticker for a story or a photo: no background, white text with a shadow). */
-export type CardStyle = 'dark' | 'light' | 'clear'
+/** Dark, light, see-through (a sticker: no background, white text with a shadow), or over a photo of yours. */
+export type CardStyle = 'dark' | 'light' | 'clear' | 'photo'
+
+// ---------- The photo behind ----------
+
+export interface Photo { image: CanvasImageSource; width: number; height: number; /** how much the lower part needs darkening, 0–1 */ shade: number }
+/** Where the photo sits: x and y from −1 to 1 across what is left over, zoom from 1 (it just covers) to ZOOM_MAX. */
+export interface Pan { x: number; y: number; zoom: number }
+export const ZOOM_MAX = 4
+const MAX_EDGE = 2400
+const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
+
+/** A file as something a canvas can paint, its long edge cut to 2400 px, turned upright by its EXIF on the way in. */
+export async function decodePhoto(blob: Blob): Promise<Photo> {
+  const bmp = await createImageBitmap(blob, { imageOrientation: 'from-image' })
+  const s = Math.min(1, MAX_EDGE / Math.max(bmp.width, bmp.height))
+  let image: CanvasImageSource = bmp
+  const width = Math.round(bmp.width * s), height = Math.round(bmp.height * s)
+  if (s < 1) {
+    const c = document.createElement('canvas')
+    c.width = width; c.height = height
+    c.getContext('2d')!.drawImage(bmp, 0, 0, width, height)
+    image = c
+    bmp.close()
+  }
+  // How bright the lower half is decides how dark the shade under the text goes
+  let shade = 0.6
+  try {
+    const probe = document.createElement('canvas')
+    probe.width = probe.height = 24
+    const pg = probe.getContext('2d')!
+    pg.drawImage(image, 0, height * 0.5, width, height * 0.5, 0, 0, 24, 24)
+    const px = pg.getImageData(0, 0, 24, 24).data
+    let sum = 0
+    for (let i = 0; i < px.length; i += 4) sum += (0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]) / 255
+    shade = clamp(0.35 + (sum / (px.length / 4)) * 0.65, 0.35, 1)
+  } catch { /* keep the default */ }
+  return { image, width, height, shade }
+}
+
+/** The photo covering a W×H card at the pan. */
+export function photoRect(iw: number, ih: number, W: number, H: number, pan: Pan) {
+  const s = Math.max(W / iw, H / ih) * clamp(pan.zoom || 1, 1, ZOOM_MAX)
+  const w = iw * s, h = ih * s
+  return { x: (W - w) / 2 - (clamp(pan.x, -1, 1) * (w - W)) / 2, y: (H - h) / 2 - (clamp(pan.y, -1, 1) * (h - H)) / 2, w, h }
+}
+
+/** The pan after a drag of dx, dy card pixels: the photo follows the finger. */
+export function panBy(pan: Pan, dx: number, dy: number, iw: number, ih: number, W: number, H: number): Pan {
+  const r = photoRect(iw, ih, W, H, { ...pan, x: 0, y: 0 })
+  const ox = r.w - W, oy = r.h - H
+  return {
+    zoom: clamp(pan.zoom || 1, 1, ZOOM_MAX),
+    x: ox > 0.5 ? clamp((pan.x || 0) - (2 * dx) / ox, -1, 1) : 0,
+    y: oy > 0.5 ? clamp((pan.y || 0) - (2 * dy) / oy, -1, 1) : 0,
+  }
+}
+
+export const zoomTo = (pan: Pan, zoom: number): Pan => ({ x: clamp(pan.x, -1, 1), y: clamp(pan.y, -1, 1), zoom: clamp(zoom, 1, ZOOM_MAX) })
+
+export const cardSize = (f: CardFormat) => SIZE[f]
 const SIZE: Record<CardFormat, [number, number]> = { story: [1080, 1920], square: [1080, 1080] }
 
 /** The colours a card can use, by name (a canvas has no CSS variables; each style has its own). */
@@ -57,14 +118,33 @@ function niceStep(span: number, ticks: number) {
   return [1, 2, 2.5, 5, 10].map(m => m * p).find(s => s >= raw) ?? raw
 }
 
-export function drawChartCard(d: ChartCard, o: { format: CardFormat; style: CardStyle }): HTMLCanvasElement {
+export function drawChartCard(d: ChartCard, o: { format: CardFormat; style: CardStyle; photo?: Photo | null; pan?: Pan }): HTMLCanvasElement {
+  const c = document.createElement('canvas')
+  drawChartCardInto(c, d, o)
+  return c
+}
+
+/** The card drawn on [c] (the preview draws on its own canvas as the photo moves). */
+export function drawChartCardInto(c: HTMLCanvasElement, d: ChartCard, o: { format: CardFormat; style: CardStyle; photo?: Photo | null; pan?: Pan }) {
   const [W, H] = SIZE[o.format]
   const story = o.format === 'story'
-  const P = o.style === 'clear' ? CLEAR : o.style === 'light' ? LIGHT : DARK
-  const c = document.createElement('canvas')
-  c.width = W
-  c.height = H
+  const onPhoto = o.style === 'photo' && !!o.photo
+  const P = o.style === 'clear' || onPhoto ? CLEAR : o.style === 'light' ? LIGHT : DARK
+  if (c.width !== W) c.width = W
+  if (c.height !== H) c.height = H
   const g = c.getContext('2d')!
+  g.clearRect(0, 0, W, H)
+  if (onPhoto) {
+    const ph = o.photo!
+    const r = photoRect(ph.width, ph.height, W, H, o.pan ?? { x: 0, y: 0, zoom: 1 })
+    g.drawImage(ph.image, r.x, r.y, r.w, r.h)
+    // Darker towards the bottom, where the text is: more on a bright photo
+    const grad = g.createLinearGradient(0, H * (story ? 0.45 : 0.25), 0, H)
+    grad.addColorStop(0, 'rgba(0,0,0,0)')
+    grad.addColorStop(1, `rgba(0,0,0,${(0.75 * ph.shade).toFixed(2)})`)
+    g.fillStyle = grad
+    g.fillRect(0, 0, W, H)
+  }
   const text = (size: number, color: string, weight = 400) => { g.font = `${weight} ${size}px ${FONT}`; g.fillStyle = color }
   if (P.bg !== 'transparent') {
     g.fillStyle = P.bg
@@ -199,7 +279,7 @@ export function drawChartCard(d: ChartCard, o: { format: CardFormat; style: Card
   g.textAlign = 'right'
   g.fillText('openHealth', W - M, foot)
   g.textAlign = 'left'
-  return c
+  g.shadowColor = 'transparent'
 }
 
 // ---------- Out of the app ----------

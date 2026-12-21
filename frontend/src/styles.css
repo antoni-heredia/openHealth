@@ -303,3 +303,9 @@ body:has(.select-foot) .fab { display: none; }
 .chart-share { margin-left: auto; }
 /* A see-through card: a checkerboard behind it, as image editors show transparency */
 .share-frame.see-through .share-preview { background: repeating-conic-gradient(#3a3a3c 0% 25%, #2c2c2e 0% 50%) 50% / 24px 24px; }
+.share-preview.movable { touch-action: none; cursor: grab; }
+.share-preview.movable:active { cursor: grabbing; }
+canvas.share-preview { max-width: 100%; max-height: 100%; width: auto; height: 100%; }
+.photo-tools { display: flex; align-items: center; gap: 10px; }
+.photo-tools input[type=range] { flex: 1; accent-color: var(--acc); }
+.photo-tools .btn.small { flex: none; }
