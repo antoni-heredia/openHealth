@@ -57,29 +57,73 @@ export function bpAverage(readings: Measurement[], from: number): BpAverage | nu
 
 export interface WeightDay { day: string; kg: number; trend: number }
 
+/** One value per day with its trend: see weightDays. */
+export interface TrendDay { day: string; value: number; trend: number }
+
 /**
- * One point per day (the mean of that day's weigh-ins) with the trend: an exponential moving average that lets a
- * tenth of each day's change through, as in The Hacker's Diet, so water and food from one day to the next barely
- * move it. Days without a weigh-in are skipped, the trend carries over.
+ * One point per day (the mean of that day's values) with the trend: an exponential moving average that lets a tenth
+ * of each day's change through, as in The Hacker's Diet, so water and food from one day to the next barely move it.
+ * Days without a value are skipped, the trend carries over. [pick] answers the number of a reading, or null to skip it.
  */
-export function weightDays(readings: Measurement[]): WeightDay[] {
+export function trendDays(readings: Measurement[], pick: (m: Measurement) => number | null | undefined, smoothing = 0.1): TrendDay[] {
   const byDay = new Map<string, number[]>()
   for (const m of readings) {
-    if (m.type !== 'weight') continue
+    const v = pick(m)
+    if (v === null || v === undefined) continue
     const d = dayOf(m.at, m.tz)
     const list = byDay.get(d) ?? []
-    list.push((m.value as WeightValue).kg)
+    list.push(v)
     byDay.set(d, list)
   }
-  const out: WeightDay[] = []
+  const out: TrendDay[] = []
   let trend: number | null = null
   for (const day of [...byDay.keys()].sort()) {
     const list = byDay.get(day)!
-    const kg = list.reduce((a, b) => a + b, 0) / list.length
-    trend = trend === null ? kg : trend + 0.1 * (kg - trend)
-    out.push({ day, kg: Number(kg.toFixed(2)), trend: Number(trend.toFixed(2)) })
+    const value = list.reduce((a, b) => a + b, 0) / list.length
+    trend = trend === null ? value : trend + smoothing * (value - trend)
+    out.push({ day, value: Number(value.toFixed(2)), trend: Number(trend.toFixed(2)) })
   }
   return out
+}
+
+export function weightDays(readings: Measurement[]): WeightDay[] {
+  return trendDays(readings, m => (m.type === 'weight' ? (m.value as WeightValue).kg : null))
+    .map(d => ({ day: d.day, kg: d.value, trend: d.trend }))
+}
+
+// ---------- Body composition ----------
+
+/** What a body-composition reading is made of, in kilograms (the bar on the Weight screen). Null without fat. */
+export function massSplit(v: WeightValue): { fatKg: number; boneKg: number; restKg: number } | null {
+  if (v.fatPct === undefined) return null
+  const fatKg = (v.kg * v.fatPct) / 100
+  const boneKg = v.boneKg ?? 0
+  return { fatKg: Number(fatKg.toFixed(2)), boneKg, restKg: Number(Math.max(0, v.kg - fatKg - boneKg).toFixed(2)) }
+}
+
+export type Level = 'low' | 'healthy' | 'high' | 'very-high'
+
+/**
+ * Body-fat ranges by sex and age for adults (Gallagher et al. 2000, the cut-offs that match BMI 18.5, 25 and 30):
+ * [low below, healthy up to, high up to], above is very high. Null under 20 or without sex.
+ */
+export function fatRanges(sex: 'f' | 'm' | null | undefined, age: number | null | undefined): [number, number, number] | null {
+  if (!sex || age === null || age === undefined || age < 20) return null
+  const band = age < 40 ? 0 : age < 60 ? 1 : 2
+  const t: Record<'f' | 'm', [number, number, number][]> = {
+    f: [[21, 33, 39], [23, 34, 40], [24, 36, 42]],
+    m: [[8, 20, 25], [11, 22, 28], [13, 25, 30]],
+  }
+  return t[sex][band]
+}
+
+export function fatLevel(pct: number, r: [number, number, number]): Level {
+  return pct < r[0] ? 'low' : pct < r[1] ? 'healthy' : pct < r[2] ? 'high' : 'very-high'
+}
+
+/** The visceral-fat rating as the scales grade it (Tanita): 1–9 healthy, 10–14 high, 15 and over very high. */
+export function visceralLevel(rating: number): Level {
+  return rating < 10 ? 'healthy' : rating < 15 ? 'high' : 'very-high'
 }
 
 /** Kilograms per week the trend moved over the last [days] days (negative: losing). Null with too little data. */

@@ -9,6 +9,7 @@ import { Icon } from '../components/icons.tsx'
 import { bpCategory } from '../../../core/health.ts'
 import type { BpValue, WeightValue } from '../../../core/measurements.ts'
 import { BP_NAMES, bpColor, SOURCE_NAMES, TYPE_NAMES, weightText, whenText } from '../lib/describe.ts'
+import { CompositionCard } from '../components/Composition.tsx'
 
 /** The headline of a reading: "80.4 kg", "128/82", "52 bpm", "97 %". */
 export function readingText(m: Measurement, imperial: boolean): string {
@@ -40,17 +41,13 @@ export function ReadingRow({ m, onOpen }: { m: Measurement; onOpen: () => void }
 }
 
 export function ReadingSheet({ m, onClose, onChanged }: { m: Measurement; onClose: () => void; onChanged: () => void }) {
-  const { imperial } = useSession()
+  const { imperial, profile } = useSession()
   const [note, setNote] = useState(m.note)
   const [busy, setBusy] = useState(false)
   const lines: [string, string][] = []
+  const composed = m.type === 'weight' && (m.value as WeightValue).fatPct !== undefined
   if (m.type === 'weight') {
     const v = m.value as WeightValue
-    if (v.fatPct !== undefined) lines.push([t('Body fat'), `${num(v.fatPct, 1)} %`])
-    if (v.muscleKg !== undefined) lines.push([t('Muscle'), weightText(v.muscleKg, imperial)])
-    if (v.waterPct !== undefined) lines.push([t('Water'), `${num(v.waterPct, 1)} %`])
-    if (v.boneKg !== undefined) lines.push([t('Bone'), weightText(v.boneKg, imperial)])
-    if (v.visceralFat !== undefined) lines.push([t('Visceral fat'), num(v.visceralFat, 0)])
     if (v.bmrKcal !== undefined) lines.push([t('Basal metabolism'), `${v.bmrKcal} kcal`])
     if (v.impedance !== undefined) lines.push([t('Impedance'), `${v.impedance} Ω`])
   }
@@ -82,6 +79,7 @@ export function ReadingSheet({ m, onClose, onChanged }: { m: Measurement; onClos
             <div className="small muted">{t(TYPE_NAMES[m.type])} · {whenText(m.at)}</div>
             <div className="reading"><span className="big">{readingText(m, imperial)}</span>{m.type === 'bp' && <span className="unit">mmHg</span>}</div>
           </div>
+          {composed && <CompositionCard bare list={[m]} profile={profile} imperial={imperial} />}
           <div className="group">
             {lines.map(([k, v]) => <Row key={k} plain title={k} value={v} />)}
           </div>

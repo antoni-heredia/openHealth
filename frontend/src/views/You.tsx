@@ -148,23 +148,29 @@ function PhoneApp() {
 /** The phone app's own settings: Health Connect, the monitor it reads, the server it works with (or none). */
 function ThisPhone({ say }: { say: (s: string) => void }) {
   const [p, setP] = useState(phoneSettings())
-  const [health, setHealth] = useState<{ available: 'yes' | 'update' | 'no'; granted: boolean } | null>(null)
+  const [health, setHealth] = useState<{ available: 'yes' | 'update' | 'no'; granted: boolean; history?: boolean } | null>(null)
   const [busy, setBusy] = useState(false)
   useEffect(() => { Health.status().then(setHealth).catch(() => setHealth({ available: 'no', granted: false })) }, [])
   const set = (patch: Parameters<typeof setPhoneSettings>[0]) => { setPhoneSettings(patch); setP(phoneSettings()) }
-  const sync = async () => {
+  const sync = async (full = false) => {
     setBusy(true)
-    try { const n = await healthSync(); say(n ? t('{n} readings from Health Connect', { n }) : t('Health Connect is up to date')) }
+    try { const n = await healthSync({ full }); say(n ? t('{n} readings from Health Connect', { n }) : t('Health Connect is up to date')) }
     catch { say(t('Could not read Health Connect')) } finally { setBusy(false) }
   }
   const healthOn = async (v: boolean) => {
     if (!v) return set({ health: false })
     let granted = health?.granted
-    if (!granted) granted = (await Health.requestAccess().catch(() => ({ granted: false }))).granted
-    setHealth(h => h && { ...h, granted: !!granted })
+    let history = health?.history
+    if (!granted) {
+      const r = await Health.requestAccess().catch(() => ({ granted: false, history: false }))
+      granted = r.granted
+      history = r.history
+    }
+    setHealth(h => h && { ...h, granted: !!granted, history })
     set({ health: !!granted })
     if (!granted) { say(t('Health Connect did not give permission')); return }
-    await sync()
+    // The first time: everything it holds (the weight's history), then only what is new
+    await sync(true)
   }
   const toggle = (on: boolean, change: (v: boolean) => void) => (
     <label className="switch"><input type="checkbox" checked={on} onChange={e => change(e.target.checked)} /><span /></label>
@@ -176,7 +182,10 @@ function ThisPhone({ say }: { say: (s: string) => void }) {
           : health?.available === 'update' ? <Row icon={<Icon.health />} color="var(--orange)" title={t('Update Health Connect')} onClick={() => Health.openSettings()} />
           : <>
             <Row plain icon={<Icon.health />} color="var(--pink)" title={t('Use Health Connect')} right={toggle(p.health && !!health?.granted, healthOn)} />
-            {p.health && <Row icon={<Icon.repeat />} color="var(--blue)" title={busy ? t('Reading…') : t('Read it now')} chevron={false} onClick={busy ? undefined : sync} />}
+            {p.health && <Row icon={<Icon.repeat />} color="var(--blue)" title={busy ? t('Reading…') : t('Read it now')} chevron={false} onClick={busy ? undefined : () => sync()} />}
+            {p.health && <Row icon={<Icon.download />} color="var(--indigo)" title={t('Import the whole history')}
+              sub={health?.history === false ? t('Health Connect only lets in the 30 days before you gave access: allow "past data" in its settings for older ones.') : t('Every weigh-in and reading it holds, from any app. None is added twice.')}
+              chevron={false} onClick={busy ? undefined : () => sync(true)} />}
             <Row icon={<Icon.health />} color="var(--label-3)" title={t('Open Health Connect')} onClick={() => Health.openSettings()} />
           </>}
       </Group>

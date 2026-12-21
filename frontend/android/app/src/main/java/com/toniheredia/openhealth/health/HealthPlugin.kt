@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.result.ActivityResult
 import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.HealthConnectFeatures
 import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.BloodPressureRecord
@@ -55,6 +56,9 @@ class HealthPlugin : Plugin() {
             HealthPermission.getReadPermission(OxygenSaturationRecord::class),
         )
 
+        /** Records older than 30 days before access was given need this one too (asked for when the phone has it). */
+        const val HISTORY = HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY
+
         /** The records for one reading as the web layer sends it: { id, type, at, value, manual, device }. */
         fun recordsOf(m: JSONObject, zone: ZoneId = ZoneId.systemDefault()): List<Record> {
             val id = m.getString("id")
@@ -87,7 +91,13 @@ class HealthPlugin : Plugin() {
     private fun available() = HealthConnectClient.getSdkStatus(context) == HealthConnectClient.SDK_AVAILABLE
     private fun client() = HealthConnectClient.getOrCreate(context)
 
-    /** { available: 'yes' | 'update' | 'no', granted } */
+    private fun historyAvailable() = runCatching {
+        client().features.getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_HISTORY) == HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
+    }.getOrDefault(false)
+
+    private fun asked() = if (historyAvailable()) PERMISSIONS + HISTORY else PERMISSIONS
+
+    /** { available: 'yes' | 'update' | 'no', granted, history: whether records older than 30 days can be read } */
     @PluginMethod
     fun status(call: PluginCall) {
         val available = when (HealthConnectClient.getSdkStatus(context)) {
@@ -95,24 +105,24 @@ class HealthPlugin : Plugin() {
             HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED -> "update"
             else -> "no"
         }
-        if (available != "yes") return call.resolve(JSObject().put("available", available).put("granted", false))
+        if (available != "yes") return call.resolve(JSObject().put("available", available).put("granted", false).put("history", false))
         scope.launch {
-            val granted = runCatching { client().permissionController.getGrantedPermissions().containsAll(PERMISSIONS) }.getOrDefault(false)
-            call.resolve(JSObject().put("available", available).put("granted", granted))
+            val got = runCatching { client().permissionController.getGrantedPermissions() }.getOrDefault(emptySet())
+            call.resolve(JSObject().put("available", available).put("granted", got.containsAll(PERMISSIONS)).put("history", HISTORY in got))
         }
     }
 
     @PluginMethod
     fun requestAccess(call: PluginCall) {
         if (!available()) return call.reject("Health Connect is not available")
-        val intent = PermissionController.createRequestPermissionResultContract().createIntent(context, PERMISSIONS)
+        val intent = PermissionController.createRequestPermissionResultContract().createIntent(context, asked())
         startActivityForResult(call, intent, "accessResult")
     }
 
     @ActivityCallback
     private fun accessResult(call: PluginCall, result: ActivityResult) {
         val got = PermissionController.createRequestPermissionResultContract().parseResult(result.resultCode, result.data)
-        call.resolve(JSObject().put("granted", got.containsAll(PERMISSIONS)))
+        call.resolve(JSObject().put("granted", got.containsAll(PERMISSIONS)).put("history", HISTORY in got))
     }
 
     private suspend fun <T : Record> readAll(type: KClass<T>, since: Instant): List<T> {

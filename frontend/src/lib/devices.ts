@@ -131,11 +131,14 @@ function bpReading(p: BpReading, hex: string, address: string, name: string, now
 
 const DAY = 86400_000
 
-/** What other apps saved in Health Connect since the last time, into openHealth. Answers how many were new. */
-export async function healthSync(): Promise<number> {
+/**
+ * What other apps saved in Health Connect since the last time, into openHealth; with [full], everything it holds (the
+ * first time, and on asking). Answers how many were new.
+ */
+export async function healthSync({ full = false } = {}): Promise<number> {
   const s = phoneSettings()
   if (!s.health) return 0
-  const since = s.healthSince || Date.now() - 30 * DAY
+  const since = full || !s.healthHistory ? 0 : s.healthSince || Date.now() - 30 * DAY
   const r = await Health.read({ since })
   const device = (x: { device: string | null; origin: string }) => x.device ?? x.origin
   const list: Queued[] = []
@@ -158,7 +161,7 @@ export async function healthSync(): Promise<number> {
     else created += (await serverApi.addMeasurements(part)).created
   }
   // A day of margin: records saved late by their app are read again (and skipped if already here)
-  setPhoneSettings({ healthSince: Date.now() - DAY })
+  setPhoneSettings({ healthSince: Date.now() - DAY, healthHistory: true })
   return created
 }
 

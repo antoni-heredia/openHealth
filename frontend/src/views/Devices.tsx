@@ -11,7 +11,8 @@ import { BLUETOOTH_PROBLEMS, MONITOR_PROBLEMS, PHASES } from '../lib/deviceText.
 import { readMonitor, saveReadings, watchScale, weighInReading, type MonitorResult } from '../lib/devices.ts'
 import { bpCategory } from '../../../core/health.ts'
 import type { BpValue, WeightValue } from '../../../core/measurements.ts'
-import { BP_NAMES, bpColor, weightIn, weightText, weightUnit } from '../lib/describe.ts'
+import { BP_NAMES, bpColor, weightIn, weightUnit } from '../lib/describe.ts'
+import { CompositionCard } from '../components/Composition.tsx'
 
 
 function Sheet({ label, onClose, children }: { label: string; onClose: () => void; children: React.ReactNode }) {
@@ -75,15 +76,11 @@ export function ScaleSheet({ onClose, onSaved }: { onClose: () => void; onSaved:
       ) : v && (
         <>
           <div className="reading" style={{ justifyContent: 'center' }}><span className="big" style={{ fontSize: 56 }}>{num(weightIn(v.kg, imperial), 1)}</span><span className="unit">{weightUnit(imperial)}</span></div>
-          <div className="group">
-            {v.fatPct !== undefined && <Row plain title={t('Body fat')} value={`${num(v.fatPct, 1)} %`} />}
-            {v.muscleKg !== undefined && <Row plain title={t('Muscle')} value={weightText(v.muscleKg, imperial)} />}
-            {v.waterPct !== undefined && <Row plain title={t('Water')} value={`${num(v.waterPct, 1)} %`} />}
-            {v.boneKg !== undefined && <Row plain title={t('Bone')} value={weightText(v.boneKg, imperial)} />}
-            {v.visceralFat !== undefined && <Row plain title={t('Visceral fat')} value={num(v.visceralFat, 0)} />}
-            {v.impedance === undefined && <Row plain title={t('Body composition')} value={t('Not measured (barefoot and dry feet)')} />}
-            {v.impedance !== undefined && v.fatPct === undefined && <Row plain title={t('Body composition')} value={t('Add your date of birth, sex and height in You')} />}
-          </div>
+          {v.fatPct !== undefined
+            ? <CompositionCard bare list={[{ id: 'new', type: 'weight', at: Date.now(), tz: null, value: v, source: 'ble', sourceRef: null, device: null, note: '', createdAt: 0, updatedAt: 0 }]} profile={profile} imperial={imperial} />
+            : <div className="group">
+              <Row plain title={t('Body composition')} value={v.impedance === undefined ? t('Not measured (barefoot and dry feet)') : t('Add your date of birth, sex and height in You')} />
+            </div>}
           <div className="small muted" style={{ textAlign: 'center' }}>{result.note}</div>
         </>
       )}
@@ -94,25 +91,39 @@ export function ScaleSheet({ onClose, onSaved }: { onClose: () => void; onSaved:
 
 
 
+type Which = 'latest' | 'all'
+
+/** The readings of [user] (or everyone's on a one-person monitor), newest first. */
+const ofUser = (r: MonitorResult, user: number | null) =>
+  r.readings.filter(m => user === null || m.userId === null || m.userId === user).sort((a, b) => b.at - a.at)
+
 export function MonitorSheet({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+  const [which, setWhich] = useState<Which>(phoneSettings().monitorAll ? 'all' : 'latest')
+  const [reading, setReading] = useState(false)
   const [phase, setPhase] = useState<MonitorEvent['phase']>('searching')
   const [count, setCount] = useState(0)
   const [problem, setProblem] = useState<string | null>(null)
   const [result, setResult] = useState<MonitorResult | null>(null)
+  const [savedAll, setSavedAll] = useState(false)
   const [note, setNote] = useState('')
   const [user, setUser] = useState<number | null>(phoneSettings().monitor?.user ?? null)
 
-  const save = async (r: MonitorResult, u: number | null) => {
-    const mine = r.readings.filter(m => u === null || m.userId === null || m.userId === u).map(({ userId: _, ...m }) => m)
+  /** Saves the latest reading of the user, all of them, or the earlier ones (the latest is already saved). */
+  const save = async (r: MonitorResult, u: number | null, which: Which | 'earlier') => {
+    const mine = ofUser(r, u).map(({ userId: _, ...m }) => m)
+    const all = which !== 'latest'
+    const list = which === 'all' ? mine : which === 'latest' ? mine.slice(0, 1) : mine.slice(1)
     try {
-      const s = await saveReadings(mine)
-      setNote(mine.length ? saved(s.queued) : t('No readings of that user.'))
+      const s = await saveReadings(list)
+      setSavedAll(all || mine.length <= 1)
+      setNote(list.length ? saved(s.queued) : t('No readings of that user.'))
       onSaved()
     } catch { setNote(t('Could not save. Try again.')) }
   }
 
   const start = async () => {
-    setProblem(null); setResult(null); setCount(0); setPhase('searching'); setNote('')
+    setPhoneSettings({ monitorAll: which === 'all' })
+    setReading(true); setProblem(null); setResult(null); setCount(0); setPhase('searching'); setNote(''); setSavedAll(false)
     const missing = await bluetoothReady().catch(() => 'none' as const)
     if (missing) { setProblem(BLUETOOTH_PROBLEMS[missing]); return }
     try {
@@ -120,25 +131,35 @@ export function MonitorSheet({ onClose, onSaved }: { onClose: () => void; onSave
       setResult(r)
       // A monitor for two people: ask whose readings these are, once
       if (r.users.length > 1 && user === null) return
-      await save(r, user)
+      await save(r, user, which)
     } catch (e) {
       const code = (e as { code?: string; message?: string })?.code ?? (e as Error)?.message ?? ''
       setProblem(MONITOR_PROBLEMS[code] ?? (code === 'cancelled' ? null : 'Something went wrong. Try again.'))
     }
   }
-  useEffect(() => { start() }, [])
 
   const chooseUser = (u: number) => {
     setUser(u)
     const m = phoneSettings().monitor
     if (m) setPhoneSettings({ monitor: { ...m, user: u } })
-    if (result) save(result, u)
+    if (result) save(result, u, which)
   }
 
-  const shown = result?.readings.filter(m => user === null || m.userId === null || m.userId === user).slice(-5).reverse() ?? []
+  const mine = result ? ofUser(result, user) : []
+  const shown = savedAll ? mine.slice(0, 6) : mine.slice(0, 1)
+  const older = mine.length - 1
   return (
     <Sheet label={t('Blood-pressure monitor')} onClose={onClose}>
-      {problem ? (
+      {!reading ? (
+        <>
+          <div className="small muted" style={{ textAlign: 'center' }}>{t('The monitor sends every reading it keeps. Which should be saved?')}</div>
+          <Segmented value={which} onChange={setWhich} options={[{ value: 'latest', label: t('Only the latest') }, { value: 'all', label: t('All of them') }]} />
+          <div className="note" style={{ textAlign: 'center' }}>{which === 'latest'
+            ? t('The most recent reading is saved; you can still save the earlier ones afterwards.')
+            : t('Every reading in its memory is saved (none twice, even if read again).')}</div>
+          <button className="btn" onClick={start}><Icon.pressure />{t('Read the monitor')}</button>
+        </>
+      ) : problem ? (
         <>
           <div className="error" style={{ textAlign: 'center' }}>{t(problem)}</div>
           <button className="btn" onClick={start}>{t('Try again')}</button>
@@ -158,7 +179,7 @@ export function MonitorSheet({ onClose, onSaved }: { onClose: () => void; onSave
                 options={result.users.map(u => ({ value: String(u), label: t('User {n}', { n: u }) }))} />
             </>
           )}
-          {shown.length === 0 && <div className="small muted" style={{ textAlign: 'center' }}>{t('The monitor had no readings.')}</div>}
+          {mine.length === 0 && <div className="small muted" style={{ textAlign: 'center' }}>{t('The monitor had no readings.')}</div>}
           {shown.length > 0 && (
             <div className="group">
               {shown.map(m => {
@@ -170,7 +191,10 @@ export function MonitorSheet({ onClose, onSaved }: { onClose: () => void; onSave
               })}
             </div>
           )}
-          {note && <div className="small muted" style={{ textAlign: 'center' }}>{note}{result.readings.length > shown.length ? ` · ${t('{n} readings', { n: result.readings.length })}` : ''}</div>}
+          {note && <div className="small muted" style={{ textAlign: 'center' }}>{note}{savedAll && mine.length > shown.length ? ` · ${t('{n} readings', { n: mine.length })}` : ''}</div>}
+          {!savedAll && older > 0 && (
+            <button className="btn secondary" onClick={() => save(result, user, 'earlier')}>{t('Save the {n} earlier ones too', { n: older })}</button>
+          )}
         </>
       )}
       <button className="linklike" onClick={onClose}>{result || problem ? t('Done') : t('Cancel')}</button>

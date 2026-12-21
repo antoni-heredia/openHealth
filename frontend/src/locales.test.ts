@@ -7,6 +7,7 @@ import { es } from '../../core/locales/es.ts'
 import { BP_NAMES, SOURCE_NAMES, TYPE_NAMES } from './lib/describe.ts'
 import { SIGNIN_ERRORS } from './lib/errors.ts'
 import { BLUETOOTH_PROBLEMS, MONITOR_PROBLEMS, PHASES } from './lib/deviceText.ts'
+import { LEVEL_NAMES, METRIC_NAMES } from './lib/compositionText.ts'
 
 const here = path.dirname(new URL(import.meta.url).pathname)
 
@@ -28,7 +29,8 @@ function sourceKeys(): Set<string> {
 }
 
 const mapKeys = [...Object.values(BP_NAMES), ...Object.values(SOURCE_NAMES), ...Object.values(TYPE_NAMES), ...Object.values(SIGNIN_ERRORS),
-  ...Object.values(BLUETOOTH_PROBLEMS), ...Object.values(MONITOR_PROBLEMS), ...Object.values(PHASES), 'Something went wrong. Try again.']
+  ...Object.values(BLUETOOTH_PROBLEMS), ...Object.values(MONITOR_PROBLEMS), ...Object.values(PHASES), 'Something went wrong. Try again.',
+  ...Object.values(LEVEL_NAMES), ...Object.values(METRIC_NAMES)]
 
 describe('Spanish pack', () => {
   test('has every key the app uses', () => {

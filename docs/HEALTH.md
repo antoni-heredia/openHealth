@@ -41,6 +41,23 @@ hydration, the time of day and wet or dry feet, so the trend over weeks means mo
 body mass (everything that is not fat or bone), as Mi Fit shows it. Without the profile's height, date of birth and sex
 only the weight and the impedance are saved; the impedance is always kept, so the composition can be worked out again.
 
+**Reference ranges** (the coloured bars on the Weight screen, `core/health.ts`):
+
+- Body fat, adults by sex and age: Gallagher D. et al., *Healthy percentage body fat ranges: an approach for developing
+  guidelines based on body mass index*, Am J Clin Nutr 2000;72:694–701 (the fat percentages that match a BMI of 18.5,
+  25 and 30). Below the first: low; up to the second: healthy; up to the third: high; above: very high.
+
+  | | 20–39 | 40–59 | 60–79 |
+  |---|---|---|---|
+  | Women | 21 · 33 · 39 | 23 · 34 · 40 | 24 · 36 · 42 |
+  | Men | 8 · 20 · 25 | 11 · 22 · 28 | 13 · 25 · 30 |
+
+- Visceral fat rating, as the scales grade it (Tanita's guide, which Xiaomi's follows): 1–9 healthy, 10–14 high, 15 and
+  over very high. Graded on the whole number shown.
+
+**Trends**: every measure (fat, muscle, water, visceral fat, bone) gets the same 10 % daily trend as the weight, and its
+change is shown against the reading about four weeks earlier.
+
 ## Devices
 
 - **Blood-pressure monitors** with the standard Bluetooth Blood Pressure service (0x1810): each Blood Pressure

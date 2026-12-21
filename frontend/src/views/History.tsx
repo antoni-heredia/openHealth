@@ -3,13 +3,14 @@
 import { useState } from 'react'
 import { api, type Measurement, type MeasurementType } from '../api.ts'
 import { useSession } from '../context.ts'
-import { num, t } from '../i18n.ts'
+import { t } from '../i18n.ts'
 import { Icon } from '../components/icons.tsx'
 import { Card, Chips, Empty, Group, Screen, Spinner, Tile, useData } from '../components/ui.tsx'
 import { TrendChart } from '../components/TrendChart.tsx'
-import { bpAverage, HOME_LIMIT, weightDays } from '../../../core/health.ts'
+import { ageOn, bpAverage, fatRanges, HOME_LIMIT, trendDays } from '../../../core/health.ts'
 import type { BpValue, WeightValue } from '../../../core/measurements.ts'
-import { weightIn, weightText, weightUnit } from '../lib/describe.ts'
+import { weightIn, weightUnit } from '../lib/describe.ts'
+import { CompositionCard, METRICS, metricText, type Metric } from '../components/Composition.tsx'
 import { ReadingRow, ReadingSheet } from './Reading.tsx'
 import { AddSheet } from './Add.tsx'
 import { Fab } from './Today.tsx'
@@ -49,14 +50,25 @@ const noon = (day: string) => new Date(day + 'T12:00:00Z').getTime()
 export function Weight() {
   const { imperial, profile } = useSession()
   const [range, setRange] = useState<Range>('90')
+  const [metric, setMetric] = useState<Metric>('kg')
   const [adding, setAdding] = useState(false)
   const data = useReadings('weight', range)
   const list = data.data?.measurements ?? []
-  const days = weightDays(list)
+  const from = range === 'all' ? undefined : Date.now() - Number(range) * DAY
+  const hasComposition = list.some(m => (m.value as WeightValue).fatPct !== undefined)
+  const shown: Metric = hasComposition || metric === 'kg' ? metric : 'kg'
+  const days = trendDays(list, m => (m.value as unknown as Record<string, number | undefined>)[shown])
   const last = days.at(-1)
   const first = days[0]
-  const latest = list[0]?.value as WeightValue | undefined
-  const from = range === 'all' ? undefined : Date.now() - Number(range) * DAY
+  const kgish = shown === 'kg' || shown === 'muscleKg' || shown === 'boneKg'
+  const conv = (v: number) => (kgish ? weightIn(v, imperial) : v)
+  const unit = kgish ? weightUnit(imperial) : shown === 'visceralFat' ? '' : '%'
+  const age = ageOn(profile?.birthDate)
+  const fr = fatRanges(profile?.sex, age)
+  const refs = shown === 'kg' && profile?.goalWeightKg ? [{ y: weightIn(profile.goalWeightKg, imperial), label: t('Goal'), color: 'var(--green)' }]
+    : shown === 'fatPct' && fr ? [{ y: fr[1], label: t('Healthy up to {n} %', { n: fr[1] }), color: 'var(--lv-healthy)' }]
+    : shown === 'visceralFat' ? [{ y: 10, label: t('High from 10'), color: 'var(--lv-high)' }] : []
+  const metrics = (Object.keys(METRICS) as Metric[]).filter(k => k === 'kg' || list.some(m => (m.value as unknown as Record<string, unknown>)[k] !== undefined))
 
   return (
     <Screen title={t('Weight')}>
@@ -66,21 +78,31 @@ export function Weight() {
       {last && first && (
         <>
           <Card>
-            <TrendChart unit={weightUnit(imperial)} from={from} to={Date.now()} height={220}
-              refs={profile?.goalWeightKg ? [{ y: weightIn(profile.goalWeightKg, imperial), label: t('Goal'), color: 'var(--green)' }] : []}
+            {metrics.length > 1 && (
+              <div className="metric-chips">
+                {metrics.map(k => (
+                  <button key={k} className={'chip' + (k === shown ? ' on' : '')} style={k === shown ? { background: METRICS[k].color, color: '#000' } : undefined} onClick={() => setMetric(k)}>
+                    {t(METRICS[k].name)}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="metric-head">
+              <span className="reading"><span className="big" style={{ fontSize: 30 }}>{metricText(shown, last.trend, imperial)}</span><span className="unit">{t('trend')}</span></span>
+              <span className={'delta ' + (METRICS[shown].up === null || last.trend === first.trend ? '' : (last.trend > first.trend) === METRICS[shown].up ? 'good' : 'bad')}>
+                {last.trend - first.trend > 0 ? '▲' : last.trend < first.trend ? '▼' : ''} {metricText(shown, Math.abs(last.trend - first.trend), imperial)}
+              </span>
+            </div>
+            <TrendChart unit={unit} from={from} to={Date.now()} height={220} refs={refs}
               series={[
-                { name: t('Weigh-ins'), color: 'var(--d-weight)', dots: true, digits: 1, points: days.map(d => ({ x: noon(d.day), y: weightIn(d.kg, imperial) })) },
-                { name: t('Trend'), color: 'var(--d-trend)', line: true, dots: false, digits: 1, points: days.map(d => ({ x: noon(d.day), y: weightIn(d.trend, imperial) })) },
+                { name: t(METRICS[shown].name), color: METRICS[shown].color, dots: true, digits: METRICS[shown].digits, points: days.map(d => ({ x: noon(d.day), y: conv(d.value) })) },
+                { name: t('Trend'), color: 'var(--d-trend)', line: true, dots: false, digits: METRICS[shown].digits, points: days.map(d => ({ x: noon(d.day), y: conv(d.trend) })) },
               ]} />
-            <div className="note" style={{ marginTop: 8 }}>{t('The line is the trend: each day moves it a tenth of the way, so water and a big dinner barely show.')}</div>
+            <div className="note" style={{ marginTop: 8 }}>
+              {t('{n} days with a reading.', { n: days.length })} {t('The line is the trend: each day moves it a tenth of the way, so water and a big dinner barely show.')}
+            </div>
           </Card>
-          <div className="row2">
-            <Tile label={t('Trend now')} value={num(weightIn(last.trend, imperial), 1)} unit={weightUnit(imperial)} />
-            <Tile label={t('Change')} value={`${last.trend - first.trend > 0 ? '+' : ''}${num(weightIn(last.trend - first.trend, imperial), 1)}`} unit={weightUnit(imperial)}
-              note={t('{n} weigh-ins', { n: list.length })} />
-            {latest?.fatPct !== undefined && <Tile label={t('Body fat')} value={num(latest.fatPct, 1)} unit="%" />}
-            {latest?.muscleKg !== undefined && <Tile label={t('Muscle')} value={weightText(latest.muscleKg, imperial)} />}
-          </div>
+          <CompositionCard list={list} profile={profile} imperial={imperial} picked={shown} onPick={k => { setMetric(k); window.scrollTo({ top: 0, behavior: 'smooth' }) }} />
           <List list={list} reload={data.reload} />
         </>
       )}

@@ -75,8 +75,8 @@ export interface HcRead {
 }
 
 interface HealthPlugin {
-  status(): Promise<{ available: 'yes' | 'update' | 'no'; granted: boolean }>
-  requestAccess(): Promise<{ granted: boolean }>
+  status(): Promise<{ available: 'yes' | 'update' | 'no'; granted: boolean; history: boolean }>
+  requestAccess(): Promise<{ granted: boolean; history?: boolean }>
   read(o: { since: number }): Promise<HcRead>
   write(o: { measurements: { id: string; type: string; at: number; value: unknown; manual: boolean; device?: string | null }[] }): Promise<{ saved: number }>
   openSettings(): Promise<void>
@@ -112,8 +112,12 @@ export interface PhoneSettings {
   healthSince: number
   /** The blood-pressure monitor this phone reads, once found. */
   monitor: { address: string; name: string; user?: number } | null
+  /** Save every reading the monitor sends (true), or only the latest. */
+  monitorAll: boolean
+  /** Health Connect's whole history was imported once. */
+  healthHistory: boolean
 }
-const DEFAULTS: PhoneSettings = { health: false, healthSince: 0, monitor: null }
+const DEFAULTS: PhoneSettings = { health: false, healthSince: 0, monitor: null, monitorAll: false, healthHistory: false }
 export function phoneSettings(): PhoneSettings {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(SETTINGS) || '{}') } } catch { return { ...DEFAULTS } }
 }

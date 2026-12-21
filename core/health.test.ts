@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { ageOn, bmi, bpAverage, bpCategory, weeklyRate, weightDays } from './health.ts'
+import { ageOn, bmi, bpAverage, bpCategory, fatLevel, fatRanges, massSplit, trendDays, visceralLevel, weeklyRate, weightDays } from './health.ts'
 import { checkMeasurement, checkValue, dayOf, type Measurement } from './measurements.ts'
 import { summarise } from './summary.ts'
 
@@ -95,4 +95,23 @@ test('the summary', () => {
   assert.equal(s.restingHr?.latest.value.bpm, 52)
   assert.equal(s.spo2, null)
   assert.equal(summarise([], null, now).weight, null)
+})
+
+test('body composition: the parts of the weight, the ranges, the trend of fat', () => {
+  assert.deepEqual(massSplit({ kg: 80, fatPct: 25, boneKg: 3.1 }), { fatKg: 20, boneKg: 3.1, restKg: 56.9 })
+  assert.equal(massSplit({ kg: 80 }), null)
+  assert.deepEqual(fatRanges('m', 31), [8, 20, 25])
+  assert.deepEqual(fatRanges('f', 45), [23, 34, 40])
+  assert.equal(fatRanges('m', 15), null)
+  assert.equal(fatRanges(null, 31), null)
+  assert.equal(fatLevel(7, [8, 20, 25]), 'low')
+  assert.equal(fatLevel(19.9, [8, 20, 25]), 'healthy')
+  assert.equal(fatLevel(22, [8, 20, 25]), 'high')
+  assert.equal(fatLevel(25, [8, 20, 25]), 'very-high')
+  assert.equal(visceralLevel(9), 'healthy')
+  assert.equal(visceralLevel(12), 'high')
+  assert.equal(visceralLevel(15), 'very-high')
+  const fat = trendDays([m('weight', T0, { kg: 80, fatPct: 25 }), m('weight', T0 + DAY, { kg: 80 }), m('weight', T0 + 2 * DAY, { kg: 80, fatPct: 24 })],
+    r => (r.value as { fatPct?: number }).fatPct)
+  assert.deepEqual(fat.map(d => [d.value, d.trend]), [[25, 25], [24, 24.9]])
 })

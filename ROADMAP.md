@@ -30,6 +30,10 @@ Where openHealth is going, in order. Version numbers are milestones, not dates.
 - [x] Health Connect: read weight, body fat, blood pressure, resting heart rate and SpO2 from other apps; write what
       came by Bluetooth or was typed in (`clientRecordId` = `openhealth-<id>-<kind>`), so openGym and openNutrition
       read the weigh-ins from there
+- [x] Body composition on the Weight screen: what the weight is made of, each measure's change and reference range,
+      a chart for each (fat, muscle, water, visceral fat, bone) with its trend
+- [x] Health Connect's whole history imported once (with its "past data" permission), then only what is new
+- [x] The monitor: save only the latest reading, or all of them, chosen before reading; the earlier ones on asking
 - [ ] Standard scales (Weight Scale 0x181D: the reader is in `core/gatt.ts`, the app does not scan for them yet);
       other scales through openScale and Health Connect
 - [ ] Steps and active calories from Health Connect (they come with the energy balance, v0.3)
