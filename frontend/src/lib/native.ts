@@ -84,6 +84,16 @@ interface HealthPlugin {
 
 export const Health = registerPlugin<HealthPlugin>('Health')
 
+// ---------- Sharing an image (a chart's card, lib/shareCard.ts) ----------
+
+interface SharePlugin {
+  image(o: { png: string; name: string; text?: string }): Promise<void>
+  /** Into the gallery (Pictures/openHealth). */
+  save(o: { png: string; name: string }): Promise<void>
+}
+
+export const Share = registerPlugin<SharePlugin>('Share')
+
 // ---------- Reading a QR code (pairing with a server) ----------
 
 interface ScanPlugin { qr(): Promise<{ text: string }> }

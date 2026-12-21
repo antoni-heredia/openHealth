@@ -5,6 +5,7 @@ import com.getcapacitor.BridgeActivity;
 import com.toniheredia.openhealth.ble.BlePlugin;
 import com.toniheredia.openhealth.health.HealthPlugin;
 import com.toniheredia.openhealth.scan.ScanPlugin;
+import com.toniheredia.openhealth.share.SharePlugin;
 
 public class MainActivity extends BridgeActivity {
     @Override
@@ -13,6 +14,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(BlePlugin.class);
         registerPlugin(HealthPlugin.class);
         registerPlugin(ScanPlugin.class);
+        registerPlugin(SharePlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

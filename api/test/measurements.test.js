@@ -92,3 +92,26 @@ test('signed out: nothing', async () => {
   assert.equal((await t.call('/api/v1/measurements')).status, 401)
   assert.equal((await t.call('/api/v1/summary')).status, 401)
 })
+
+test('delete many: by ids or a range, only your own, and undo', async () => {
+  const as = t.signedIn('fran')
+  const other = t.signedIn('gil')
+  const base = Date.UTC(2026, 10, 1)
+  const made = (await as('/api/v1/measurements', { method: 'POST', body: { measurements: Array.from({ length: 10 }, (_, i) => ({ type: 'weight', at: base + i * 86400_000, value: { kg: 80 + i / 10 } })) } })).body.measurements
+  const bp = (await as('/api/v1/measurements', { method: 'POST', body: { type: 'bp', at: base + 2 * 86400_000, value: { sys: 120, dia: 80 } } })).body
+  const theirs = (await other('/api/v1/measurements', { method: 'POST', body: { type: 'weight', at: base, value: { kg: 70 } } })).body
+  // By ids: someone else's is left alone
+  const r = await as('/api/v1/measurements/delete', { method: 'POST', body: { ids: [made[0].id, made[1].id, theirs.id] } })
+  assert.deepEqual(r.body.deleted.sort(), [made[0].id, made[1].id].sort())
+  assert.equal((await other(`/api/v1/measurements/${theirs.id}`)).status, 200)
+  // A range of one type: the week of 3–9 November, the blood pressure in it stays
+  const week = await as('/api/v1/measurements/delete', { method: 'POST', body: { type: 'weight', from: base + 2 * 86400_000, to: base + 8 * 86400_000 + 86399_999 } })
+  assert.equal(week.body.deleted.length, 7)
+  assert.equal((await as(`/api/v1/measurements/${bp.id}`)).status, 200)
+  assert.equal((await as('/api/v1/measurements?type=weight')).body.measurements.length, 1)
+  // Undo
+  assert.equal((await as('/api/v1/measurements/restore', { method: 'POST', body: { ids: week.body.deleted } })).body.restored, 7)
+  assert.equal((await as('/api/v1/measurements?type=weight')).body.measurements.length, 8)
+  assert.equal((await other('/api/v1/measurements/restore', { method: 'POST', body: { ids: [made[0].id] } })).body.restored, 0)
+  assert.equal((await as('/api/v1/measurements/delete', { method: 'POST', body: { from: 5, to: 1 } })).status, 400)
+})

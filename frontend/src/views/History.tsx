@@ -1,17 +1,20 @@
 // Weight and Blood pressure: the readings over a range (a month, three, a year, all), on a chart and in a list.
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api, type Measurement, type MeasurementType } from '../api.ts'
 import { useSession } from '../context.ts'
-import { t } from '../i18n.ts'
+import { lang, t, tn } from '../i18n.ts'
 import { Icon } from '../components/icons.tsx'
-import { Card, Chips, Empty, Group, Screen, Spinner, Tile, useData } from '../components/ui.tsx'
+import { Card, Chips, Empty, Screen, Spinner, Tile, useData } from '../components/ui.tsx'
 import { TrendChart } from '../components/TrendChart.tsx'
 import { ageOn, bpAverage, fatRanges, HOME_LIMIT, trendDays } from '../../../core/health.ts'
 import type { BpValue, WeightValue } from '../../../core/measurements.ts'
-import { weightIn, weightUnit } from '../lib/describe.ts'
+import { RANGE_NAMES, weightIn, weightText, weightUnit } from '../lib/describe.ts'
 import { CompositionCard, METRICS, metricText, type Metric } from '../components/Composition.tsx'
-import { ReadingRow, ReadingSheet } from './Reading.tsx'
+import { ShareSheet } from '../components/ShareSheet.tsx'
+import type { ChartCard, Ink } from '../lib/shareCard.ts'
+import { useToast } from '../components/ui.tsx'
+import { ReadingRow, ReadingSheet, Tick } from './Reading.tsx'
 import { AddSheet } from './Add.tsx'
 import { Fab } from './Today.tsx'
 import { isNative } from '../lib/native.ts'
@@ -19,6 +22,18 @@ import { typedIn } from '../lib/devices.ts'
 
 const DAY = 86400_000
 type Range = '30' | '90' | '365' | 'all'
+
+const INK: Record<Metric, Ink> = { kg: 'weight', fatPct: 'fat', muscleKg: 'muscle', waterPct: 'water', visceralFat: 'visceral', boneKg: 'bone' }
+
+/** "22 Sep – 21 Dec 2026": the range a card shows. */
+function rangeText(from: number, to: number) {
+  const f = (ms: number, y: boolean) => new Date(ms).toLocaleDateString(lang, { day: 'numeric', month: 'short', ...(y ? { year: 'numeric' } : {}) })
+  return `${f(from, new Date(from).getFullYear() !== new Date(to).getFullYear())} – ${f(to, true)}`
+}
+
+const shareButton = (onClick: () => void) => (
+  <button className="icon-btn small chart-share" aria-label={t('Share')} onClick={onClick}><Icon.share /></button>
+)
 
 function useReadings(type: MeasurementType, range: Range) {
   const from = range === 'all' ? undefined : Date.now() - Number(range) * DAY
@@ -31,15 +46,123 @@ function RangeChips({ value, onChange }: { value: Range; onChange: (r: Range) =>
   ]} />
 }
 
+type Grouping = 'week' | 'month'
+
+/** The readings by month, or by week (Monday to Sunday), newest first, each with its own label and mean. */
+function groupsOf(list: Measurement[], by: Grouping) {
+  const out: { key: string; label: string; items: Measurement[] }[] = []
+  for (const m of list) {
+    const d = new Date(m.at)
+    let key: string, label: string
+    if (by === 'month') {
+      key = `${d.getFullYear()}-${d.getMonth()}`
+      label = d.toLocaleDateString(lang, { month: 'long', year: 'numeric' })
+    } else {
+      const monday = new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7))
+      const sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6)
+      key = monday.toDateString()
+      const f = (x: Date) => x.toLocaleDateString(lang, { day: 'numeric', month: 'short', ...(x.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) })
+      label = `${f(monday)} – ${f(sunday)}`
+    }
+    const last = out[out.length - 1]
+    if (last?.key === key) last.items.push(m)
+    else out.push({ key, label: label.charAt(0).toUpperCase() + label.slice(1), items: [m] })
+  }
+  return out
+}
+
+/** The mean of a group, as the list's heading says it. */
+function meanText(items: Measurement[], imperial: boolean) {
+  if (items[0]?.type === 'weight') return weightText(items.reduce((a, m) => a + (m.value as WeightValue).kg, 0) / items.length, imperial)
+  if (items[0]?.type === 'bp') {
+    const v = items.map(m => m.value as BpValue)
+    return `${Math.round(v.reduce((a, x) => a + x.sys, 0) / v.length)}/${Math.round(v.reduce((a, x) => a + x.dia, 0) / v.length)}`
+  }
+  return ''
+}
+
+/**
+ * The readings, grouped by month or week. Select some (one by one, or a whole week or month) to delete them; an undo
+ * stays a few seconds after.
+ */
 function List({ list, reload }: { list: Measurement[]; reload: () => void }) {
+  const { imperial } = useSession()
   const [open, setOpen] = useState<Measurement | null>(null)
-  const [shown, setShown] = useState(30)
+  const [shown, setShown] = useState(40)
+  const [by, setBy] = useState<Grouping>('month')
+  const [selecting, setSelecting] = useState(false)
+  const [sel, setSel] = useState<Set<string>>(new Set())
+  const [busy, setBusy] = useState(false)
+  const [undo, setUndo] = useState<{ ids: string[]; at: number } | null>(null)
+  useEffect(() => {
+    if (!undo) return
+    const id = setTimeout(() => setUndo(null), 8000)
+    return () => clearTimeout(id)
+  }, [undo])
+
+  const groups = groupsOf(list, by)
+  const toggle = (ids: string[], on: boolean) => setSel(s => { const n = new Set(s); for (const id of ids) on ? n.add(id) : n.delete(id); return n })
+  const stop = () => { setSelecting(false); setSel(new Set()) }
+  const remove = async () => {
+    if (!sel.size || !confirm(tn(sel.size, 'Delete {n} reading?', 'Delete {n} readings?'))) return
+    setBusy(true)
+    try {
+      const r = await api.deleteMeasurements({ ids: [...sel] })
+      setUndo({ ids: r.deleted, at: Date.now() })
+      stop(); reload()
+    } finally { setBusy(false) }
+  }
+  const restore = async () => {
+    if (!undo) return
+    await api.restoreMeasurements(undo.ids).catch(() => {})
+    setUndo(null); reload()
+  }
+
+  // As many groups as fit the rows shown; a group is never cut in two
+  let rows = 0
+  const visible = groups.filter(g => { const ok = rows < shown; rows += g.items.length; return ok })
   return (
     <>
-      <Group title={t('Readings')}>
-        {list.slice(0, shown).map(m => <ReadingRow key={m.id} m={m} onOpen={() => setOpen(m)} />)}
-      </Group>
-      {list.length > shown && <button className="linklike" onClick={() => setShown(n => n + 60)}>{t('Show more')}</button>}
+      <div className="list-head">
+        <div className="group-title" style={{ margin: 0 }}>{t('Readings')}</div>
+        <div className="list-tools">
+          <div className="seg small-seg">
+            {(['week', 'month'] as Grouping[]).map(g => <button key={g} className={by === g ? 'on' : ''} onClick={() => setBy(g)}>{g === 'week' ? t('Weeks') : t('Months')}</button>)}
+          </div>
+          <button className="linklike" onClick={() => (selecting ? stop() : setSelecting(true))}>{selecting ? t('Cancel') : t('Select')}</button>
+        </div>
+      </div>
+      {visible.map(g => {
+        const ids = g.items.map(m => m.id)
+        const all = ids.every(id => sel.has(id))
+        return (
+          <div key={g.key}>
+            <div className="group-title split">
+              {selecting
+                ? <button className="group-pick" onClick={() => toggle(ids, !all)}><Tick on={all} />{g.label}</button>
+                : <span>{g.label}</span>}
+              <span className="num">{tn(g.items.length, '{n} reading', '{n} readings')} · {meanText(g.items, imperial)}</span>
+            </div>
+            <div className="group">
+              {g.items.map(m => <ReadingRow key={m.id} m={m} selecting={selecting} selected={sel.has(m.id)} onOpen={() => (selecting ? toggle([m.id], !sel.has(m.id)) : setOpen(m))} />)}
+            </div>
+          </div>
+        )
+      })}
+      {rows > shown && <button className="linklike" onClick={() => setShown(n => n + 80)}>{t('Show more')}</button>}
+      {selecting && (
+        <div className="sticky-foot select-foot">
+          <div>
+            <button className="btn danger" disabled={!sel.size || busy} onClick={remove}><Icon.trash />{sel.size ? tn(sel.size, 'Delete {n} reading', 'Delete {n} readings') : t('Choose readings')}</button>
+          </div>
+        </div>
+      )}
+      {undo && (
+        <div className="toast undo" role="status">
+          {tn(undo.ids.length, '{n} reading deleted', '{n} readings deleted')}
+          <button className="linklike" onClick={restore}>{t('Undo')}</button>
+        </div>
+      )}
       {open && <ReadingSheet m={open} onClose={() => setOpen(null)} onChanged={reload} />}
     </>
   )
@@ -69,6 +192,29 @@ export function Weight() {
     : shown === 'fatPct' && fr ? [{ y: fr[1], label: t('Healthy up to {n} %', { n: fr[1] }), color: 'var(--lv-healthy)' }]
     : shown === 'visceralFat' ? [{ y: 10, label: t('High from 10'), color: 'var(--lv-high)' }] : []
   const metrics = (Object.keys(METRICS) as Metric[]).filter(k => k === 'kg' || list.some(m => (m.value as unknown as Record<string, unknown>)[k] !== undefined))
+  const [sharing, setSharing] = useState(false)
+  const [toast, say] = useToast()
+  const card = (): ChartCard | null => {
+    if (!last || !first) return null
+    const d = last.trend - first.trend
+    const start = from ?? noon(first.day)
+    const latest = list[0]?.value as WeightValue | undefined
+    const figures: [string, string][] = shown === 'kg'
+      ? [[t('Change'), `${d > 0 ? '+' : d < 0 ? '−' : ''}${metricText('kg', Math.abs(d), imperial)}`], ...(latest?.fatPct !== undefined ? [[t('Body fat'), metricText('fatPct', latest.fatPct, imperial)] as [string, string]] : []),
+        ...(latest?.muscleKg !== undefined ? [[t('Muscle'), metricText('muscleKg', latest.muscleKg, imperial)] as [string, string]] : [])]
+      : [[t('Change'), `${d > 0 ? '+' : d < 0 ? '−' : ''}${metricText(shown, Math.abs(d), imperial)}`], [t('Readings'), String(days.length)]]
+    return {
+      kicker: t(METRICS[shown].name), ink: INK[shown], value: metricText(shown, last.trend, imperial).replace(/\s*(kg|lb|%)$/, ''), unit: `${unit} · ${t('trend')}`.replace(/^ · /, ''),
+      sub: `${d > 0 ? '▲' : d < 0 ? '▼' : ''} ${metricText(shown, Math.abs(d), imperial)} · ${t(RANGE_NAMES[range])}`,
+      range: rangeText(start, Date.now()), from: start, to: Date.now(), digits: METRICS[shown].digits,
+      series: [
+        { ink: INK[shown], dots: true, points: days.map(x => ({ x: noon(x.day), y: conv(x.value) })) },
+        { ink: 'trend', line: true, dots: false, points: days.map(x => ({ x: noon(x.day), y: conv(x.trend) })) },
+      ],
+      refs: refs.map(r => ({ y: r.y, label: r.label, ink: shown === 'visceralFat' ? 'high' as const : 'good' as const })),
+      figures,
+    }
+  }
 
   return (
     <Screen title={t('Weight')}>
@@ -89,6 +235,7 @@ export function Weight() {
             )}
             <div className="metric-head">
               <span className="reading"><span className="big" style={{ fontSize: 30 }}>{metricText(shown, last.trend, imperial)}</span><span className="unit">{t('trend')}</span></span>
+              {shareButton(() => setSharing(true))}
               <span className={'delta ' + (METRICS[shown].up === null || last.trend === first.trend ? '' : (last.trend > first.trend) === METRICS[shown].up ? 'good' : 'bad')}>
                 {last.trend - first.trend > 0 ? '▲' : last.trend < first.trend ? '▼' : ''} {metricText(shown, Math.abs(last.trend - first.trend), imperial)}
               </span>
@@ -106,6 +253,8 @@ export function Weight() {
           <List list={list} reload={data.reload} />
         </>
       )}
+ {sharing && card() && <ShareSheet card={card()!} name={`openhealth-${shown}-${new Date().toISOString().slice(0, 10)}`} onClose={() => setSharing(false)} say={say} />}
+      {toast}
       <Fab onClick={() => setAdding(true)} />
       {adding && <AddSheet type="weight" onClose={() => setAdding(false)} onSaved={m => { setAdding(false); data.reload(); if (isNative) typedIn(m) }} />}
     </Screen>
@@ -120,6 +269,28 @@ export function Pressure() {
   const from = range === 'all' ? undefined : Date.now() - Number(range) * DAY
   const week = bpAverage(list, Date.now() - 7 * DAY)
   const all = list.length ? bpAverage(list, 0) : null
+  const [sharing, setSharing] = useState(false)
+  const [toast, say] = useToast()
+  const card = (): ChartCard | null => {
+    if (!list.length) return null
+    const start = from ?? Math.min(...list.map(m => m.at))
+    const shownAvg = week ?? all!
+    return {
+      kicker: t('Blood pressure'), ink: 'sys', value: `${shownAvg.sys}/${shownAvg.dia}`, unit: 'mmHg',
+      sub: week ? `${t('Last 7 days at home')} · ${t('{n} readings', { n: week.n })}` : `${t('Whole range')} · ${t('{n} readings', { n: all!.n })}`,
+      range: rangeText(start, Date.now()), from: start, to: Date.now(), digits: 0,
+      series: [
+        { ink: 'sys', dots: true, points: list.map(m => ({ x: m.at, y: (m.value as BpValue).sys })) },
+        { ink: 'dia', dots: true, points: list.map(m => ({ x: m.at, y: (m.value as BpValue).dia })) },
+      ],
+      refs: [{ y: HOME_LIMIT.sys, label: '135', ink: 'sys' }, { y: HOME_LIMIT.dia, label: '85', ink: 'dia' }],
+      figures: [
+        ...(week ? [[t('Last 7 days'), `${week.sys}/${week.dia}`] as [string, string]] : []),
+        ...(all ? [[t('Whole range'), `${all.sys}/${all.dia}`] as [string, string]] : []),
+        ...(all?.pulse ? [[t('Pulse'), `${all.pulse} ${t('bpm')}`] as [string, string]] : []),
+      ],
+    }
+  }
 
   return (
     <Screen title={t('Blood pressure')}>
@@ -129,6 +300,7 @@ export function Pressure() {
       {list.length > 0 && (
         <>
           <Card>
+            <div className="metric-head">{shareButton(() => setSharing(true))}</div>
             <TrendChart unit="mmHg" from={from} to={Date.now()} height={220}
               refs={[{ y: HOME_LIMIT.sys, label: '135', color: 'var(--d-sys)' }, { y: HOME_LIMIT.dia, label: '85', color: 'var(--d-dia)' }]}
               series={[
@@ -144,6 +316,8 @@ export function Pressure() {
           <List list={list} reload={data.reload} />
         </>
       )}
+      {sharing && card() && <ShareSheet card={card()!} name={`openhealth-pressure-${new Date().toISOString().slice(0, 10)}`} onClose={() => setSharing(false)} say={say} />}
+      {toast}
       <Fab onClick={() => setAdding(true)} />
       {adding && <AddSheet type="bp" onClose={() => setAdding(false)} onSaved={m => { setAdding(false); data.reload(); if (isNative) typedIn(m) }} />}
     </Screen>

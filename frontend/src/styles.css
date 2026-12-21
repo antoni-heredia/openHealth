@@ -279,3 +279,25 @@ textarea.input { height: auto; min-height: 80px; padding: 10px 12px; resize: ver
 .metric-chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: -4px 0 12px; }
 .metric-chips .chip { background: var(--surface-2); height: 30px; font-size: 13px; }
 .metric-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+
+/* ---------- Lists you can select from ---------- */
+.list-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 12px 4px 0 16px; }
+.list-tools { display: flex; align-items: center; gap: 4px; }
+.small-seg { display: inline-flex; background: var(--surface-3); border-radius: 9px; padding: 2px; }
+.small-seg button { border: 0; background: none; color: var(--label-2); font-size: 13px; padding: 4px 10px; border-radius: 7px; cursor: pointer; }
+.small-seg button.on { background: var(--surface); color: var(--label); font-weight: 600; }
+.group-pick { display: inline-flex; align-items: center; gap: 8px; background: none; border: 0; padding: 0; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; }
+.group-pick .check, .row .check { width: 24px; height: 24px; }
+.row .icon-sq:has(.check) { background: none !important; }
+.select-foot { z-index: 30; padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
+.toast.undo { display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 16px; }
+.toast.undo .linklike { padding: 6px 10px; font-weight: 600; }
+.group-title.split { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.group-title.split .num { text-transform: none; letter-spacing: 0; white-space: nowrap; }
+body:has(.select-foot) .fab { display: none; }
+
+/* ---------- Sharing a chart ---------- */
+.share-sheet { display: flex; flex-direction: column; gap: 12px; }
+.share-frame { height: min(46dvh, 420px); display: flex; align-items: center; justify-content: center; overflow: hidden; flex: none; }
+.share-preview { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; border-radius: 14px; }
+.chart-share { margin-left: auto; }

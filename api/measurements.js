@@ -19,6 +19,9 @@ export function createMeasurements({ db, auth, profile }) {
     update: db.prepare('UPDATE measurements SET at = ?, tz = ?, value = ?, note = ?, updated_at = ? WHERE id = ?'),
     remove: db.prepare('UPDATE measurements SET deleted_at = ?, updated_at = ? WHERE id = ? AND user_id = ? AND deleted_at IS NULL'),
     since: db.prepare('SELECT * FROM measurements WHERE user_id = ? AND at >= ? AND deleted_at IS NULL ORDER BY at'),
+    removeOne: db.prepare('UPDATE measurements SET deleted_at = ?, updated_at = ? WHERE id = ? AND user_id = ? AND deleted_at IS NULL'),
+    inRange: db.prepare(`SELECT id FROM measurements WHERE user_id = ? AND deleted_at IS NULL AND (? IS NULL OR type = ?) AND at >= ? AND at <= ?`),
+    restoreOne: db.prepare('UPDATE measurements SET deleted_at = NULL, updated_at = ? WHERE id = ? AND user_id = ? AND deleted_at IS NOT NULL'),
   }
 
   const view = r => ({
@@ -109,6 +112,36 @@ export function createMeasurements({ db, auth, profile }) {
       const now = Date.now()
       if (!q.remove.run(now, now, id, user.id).changes) throw new HttpError(404, 'not-found', 'no such reading')
       json(res, 204)
+    },
+
+    // Several at once: { ids } (up to 5000), or { type?, from, to } (every reading in the range). Answers the ids
+    // deleted, for an undo (POST /api/v1/measurements/restore)
+    'POST /api/v1/measurements/delete': async (req, res) => {
+      const user = auth.requireUser(req)
+      const body = await readJson(req, 512 * 1024)
+      let ids
+      if (Array.isArray(body.ids)) {
+        if (!body.ids.length || body.ids.length > 5000 || body.ids.some(x => typeof x !== 'string')) throw new HttpError(400, 'invalid', 'from 1 to 5000 ids')
+        ids = [...new Set(body.ids)]
+      } else {
+        const { type = null, from, to } = body
+        if (type !== null && !isType(type)) throw new HttpError(400, 'invalid', `type must be one of ${TYPES.join(', ')}`)
+        if (!Number.isFinite(from) || !Number.isFinite(to) || from > to) throw new HttpError(400, 'invalid', 'from and to are epoch milliseconds, from before to')
+        ids = q.inRange.all(user.id, type, type, from, to).map(r => r.id)
+      }
+      const now = Date.now()
+      const deleted = db.tx(() => ids.filter(id => q.removeOne.run(now, now, id, user.id).changes))
+      json(res, 200, { deleted })
+    },
+
+    // { ids }: deleted readings back (the undo of a deletion)
+    'POST /api/v1/measurements/restore': async (req, res) => {
+      const user = auth.requireUser(req)
+      const body = await readJson(req, 512 * 1024)
+      if (!Array.isArray(body.ids) || !body.ids.length || body.ids.length > 5000) throw new HttpError(400, 'invalid', 'from 1 to 5000 ids')
+      const now = Date.now()
+      const restored = db.tx(() => body.ids.filter(id => typeof id === 'string' && q.restoreOne.run(now, id, user.id).changes)).length
+      json(res, 200, { restored })
     },
 
     // The Today screen: latest readings, weight trend, blood-pressure category and week (core/summary.ts)

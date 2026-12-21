@@ -22,7 +22,10 @@ export function readingText(m: Measurement, imperial: boolean): string {
 const ICONS = { weight: Icon.scale, bp: Icon.pressure, resting_hr: Icon.pulse, spo2: Icon.drop }
 const COLORS = { weight: 'var(--d-weight)', bp: 'var(--d-sys)', resting_hr: 'var(--d-hr)', spo2: 'var(--blue)' }
 
-export function ReadingRow({ m, onOpen }: { m: Measurement; onOpen: () => void }) {
+/** A round tick, for choosing readings to delete. */
+export const Tick = ({ on }: { on: boolean }) => <span className={'check' + (on ? ' on' : '')} aria-hidden="true">{on && <Icon.check />}</span>
+
+export function ReadingRow({ m, onOpen, selecting = false, selected = false }: { m: Measurement; onOpen: () => void; selecting?: boolean; selected?: boolean }) {
   const { imperial } = useSession()
   const I = ICONS[m.type]
   let sub = whenText(m.at)
@@ -37,6 +40,7 @@ export function ReadingRow({ m, onOpen }: { m: Measurement; onOpen: () => void }
   const right = m.type === 'bp'
     ? (() => { const c = bpCategory((m.value as BpValue).sys, (m.value as BpValue).dia).category; return <span className="pill" style={{ background: bpColor(c) }}>{t(BP_NAMES[c])}</span> })()
     : undefined
+  if (selecting) return <Row icon={<Tick on={selected} />} color="transparent" title={<span className="num">{readingText(m, imperial)}</span>} sub={sub} right={right} onClick={onOpen} chevron={false} />
   return <Row icon={<I />} color={COLORS[m.type]} title={<span className="num">{readingText(m, imperial)}</span>} sub={sub} right={right} onClick={onOpen} />
 }
 

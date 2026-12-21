@@ -34,6 +34,11 @@ describe('the phone on its own', () => {
     // Read again from its source: not brought back
     await api.addMeasurement({ type: 'bp', at: now - 3 * HOUR, value: { sys: 125, dia: 80 }, source: 'ble', sourceRef: 'bp-2' })
     expect((await api.measurements({ type: 'bp' })).measurements).toHaveLength(1)
+    // Many at once, and back
+    const gone = await api.deleteMeasurements({ type: 'weight', from: 0, to: now })
+    expect(gone.deleted).toHaveLength(1)
+    expect((await api.measurements({ type: 'weight' })).measurements).toHaveLength(0)
+    expect((await api.restoreMeasurements(gone.deleted)).restored).toBe(1)
     await api.saveProfile({ heightCm: 178 })
     const s = await api.summary()
     expect(s.weight?.bmi).toBe(25.4)

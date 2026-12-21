@@ -60,3 +60,6 @@ export function ageText(at: number, now = Date.now()): string {
   if (days === 1) return t('yesterday')
   return t('{n} days ago', { n: days })
 }
+
+/** How a share card says the range a chart covers. */
+export const RANGE_NAMES: Record<'30' | '90' | '365' | 'all', string> = { '30': 'last month', '90': 'last 3 months', '365': 'last year', all: 'since the start' }

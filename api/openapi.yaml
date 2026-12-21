@@ -1074,6 +1074,63 @@ paths:
                   merged: { type: integer, description: Weigh-ins already here that got their composition }
                   skipped: { type: integer }
 
+  /api/v1/measurements/delete:
+    post:
+      operationId: deleteMeasurements
+      tags: [measurements]
+      summary: Delete several readings, by id or every one in a time range (kept as tombstones)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  required: [ids]
+                  properties:
+                    ids: { type: array, maxItems: 5000, items: { type: string } }
+                - type: object
+                  required: [from, to]
+                  properties:
+                    type: { $ref: '#/components/schemas/MeasurementType' }
+                    from: { type: integer }
+                    to: { type: integer }
+      responses:
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200':
+          description: The ids deleted (for an undo)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: { type: array, items: { type: string } }
+
+  /api/v1/measurements/restore:
+    post:
+      operationId: restoreMeasurements
+      tags: [measurements]
+      summary: Deleted readings back (the undo of a deletion)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids: { type: array, maxItems: 5000, items: { type: string } }
+      responses:
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200':
+          description: How many came back
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  restored: { type: integer }
+
 components:
   securitySchemes:
     session:

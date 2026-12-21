@@ -105,6 +105,33 @@ export function createLocal(kv: Kv) {
       await kv.put('measurements', id, { ...m, deletedAt: Date.now(), updatedAt: Date.now() })
     },
 
+    'POST /api/v1/measurements/delete': async (_p, _q, body) => {
+      const now = Date.now()
+      let list: Stored[]
+      if (Array.isArray(body?.ids)) {
+        if (!body.ids.length || body.ids.length > 5000) throw fail(400, 'invalid', 'from 1 to 5000 ids')
+        const ids = new Set<string>(body.ids)
+        list = (await live()).filter(m => ids.has(m.id))
+      } else {
+        const { type = null, from, to } = body ?? {}
+        if (type !== null && !isType(type)) throw fail(400, 'invalid', `type must be one of ${TYPES.join(', ')}`)
+        if (!Number.isFinite(from) || !Number.isFinite(to) || from > to) throw fail(400, 'invalid', 'from and to are epoch milliseconds, from before to')
+        list = (await live()).filter(m => (type === null || m.type === type) && m.at >= from && m.at <= to)
+      }
+      for (const m of list) await kv.put('measurements', m.id, { ...m, deletedAt: now, updatedAt: now })
+      return { deleted: list.map(m => m.id) }
+    },
+
+    'POST /api/v1/measurements/restore': async (_p, _q, body) => {
+      if (!Array.isArray(body?.ids) || !body.ids.length || body.ids.length > 5000) throw fail(400, 'invalid', 'from 1 to 5000 ids')
+      let restored = 0
+      for (const id of body.ids) {
+        const m = typeof id === 'string' ? await kv.get<Stored>('measurements', id) : undefined
+        if (m?.deletedAt) { await kv.put('measurements', id, { ...m, deletedAt: null, updatedAt: Date.now() }); restored++ }
+      }
+      return { restored }
+    },
+
     'GET /api/v1/summary': async () => {
       const now = Date.now()
       return summarise((await live()).filter(m => m.at >= now - 90 * DAY).map(view), await fields(), now)

@@ -1,0 +1,195 @@
+// A chart as an image to share, drawn by hand on a canvas (no screenshot), as openRunning draws its activities: the
+// measure and its trend, the chart of the range with its reference lines, a few figures. Story (9:16) or square, dark or
+// light. The phone hands it to the share sheet or saves it in the gallery (the Share plugin); a browser shares or
+// downloads it.
+
+import { lang, num } from '../i18n.ts'
+import { isNative, Share } from './native.ts'
+
+export type CardFormat = 'story' | 'square'
+const SIZE: Record<CardFormat, [number, number]> = { story: [1080, 1920], square: [1080, 1080] }
+
+/** The colours a card can use, by name (a canvas has no CSS variables; each style has its own). */
+export type Ink = 'weight' | 'trend' | 'fat' | 'muscle' | 'water' | 'visceral' | 'bone' | 'sys' | 'dia' | 'good' | 'high'
+
+export interface CardSeries { ink: Ink; points: { x: number; y: number }[]; dots?: boolean; line?: boolean }
+
+/** What goes on the image, already written. */
+export interface ChartCard {
+  kicker: string
+  ink: Ink
+  /** The big number, and what it is ("trend"). */
+  value: string
+  unit: string
+  /** The line under it: the change over the range, the week's average… */
+  sub: string
+  /** The range, written ("22 Sep – 21 Dec 2026"). */
+  range: string
+  series: CardSeries[]
+  refs: { y: number; label: string; ink: Ink }[]
+  from: number
+  to: number
+  digits: number
+  /** label, value */
+  figures: [string, string][]
+}
+
+interface Palette { bg: string; surface: string; text: string; text2: string; grid: string; ink: Record<Ink, string> }
+const DARK: Palette = {
+  bg: '#000000', surface: '#1c1c1e', text: '#ffffff', text2: 'rgba(235,235,245,.6)', grid: 'rgba(84,84,88,.6)',
+  ink: { weight: '#40c8e0', trend: '#ffffff', fat: '#ffb340', muscle: '#30d158', water: '#64d2ff', visceral: '#ff9f0a', bone: '#aeaeb2', sys: '#ff6b6b', dia: '#5e9cff', good: '#30d158', high: '#ff9f0a' },
+}
+const LIGHT: Palette = {
+  bg: '#f2f2f7', surface: '#ffffff', text: '#000000', text2: 'rgba(60,60,67,.75)', grid: 'rgba(60,60,67,.22)',
+  ink: { weight: '#0e8fa8', trend: '#000000', fat: '#c77700', muscle: '#248a3d', water: '#0a84c6', visceral: '#c96a00', bone: '#8e8e93', sys: '#d92d2d', dia: '#1f6fe0', good: '#248a3d', high: '#c96a00' },
+}
+const BRAND = '#fb7185'
+const FONT = '-apple-system, BlinkMacSystemFont, "SF Pro Text", Roboto, "Segoe UI", system-ui, sans-serif'
+
+function niceStep(span: number, ticks: number) {
+  const raw = span / ticks
+  const p = 10 ** Math.floor(Math.log10(raw))
+  return [1, 2, 2.5, 5, 10].map(m => m * p).find(s => s >= raw) ?? raw
+}
+
+export function drawChartCard(d: ChartCard, o: { format: CardFormat; dark: boolean }): HTMLCanvasElement {
+  const [W, H] = SIZE[o.format]
+  const story = o.format === 'story'
+  const P = o.dark ? DARK : LIGHT
+  const c = document.createElement('canvas')
+  c.width = W
+  c.height = H
+  const g = c.getContext('2d')!
+  const text = (size: number, color: string, weight = 400) => { g.font = `${weight} ${size}px ${FONT}`; g.fillStyle = color }
+  g.fillStyle = P.bg
+  g.fillRect(0, 0, W, H)
+
+  const M = 72
+  let y = story ? 170 : 96
+  // The heading: the measure, the big number, the change
+  text(story ? 40 : 34, P.ink[d.ink], 700)
+  g.fillText(d.kicker.toUpperCase(), M, y)
+  y += story ? 150 : 120
+  text(story ? 150 : 118, P.text, 700)
+  g.fillText(d.value, M, y)
+  const vw = g.measureText(d.value).width
+  text(story ? 52 : 42, P.text2, 500)
+  g.fillText(d.unit, M + vw + 18, y)
+  y += story ? 76 : 60
+  text(story ? 40 : 34, P.text2, 500)
+  g.fillText(d.sub, M, y)
+
+  // The chart, in a card
+  const box = { x: M - 24, y: y + (story ? 60 : 40), w: W - 2 * (M - 24), h: story ? 1000 : 470 }
+  g.fillStyle = P.surface
+  g.beginPath(); g.roundRect(box.x, box.y, box.w, box.h, 36); g.fill()
+  const all = d.series.flatMap(s => s.points)
+  const ys = [...all.map(p => p.y), ...d.refs.map(r => r.y)]
+  let lo = Math.min(...ys), hi = Math.max(...ys)
+  if (hi - lo < 1) { lo -= 1; hi += 1 }
+  const step = niceStep(hi - lo, 4)
+  lo = Math.floor(lo / step) * step
+  hi = Math.ceil(hi / step) * step
+  const pad = { l: 110, r: 40, t: 50, b: 80 }
+  const cw = box.w - pad.l - pad.r, ch = box.h - pad.t - pad.b
+  const x0 = d.from, x1 = Math.max(d.to, d.from + 86400_000)
+  const sx = (v: number) => box.x + pad.l + ((v - x0) / (x1 - x0)) * cw
+  const sy = (v: number) => box.y + pad.t + (1 - (v - lo) / (hi - lo)) * ch
+  g.lineWidth = 2
+  text(28, P.text2, 500)
+  g.textAlign = 'right'
+  for (let v = lo; v <= hi + step / 2; v += step) {
+    g.strokeStyle = P.grid
+    g.beginPath(); g.moveTo(box.x + pad.l, sy(v)); g.lineTo(box.x + pad.l + cw, sy(v)); g.stroke()
+    g.fillText(num(v, step < 1 ? 1 : 0), box.x + pad.l - 18, sy(v) + 10)
+  }
+  g.textAlign = 'left'
+  const span = x1 - x0
+  const dateText = (ms: number) => new Date(ms).toLocaleDateString(lang, span > 300 * 86400_000 ? { month: 'short', year: '2-digit' } : { day: 'numeric', month: 'short' })
+  for (let i = 0; i < 3; i++) {
+    const v = x0 + (span * i) / 2
+    g.textAlign = i === 0 ? 'left' : i === 2 ? 'right' : 'center'
+    g.fillText(dateText(v), sx(v), box.y + box.h - 30)
+  }
+  g.textAlign = 'left'
+  for (const r of d.refs) {
+    g.strokeStyle = P.ink[r.ink]
+    g.setLineDash([14, 12]); g.lineWidth = 3
+    g.beginPath(); g.moveTo(box.x + pad.l, sy(r.y)); g.lineTo(box.x + pad.l + cw, sy(r.y)); g.stroke()
+    g.setLineDash([])
+    text(26, P.ink[r.ink], 600)
+    g.fillText(r.label, box.x + pad.l + 12, sy(r.y) - 12)
+  }
+  for (const s of d.series) {
+    const col = P.ink[s.ink]
+    if (s.line && s.points.length > 1) {
+      g.strokeStyle = col; g.lineWidth = 7; g.lineJoin = 'round'; g.lineCap = 'round'
+      g.beginPath()
+      s.points.forEach((p, i) => (i ? g.lineTo(sx(p.x), sy(p.y)) : g.moveTo(sx(p.x), sy(p.y))))
+      g.stroke()
+    }
+    if (s.dots ?? !s.line) {
+      g.fillStyle = col
+      g.globalAlpha = s.line ? 0.5 : 0.9
+      const r = s.points.length > 150 ? 5 : 8
+      for (const p of s.points) { g.beginPath(); g.arc(sx(p.x), sy(p.y), r, 0, Math.PI * 2); g.fill() }
+      g.globalAlpha = 1
+    }
+  }
+
+  // The figures, two to four tiles
+  if (d.figures.length) {
+    const ty = box.y + box.h + (story ? 48 : 32)
+    const n = Math.min(4, d.figures.length)
+    const gap = 20
+    const tw = (W - 2 * (M - 24) - gap * (n - 1)) / n
+    const th = story ? 170 : 140
+    d.figures.slice(0, n).forEach(([label, value], i) => {
+      const tx = M - 24 + i * (tw + gap)
+      g.fillStyle = P.surface
+      g.beginPath(); g.roundRect(tx, ty, tw, th, 28); g.fill()
+      text(story ? 30 : 26, P.text2, 500)
+      g.fillText(label, tx + 28, ty + (story ? 58 : 50), tw - 40)
+      text(story ? 58 : 48, P.text, 700)
+      g.fillText(value, tx + 28, ty + (story ? 130 : 110), tw - 40)
+    })
+  }
+
+  // The foot: the range and the app
+  const foot = H - (story ? 110 : 56)
+  text(32, P.text2, 500)
+  g.fillText(d.range, M, foot)
+  text(34, BRAND, 700)
+  g.textAlign = 'right'
+  g.fillText('openHealth', W - M, foot)
+  g.textAlign = 'left'
+  return c
+}
+
+// ---------- Out of the app ----------
+
+const base64 = (c: HTMLCanvasElement) => { const u = c.toDataURL('image/png'); return u.slice(u.indexOf(',') + 1) }
+
+function download(c: HTMLCanvasElement, name: string) {
+  const a = document.createElement('a')
+  a.href = c.toDataURL('image/png')
+  a.download = `${name}.png`
+  a.click()
+}
+
+/** To the share sheet on the phone (WhatsApp, Telegram, Instagram…); a browser shares the file where it can. */
+export async function shareCard(c: HTMLCanvasElement, name: string, text: string) {
+  if (isNative) return Share.image({ png: base64(c), name, text })
+  const blob = await new Promise<Blob | null>(r => c.toBlob(r, 'image/png'))
+  const file = blob && new File([blob], `${name}.png`, { type: 'image/png' })
+  if (file && navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file], text }); return } catch (e) { if ((e as Error).name === 'AbortError') return }
+  }
+  download(c, name)
+}
+
+/** Into the gallery on the phone (Pictures/openHealth); a browser downloads it. */
+export async function saveCard(c: HTMLCanvasElement, name: string) {
+  if (isNative) return Share.save({ png: base64(c), name })
+  download(c, name)
+}

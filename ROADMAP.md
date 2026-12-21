@@ -38,6 +38,8 @@ Where openHealth is going, in order. Version numbers are milestones, not dates.
       other scales through openScale and Health Connect
 - [x] Zepp Life's export (BODY csv): the person's weigh-ins with composition, merged with those already here
 - [x] Health Connect leaves out what openGym wrote there (it comes from the openGym link)
+- [x] Delete readings one by one or many at once: select some, a whole week or a month; undo for a few seconds
+- [x] Share a chart as an image (story or square, dark or light), as openRunning shares its activities
 - [ ] Steps and active calories from Health Connect (they come with the energy balance, v0.3)
 - [ ] Tried with the real scale and monitor
 
