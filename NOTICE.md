@@ -17,6 +17,31 @@ The body-composition formulas of Xiaomi's scales (`core/body.ts`) follow openSca
 of the scales' advertisements (`core/xiaomi.ts`) its BluetoothMiScale2.java: [openScale](https://github.com/oliexdev/openScale),
 Copyright (C) openScale contributors, GPL-3.0-or-later, which may be combined with AGPL-3.0 code (section 13 of each).
 
+## MuscleMap
+
+The body outline of the body-composition figure (`frontend/src/lib/bodyOutline.ts`) is the front view of
+[MuscleMap](https://github.com/melihcolpan/MuscleMap) by Melih Colpan, as openGym converted it
+(`frontend/src/lib/body-paths.js`), used under the MIT License:
+
+```
+MIT License
+
+Copyright (c) 2026 Melih Colpan
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
 ## Dependencies
 
 @simplewebauthn/server and @simplewebauthn/browser (MIT), React (MIT), Vite (MIT), Capacitor (MIT),

@@ -7,6 +7,7 @@ import { ageOn, fatLevel, fatRanges, massSplit, visceralLevel, type Level } from
 import type { Profile } from '../api.ts'
 import { weightIn, weightText } from '../lib/describe.ts'
 import { LEVEL_NAMES, METRIC_NAMES } from '../lib/compositionText.ts'
+import { BodyFill } from './BodyFill.tsx'
 
 export type Metric = 'kg' | 'fatPct' | 'muscleKg' | 'waterPct' | 'visceralFat' | 'boneKg'
 
@@ -105,6 +106,11 @@ export function CompositionCard({ list, profile, imperial, onPick, picked, bare 
         {split.boneKg > 0 && <span><i style={{ background: 'var(--d-bone)' }} />{t('Bone')} <b>{weightText(split.boneKg, imperial)}</b></span>}
       </div>
 
+      <BodyFill sex={profile?.sex} fills={[
+        ...(v.fatPct !== undefined ? [{ label: t('Fat'), pct: v.fatPct, color: 'var(--d-fat)' }] : []),
+        ...(v.muscleKg !== undefined ? [{ label: t('Muscle'), pct: (v.muscleKg / v.kg) * 100, color: 'var(--d-muscle)' }] : []),
+        ...(v.waterPct !== undefined ? [{ label: t('Water'), pct: v.waterPct, color: 'var(--d-water)' }] : []),
+      ]} />
       <div className="comp-grid">
         {tiles.map(k => {
           const value = v[k as keyof WeightValue] as number
