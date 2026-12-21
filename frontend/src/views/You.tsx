@@ -3,7 +3,7 @@
 
 import { useEffect, useState } from 'react'
 import { startRegistration } from '@simplewebauthn/browser'
-import { api, ApiError, type Profile } from '../api.ts'
+import { api, ApiError, forgetCache, localApi, serverApi, type Profile } from '../api.ts'
 import { getProof } from '../lib/proof.ts'
 import { askPassword } from '../components/PasswordDialog.tsx'
 import { useSession } from '../context.ts'
@@ -14,6 +14,12 @@ import { SIGNIN_ERRORS } from '../lib/errors.ts'
 import { LangPicker } from '../components/LangPicker.tsx'
 import { weightFrom, weightIn, weightUnit } from '../lib/describe.ts'
 import { ActivityLog, People } from './Admin.tsx'
+import { QrCode } from '../components/QrCode.tsx'
+import { clock } from '../../../core/format.ts'
+import { linkTo } from '../router.ts'
+import { dequeue, forgetToken, Health, isNative, mode, pairingQr, phoneSettings, queued, server, setMode, setPhoneSettings } from '../lib/native.ts'
+import { healthSync } from '../lib/devices.ts'
+import { copyAll, type CopyProgress } from '../lib/sync.ts'
 
 /** A number typed in a row, kept when it is in range (one decimal at most). */
 function NumberRow({ label, sub, value, min, max, onSave, icon, color }: {
@@ -114,6 +120,118 @@ function BirthDateRow({ value, age, onSave }: { value: string | null; age: numbe
   )
 }
 
+/** A code for the phone app: valid 10 minutes, shown big with a countdown and as a QR code. */
+function PhoneApp() {
+  const [pair, setPair] = useState<{ code: string; expiresAt: number } | null>(null)
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    if (!pair) return
+    const id = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [pair])
+  const left = pair ? Math.max(0, Math.round((pair.expiresAt - now) / 1000)) : 0
+  return (
+    <Group title={t('Phone app')} foot={t('In the openHealth app on the phone, choose Scan the QR code. Or type this server’s address and the code.')}>
+      {pair && left > 0 ? (
+        <div style={{ padding: '18px 16px', textAlign: 'center' }}>
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 12 }}><QrCode text={pairingQr(location.origin, pair.code)} label={t('QR code to connect the phone app')} /></div>
+          <div className="num" style={{ fontSize: 34, fontWeight: 700, letterSpacing: '.12em' }}>{pair.code.slice(0, 4)} {pair.code.slice(4)}</div>
+          <div className="small muted" style={{ marginTop: 4 }}>{location.host} · {t('valid for {time}', { time: clock(left) })}</div>
+        </div>
+      ) : (
+        <Row icon={<Icon.key />} color="var(--acc)" title={t('Connect the phone app')} onClick={async () => { try { setPair(await api.pairCode(await getProof())); setNow(Date.now()) } catch { /* cancelled, or refused */ } }} />
+      )}
+    </Group>
+  )
+}
+
+/** The phone app's own settings: Health Connect, the monitor it reads, the server it works with (or none). */
+function ThisPhone({ say }: { say: (s: string) => void }) {
+  const [p, setP] = useState(phoneSettings())
+  const [health, setHealth] = useState<{ available: 'yes' | 'update' | 'no'; granted: boolean } | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { Health.status().then(setHealth).catch(() => setHealth({ available: 'no', granted: false })) }, [])
+  const set = (patch: Parameters<typeof setPhoneSettings>[0]) => { setPhoneSettings(patch); setP(phoneSettings()) }
+  const sync = async () => {
+    setBusy(true)
+    try { const n = await healthSync(); say(n ? t('{n} readings from Health Connect', { n }) : t('Health Connect is up to date')) }
+    catch { say(t('Could not read Health Connect')) } finally { setBusy(false) }
+  }
+  const healthOn = async (v: boolean) => {
+    if (!v) return set({ health: false })
+    let granted = health?.granted
+    if (!granted) granted = (await Health.requestAccess().catch(() => ({ granted: false }))).granted
+    setHealth(h => h && { ...h, granted: !!granted })
+    set({ health: !!granted })
+    if (!granted) { say(t('Health Connect did not give permission')); return }
+    await sync()
+  }
+  const toggle = (on: boolean, change: (v: boolean) => void) => (
+    <label className="switch"><input type="checkbox" checked={on} onChange={e => change(e.target.checked)} /><span /></label>
+  )
+  return (
+    <>
+      <Group title="Health Connect" foot={t('In: weight, body fat, blood pressure, resting heart rate and oxygen saturation from other apps. Out: what the scale and the monitor read, so openGym and other apps see it.')}>
+        {health?.available === 'no' ? <Row plain icon={<Icon.health />} color="var(--label-3)" title={t('Not available on this phone')} />
+          : health?.available === 'update' ? <Row icon={<Icon.health />} color="var(--orange)" title={t('Update Health Connect')} onClick={() => Health.openSettings()} />
+          : <>
+            <Row plain icon={<Icon.health />} color="var(--pink)" title={t('Use Health Connect')} right={toggle(p.health && !!health?.granted, healthOn)} />
+            {p.health && <Row icon={<Icon.repeat />} color="var(--blue)" title={busy ? t('Reading…') : t('Read it now')} chevron={false} onClick={busy ? undefined : sync} />}
+            <Row icon={<Icon.health />} color="var(--label-3)" title={t('Open Health Connect')} onClick={() => Health.openSettings()} />
+          </>}
+      </Group>
+      <Group title={t('Devices')} foot={t('The Xiaomi scale needs no pairing: step on it with the app open. The monitor is remembered the first time it is read.')}>
+        <Row plain icon={<Icon.pressure />} color="var(--d-sys)" title={t('Blood-pressure monitor')} sub={p.monitor ? p.monitor.name : t('None yet')}
+          right={p.monitor ? <button className="icon-btn small plain" aria-label={t('Forget')} onClick={() => set({ monitor: null })}><Icon.trash /></button> : undefined} />
+      </Group>
+      <ServerGroup say={say} />
+    </>
+  )
+}
+
+/**
+ * On this phone only, or with a server. Connecting moves what the phone kept to the server (views/Pair.tsx);
+ * disconnecting brings everything from the server to the phone, which carries on alone.
+ */
+function ServerGroup({ say }: { say: (s: string) => void }) {
+  const { restart } = useSession()
+  const [moving, setMoving] = useState<CopyProgress | null>(null)
+  const host = server()?.replace(/^https?:\/\//, '') ?? ''
+  if (mode() === 'local') {
+    return (
+      <Group title={t('Server')} foot={t('With a server you also see everything on the web, and it keeps a copy. What is on the phone goes there.')}>
+        <Row plain icon={<Icon.server />} color="var(--label-3)" title={t('On this phone only')} />
+        <Row icon={<Icon.server />} color="var(--acc)" title={t('Connect to a server')} href={linkTo('/you/connect')} />
+      </Group>
+    )
+  }
+  const disconnect = async () => {
+    if (!confirm(t('Disconnect from {server}? Everything comes to this phone, and from then on it stays only here.', { server: host }))) return
+    setMoving({ done: 0, total: 0 })
+    try {
+      await copyAll(serverApi, localApi, setMoving)
+    } catch {
+      if (!confirm(t('Not everything could come (no connection?). Disconnect anyway, with what the phone has?'))) { setMoving(null); return }
+    }
+    // What was waiting to go up stays on the phone
+    const q = queued()
+    if (q.length) await localApi.addMeasurements(q).then(() => dequeue(q.map(m => m.id)), () => {})
+    await serverApi.logout().catch(() => {})
+    forgetToken()
+    await forgetCache().catch(() => {})
+    setMode('local')
+    say(t('On this phone only'))
+    restart()
+  }
+  return (
+    <Group title={t('Server')}>
+      <Row plain icon={<Icon.server />} color="var(--acc)" title={host} />
+      <Row icon={<Icon.logout />} color="var(--label-3)" title={t('Disconnect')} chevron={false} onClick={moving ? undefined : disconnect}
+        sub={moving ? t('Bringing everything to the phone: {done} of {total}…', { done: moving.done, total: moving.total }) : undefined} />
+    </Group>
+  )
+}
+
 export function You() {
   const { user, profile, setProfile, signOut, imperial } = useSession()
   const [toast, say] = useToast()
@@ -148,15 +266,18 @@ export function You() {
           </Group>
         </>
       )}
-      <Passkeys say={say} />
-      {user.role === 'admin' && <Invites />}
-      {user.role === 'admin' && <People />}
-      {user.role === 'admin' && <ActivityLog />}
-      <Group>
-        <Row icon={<Icon.logout />} color="var(--label-3)" title={t('Sign out')} onClick={signOut} chevron={false} />
-        <Row icon={<Icon.logout />} color="var(--red)" title={t('Sign out everywhere')} chevron={false}
-          onClick={async () => { if (confirm(t('Sign out on every device?'))) { await api.logoutAll(); signOut() } }} />
-      </Group>
+      {isNative ? <ThisPhone say={say} /> : <><Passkeys say={say} /><PhoneApp /></>}
+      {!isNative && user.role === 'admin' && <Invites />}
+      {!isNative && user.role === 'admin' && <People />}
+      {!isNative && user.role === 'admin' && <ActivityLog />}
+      {/* The phone app leaves a server with Disconnect, which keeps everything on the phone */}
+      {!isNative && (
+        <Group>
+          <Row icon={<Icon.logout />} color="var(--label-3)" title={t('Sign out')} onClick={signOut} chevron={false} />
+          <Row icon={<Icon.logout />} color="var(--red)" title={t('Sign out everywhere')} chevron={false}
+            onClick={async () => { if (confirm(t('Sign out on every device?'))) { await api.logoutAll(); signOut() } }} />
+        </Group>
+      )}
       {toast}
     </Screen>
   )

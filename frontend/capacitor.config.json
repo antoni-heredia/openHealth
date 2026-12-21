@@ -1,0 +1,12 @@
+{
+  "appId": "com.toniheredia.openhealth",
+  "appName": "openHealth",
+  "webDir": "dist",
+  "backgroundColor": "#000000",
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "CapacitorHttp": { "enabled": false }
+  }
+}

@@ -25,6 +25,13 @@ used. That first account is the admin: it makes the invites for everyone else (Y
 | `MAX_UPLOAD_MB` | `16` | Largest request body nginx lets through |
 | `SESSION_DAYS` | `90` | How long a sign-in lasts |
 
+## The phone app
+
+The Android app reads the Xiaomi scale and a standard Bluetooth blood-pressure monitor, and Health Connect. It works on
+its own (everything stays on the phone) or with this server: on the web, You → Phone app → Connect the phone app shows a
+QR code and a code valid for 10 minutes; in the app, Scan the QR code (or type the address and the code). Whatever the
+phone kept on its own goes to the server then. Build it with `scripts/android.sh build` (needs Docker only).
+
 ## Someone lost every passkey
 
 An admin makes a recovery code in You → People, or on the server:

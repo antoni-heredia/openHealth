@@ -1,0 +1,103 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { currentTimeBytes, deviceTimeToMs, hexBytes, parseBloodPressure, parseWeight, sfloat } from './gatt.ts'
+import { MiWeighInTracker, miSourceRef, parseMiAdvert } from './xiaomi.ts'
+import { composition, visceralFat } from './body.ts'
+
+test('SFLOAT: exponent and mantissa, and the special values', () => {
+  assert.equal(sfloat(0x78, 0x00), 120)
+  assert.equal(sfloat(0xa0, 0xf0), 16) // 160 × 10^-1
+  assert.equal(sfloat(0x6b, 0xf0), 10.7)
+  assert.equal(sfloat(0xff, 0x0f), -1) // mantissa −1
+  assert.equal(sfloat(0xff, 0x07), null) // NaN
+  assert.equal(sfloat(0x00, 0x08), null) // NRes
+})
+
+test('a blood-pressure measurement with everything: time, pulse, user, status', () => {
+  const r = parseBloodPressure(hexBytes('1e 7800 5000 5d00 ea07 0c 15 08 1e 0f 4000 01 0400'))!
+  assert.equal(r.sys, 120)
+  assert.equal(r.dia, 80)
+  assert.equal(r.map, 93)
+  assert.deepEqual(r.time, { year: 2026, month: 12, day: 21, hour: 8, minute: 30, second: 15 })
+  assert.equal(r.pulse, 64)
+  assert.equal(r.userId, 1)
+  assert.equal(r.irregular, true)
+  assert.equal(r.movement, false)
+})
+
+test('blood pressure in kPa comes back in mmHg; the bare minimum reads too', () => {
+  const r = parseBloodPressure(hexBytes('01 a0f0 6bf0 ff07'))!
+  assert.equal(r.sys, 120)
+  assert.equal(r.dia, 80)
+  assert.equal(r.map, null)
+  assert.equal(r.pulse, null)
+  assert.equal(r.time, null)
+  assert.equal(parseBloodPressure(hexBytes('00 7800')), null)
+  // A time the monitor does not know (year 0) is no time
+  assert.equal(parseBloodPressure(hexBytes('02 7800 5000 5d00 0000 00 00 00 00 00'))!.time, null)
+})
+
+test('weight measurement in kg and in pounds', () => {
+  assert.equal(parseWeight(hexBytes('00 803e'))!.kg, 80)
+  // 176.4 lb
+  assert.equal(parseWeight(hexBytes('01 e844'))!.kg, 80.01)
+  assert.equal(parseWeight(hexBytes('00 ffff')), null)
+})
+
+test('the monitor clock: read as local time, and set from the phone', () => {
+  // 08:30 in Madrid in December is 07:30 UTC; in July 06:30 UTC
+  assert.equal(deviceTimeToMs({ year: 2026, month: 12, day: 21, hour: 8, minute: 30, second: 0 }, 'Europe/Madrid'), Date.UTC(2026, 11, 21, 7, 30))
+  assert.equal(deviceTimeToMs({ year: 2026, month: 7, day: 1, hour: 8, minute: 30, second: 0 }, 'Europe/Madrid'), Date.UTC(2026, 6, 1, 6, 30))
+  // Monday 21 December 2026, 08:30:15 in Madrid
+  assert.deepEqual([...currentTimeBytes(Date.UTC(2026, 11, 21, 7, 30, 15), 'Europe/Madrid')], [0xea, 0x07, 12, 21, 8, 30, 15, 1, 0, 1])
+})
+
+test('Xiaomi advertisements: weight, impedance, stable, stepped off', () => {
+  // A real weigh-in as published by ESPHome users: stable, impedance 500 Ω, 76.42 kg, stepped off
+  const a = parseMiAdvert(hexBytes('02 a6 e607 01 0b 0e 22 1c f401 b43b'))!
+  assert.equal(a.kg, 76.42)
+  assert.equal(a.impedance, 500)
+  assert.equal(a.stable, true)
+  assert.equal(a.removed, true)
+  assert.deepEqual(a.time, { year: 2022, month: 1, day: 11, hour: 14, minute: 34, second: 28 })
+  // Pounds: 168.5 lb
+  assert.equal(parseMiAdvert(hexBytes('03 20 e607 01 0b 0e 22 1c 0000 d241'))!.kg, 76.43)
+  // Impedance flag set but no value yet: none
+  assert.equal(parseMiAdvert(hexBytes('02 22 e607 01 0b 0e 22 1c 0000 b43b'))!.impedance, null)
+  assert.equal(parseMiAdvert(hexBytes('02 22 e607')), null)
+})
+
+test('one weigh-in from its advertisements', () => {
+  const ad = (c1: string, imp: string, w: string) => parseMiAdvert(hexBytes(`02 ${c1} ea07 0c 15 07 2d 00 ${imp} ${w}`))!
+  const t = new MiWeighInTracker()
+  assert.equal(t.feed(ad('00', '0000', '583b')), null) // still moving
+  assert.equal(t.feed(ad('20', '0000', 'b43b')), null) // stable, no impedance yet
+  assert.equal(t.current?.kg, 76.42)
+  const done = t.feed(ad('22', 'f401', 'b43b'))!
+  assert.deepEqual([done.kg, done.impedance], [76.42, 500])
+  // Repeats give the same one
+  assert.equal(t.feed(ad('a2', 'f401', 'b43b')), done)
+  // In shoes: stable without impedance, then off the scale
+  const s = new MiWeighInTracker()
+  s.feed(ad('20', '0000', 'b43b'))
+  const off = s.feed(ad('a0', '0000', 'b43b'))!
+  assert.deepEqual([off.kg, off.impedance], [76.42, null])
+  assert.equal(miSourceRef('C8:47:8C:AA:BB:CC', done.time), 'mi-c8478caabbcc-20261221074500')
+})
+
+test('body composition stays in plausible ranges', () => {
+  const man = composition({ kg: 80, impedance: 500, heightCm: 178, age: 31, sex: 'm' })!
+  assert.ok(man.fatPct > 12 && man.fatPct < 30, `fat ${man.fatPct}`)
+  assert.ok(man.waterPct > 45 && man.waterPct < 65, `water ${man.waterPct}`)
+  assert.ok(man.boneKg > 2 && man.boneKg < 4.5, `bone ${man.boneKg}`)
+  assert.ok(man.muscleKg > 50 && man.muscleKg < 70, `muscle ${man.muscleKg}`)
+  assert.ok(man.visceralFat >= 1 && man.visceralFat < 20, `visceral ${man.visceralFat}`)
+  const woman = composition({ kg: 60, impedance: 550, heightCm: 165, age: 40, sex: 'f' })!
+  assert.ok(woman.fatPct > 20 && woman.fatPct < 40, `fat ${woman.fatPct}`)
+  // Higher impedance, more fat (less water conducts)
+  assert.ok(composition({ kg: 80, impedance: 650, heightCm: 178, age: 31, sex: 'm' })!.fatPct > man.fatPct)
+  // Out of the formulas' range
+  assert.equal(composition({ kg: 30, impedance: 500, heightCm: 140, age: 8, sex: 'm' }), null)
+  assert.equal(composition({ kg: 80, impedance: 50, heightCm: 178, age: 31, sex: 'm' }), null)
+  assert.ok(visceralFat({ kg: 95, heightCm: 175, age: 50, sex: 'm' }) > visceralFat({ kg: 70, heightCm: 175, age: 50, sex: 'm' }))
+})

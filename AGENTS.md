@@ -16,11 +16,16 @@ they do, and read the matching openRunning file first (`~/src/openRunning` on th
 
 ```
 core/       shared TypeScript, no dependencies: measurements.ts (types, checks), health.ts (blood-pressure categories,
-            weight trend, BMI, age), summary.ts (the Today screen), profile.ts. Erasable syntax only: Node 24 runs it
+            weight trend, BMI, age), summary.ts (the Today screen), profile.ts; gatt.ts (standard Bluetooth health
+            devices), xiaomi.ts (the scale's advertisements), body.ts (composition from impedance). Erasable syntax only: Node 24 runs it
             as it is, Vite bundles it. Tests: *.test.ts with node:test
 api/        server.js (node:http, routes as keys of one object), db.js (node:sqlite), auth.js and friends (ported
             from openGym through openRunning), profile.js, measurements.js; schema.sql, openapi.yaml; test/
 frontend/   React 19 + Vite + TypeScript: src/views (one per screen), src/components, src/lib, api.ts, endpoints.ts
+            src/lib/local.ts answers the api's routes on the phone (standalone mode), lib/sync.ts moves everything to
+            a server and back, lib/devices.ts turns the radio's bytes into readings, lib/native.ts is the bridge
+frontend/android/  the Capacitor app; its Kotlin in app/src/main/java/com/toniheredia/openhealth/: ble/ (the scale's
+            advertisements, the monitor's GATT; raw bytes only, read in core/) and health/ (Health Connect)
 web/        nginx image: builds the frontend, serves it at BASE_PATH, proxies /api
 docs/       guides; docs/dev/ design notes
 ```
@@ -35,6 +40,11 @@ docker run --rm -u 1000:1000 -e HOME=/tmp -v "$PWD:/r" -w /r/frontend node:24-sl
 ```
 
 There is no Node on the server itself: run everything in those containers, as uid 1000 (or root-owned caches break).
+
+The Android app: `scripts/android.sh build | test | install [IP:PORT]` (a container with the JDK and the SDK). Without
+the devices, try the phone screens in a browser by mocking Capacitor's bridge (`window.androidBridge` and
+`window.Capacitor.PluginHeaders`, then Capacitor's native-bridge.js), with a fake scale and monitor that send the bytes
+the real ones would.
 
 ## Rules
 
@@ -52,6 +62,8 @@ There is no Node on the server itself: run everything in those containers, as ui
 - **Every UI string through `t()`**, with its Spanish in `core/locales/es.ts`; the locale test fails otherwise, and
   also when a key is no longer used.
 - **`core/` stays erasable TypeScript** with `.ts` imports and no dependencies.
+- **Bytes are read in `core/`, never in Kotlin.** The plugins hand over raw advertisements and indications; the
+  parsers live in core/gatt.ts and core/xiaomi.ts with tests, so they are the same everywhere.
 - **Few dependencies.** Prefer what Node 24 ships. The planned exception is `oidc-provider` for the sign-in of the
   other apps (docs/dev/DECISIONS.md).
 - **Secrets and data never in the repo**: `.env`, `data/`. `.gitignore` covers them.

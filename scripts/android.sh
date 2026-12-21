@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Builds the Android app in a container (scripts/android/Dockerfile): no Android Studio needed.
+#
+#   scripts/android.sh build          web bundle + cap sync + debug APK  → frontend/android/app/build/outputs/apk/debug/
+#   scripts/android.sh test           the native unit tests
+#   scripts/android.sh install [IP:PORT]  build and install on a phone over wireless debugging (adb in the container)
+#   scripts/android.sh <command…>     anything else, inside the container at /app
+#
+# Gradle's cache lives in ~/.cache/openhealth-android (safe to delete); adb's key in ~/.local/share/openhealth-android.
+set -euo pipefail
+root="$(cd "$(dirname "$0")/.." && pwd)"
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/openhealth-android"
+data="${XDG_DATA_HOME:-$HOME/.local/share}/openhealth-android"
+mkdir -p "$cache" "$data"
+docker build -q -t openhealth-android "$root/scripts/android" > /dev/null 2>&1 || docker build -t openhealth-android "$root/scripts/android"
+run() {
+  local tty=(); [ -t 0 ] && tty=(-t)
+  docker run --rm -i "${tty[@]}" --init --network host --user "$(id -u):$(id -g)" \
+    -e HOME=/data -e ANDROID_USER_HOME=/data/.android -e GRADLE_USER_HOME=/cache -e npm_config_cache=/cache/npm \
+    -v "$root:/app" -v "$cache:/cache" -v "$data:/data" -w /app openhealth-android "$@"
+}
+bundle='cd frontend && npm ci --no-audit --no-fund >/dev/null && npx vite build >/dev/null && npx cap sync android >/dev/null'
+case "${1:-build}" in
+  build) run bash -c "$bundle && cd android && ./gradlew --console=plain assembleDebug" ;;
+  test) run bash -c "$bundle && cd android && ./gradlew --console=plain testDebugUnitTest" ;;
+  install)
+    # The phone: the one adb finds over wireless debugging (mDNS), or the IP:PORT given. adb may list it twice
+    # (by mDNS name and by address), so one serial is picked
+    target="${2:-}"
+    run bash -c "$bundle && cd android && ./gradlew --console=plain assembleDebug && \
+      adb start-server >/dev/null 2>&1; ${target:+adb connect $target >/dev/null;} \
+      for i in 1 2 3 4 5 6 7 8 9 10; do adb devices | awk 'NR>1 && \$2==\"device\"' | grep -q . && break; \
+        adb mdns services 2>/dev/null | awk '/_adb-tls-connect/ {print \$NF}' | while read -r d; do adb connect \$d >/dev/null 2>&1; done; sleep 1; done; \
+      s=\$(adb devices | awk 'NR>1 && \$2==\"device\" {print \$1; exit}'); \
+      [ -n \"\$s\" ] || { echo 'No phone found: turn on wireless debugging, or give its IP:PORT' >&2; exit 1; }; \
+      adb -s \$s install -r app/build/outputs/apk/debug/app-debug.apk && \
+      adb -s \$s shell monkey -p com.toniheredia.openhealth -c android.intent.category.LAUNCHER 1 >/dev/null" ;;
+  *) run "$@" ;;
+esac

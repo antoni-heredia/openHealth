@@ -13,6 +13,8 @@ import { weightIn, weightText, weightUnit } from '../lib/describe.ts'
 import { ReadingRow, ReadingSheet } from './Reading.tsx'
 import { AddSheet } from './Add.tsx'
 import { Fab } from './Today.tsx'
+import { isNative } from '../lib/native.ts'
+import { typedIn } from '../lib/devices.ts'
 
 const DAY = 86400_000
 type Range = '30' | '90' | '365' | 'all'
@@ -83,7 +85,7 @@ export function Weight() {
         </>
       )}
       <Fab onClick={() => setAdding(true)} />
-      {adding && <AddSheet type="weight" onClose={() => setAdding(false)} onSaved={() => { setAdding(false); data.reload() }} />}
+      {adding && <AddSheet type="weight" onClose={() => setAdding(false)} onSaved={m => { setAdding(false); data.reload(); if (isNative) typedIn(m) }} />}
     </Screen>
   )
 }
@@ -121,7 +123,7 @@ export function Pressure() {
         </>
       )}
       <Fab onClick={() => setAdding(true)} />
-      {adding && <AddSheet type="bp" onClose={() => setAdding(false)} onSaved={() => { setAdding(false); data.reload() }} />}
+      {adding && <AddSheet type="bp" onClose={() => setAdding(false)} onSaved={m => { setAdding(false); data.reload(); if (isNative) typedIn(m) }} />}
     </Screen>
   )
 }

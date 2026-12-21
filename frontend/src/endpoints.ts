@@ -88,6 +88,8 @@ export function makeApi(call: Call) {
       return call<{ measurements: Measurement[]; more: boolean }>('GET', `/api/v1/measurements${s.size ? '?' + s : ''}`)
     },
     addMeasurement: (m: MeasurementInput) => call<Measurement>('POST', '/api/v1/measurements', m),
+    addMeasurements: (list: MeasurementInput[]) =>
+      call<{ measurements: Measurement[]; created: number; existing: number }>('POST', '/api/v1/measurements', { measurements: list }),
     updateMeasurement: (id: string, p: { at?: number; value?: Value; note?: string }) => call<Measurement>('PATCH', `/api/v1/measurements/${encodeURIComponent(id)}`, p),
     deleteMeasurement: (id: string) => call('DELETE', `/api/v1/measurements/${encodeURIComponent(id)}`),
     pairRedeem: (code: string, device: string) => call<{ token: string; user: User }>('POST', '/api/pair/redeem', { code, device }),

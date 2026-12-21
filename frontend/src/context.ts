@@ -9,6 +9,8 @@ export interface Session {
   imperial: boolean
   setProfile: (p: Profile) => void
   signOut: () => void
+  /** After moving between the phone on its own and a server: everything read again from where it is now. */
+  restart: () => void
 }
 
 export const SessionContext = createContext<Session | null>(null)

@@ -2,7 +2,7 @@
 
 Where openHealth is going, in order. Version numbers are milestones, not dates.
 
-**Now: v0.1.**
+**Now: v0.2.** v0.1 is done; the phone app reads the devices and Health Connect. Next: the sister apps (v0.3).
 
 ## v0.1: The readings, by hand
 
@@ -20,16 +20,20 @@ Where openHealth is going, in order. Version numbers are milestones, not dates.
 
 ## v0.2: The phone reads the devices
 
-- [ ] Android app (Capacitor), paired with a code like openRunning's; works without a server too (standalone mode,
-      the same `core/`), connecting copies everything up, disconnecting brings it back
-- [ ] Blood-pressure monitors with the standard Bluetooth service (0x1810, e.g. Medisana): the stored readings on
-      connect, the time set
-- [ ] Xiaomi body-composition scales (Mi Body Composition Scale 2 and 1): weight and impedance from their
+- [x] Android app (Capacitor), paired with a code or a QR like openRunning's; works without a server too
+      (standalone mode, the same `core/`), connecting copies everything up, disconnecting brings it back
+- [x] Blood-pressure monitors with the standard Bluetooth service (0x1810, e.g. Medisana): the stored readings on
+      connect, the clock set (Current Time 0x2A2B), pairing when the monitor asks, the user picked on two-user monitors
+- [x] Xiaomi body-composition scales (Mi Body Composition Scale 2 and 1): weight and impedance from their
       advertisements, without connecting; composition from the impedance (`core/body.ts`), the impedance kept
-- [ ] Standard scales (0x181D / 0x181B); other scales through openScale and Health Connect
-- [ ] Health Connect: read weight, body fat, blood pressure, resting heart rate, SpO2, steps, active calories;
-      write what came by Bluetooth (`clientRecordId` = `openhealth-<id>`), so openGym and openNutrition read the
-      weigh-ins from there
+- [x] Readings taken without a connection wait on the phone and go up on the next start
+- [x] Health Connect: read weight, body fat, blood pressure, resting heart rate and SpO2 from other apps; write what
+      came by Bluetooth or was typed in (`clientRecordId` = `openhealth-<id>-<kind>`), so openGym and openNutrition
+      read the weigh-ins from there
+- [ ] Standard scales (Weight Scale 0x181D: the reader is in `core/gatt.ts`, the app does not scan for them yet);
+      other scales through openScale and Health Connect
+- [ ] Steps and active calories from Health Connect (they come with the energy balance, v0.3)
+- [ ] Tried with the real scale and monitor
 
 ## v0.3: The sister apps
 

@@ -31,3 +31,23 @@ Hacker's Diet* (1991): each day's mean weight moves the trend a tenth of the way
 skipped. **Rate**: the trend's change over the last 28 days (at least one week of data), per week.
 
 **BMI**: weight (the trend) / height² (m), WHO.
+
+## Body composition
+
+Xiaomi's scales measure only weight and impedance (a weak current between the feet). Fat, muscle, water, bone and
+visceral fat are worked out from the impedance with the person's height, age and sex, with the formulas Mi Fit uses as
+openScale reverse-engineered them (`core/body.ts`, MiScaleLib.java). They are population estimates: they move with
+hydration, the time of day and wet or dry feet, so the trend over weeks means more than one number. "Muscle" is lean
+body mass (everything that is not fat or bone), as Mi Fit shows it. Without the profile's height, date of birth and sex
+only the weight and the impedance are saved; the impedance is always kept, so the composition can be worked out again.
+
+## Devices
+
+- **Blood-pressure monitors** with the standard Bluetooth Blood Pressure service (0x1810): each Blood Pressure
+  Measurement (0x2A35) is read as the specification says (IEEE 11073 SFLOAT values, kPa turned into mmHg, the
+  monitor's clock read as local time, the status bits for movement and irregular pulse), in `core/gatt.ts`. The phone
+  sets the monitor's clock when it allows it (Current Time 0x2A2B). A reading with the monitor's time is named by it;
+  without a clock, by its bytes on the day it arrived, so reading the memory again adds nothing.
+- **Xiaomi scales** broadcast every weigh-in in their advertisements (service data 0x181B, `core/xiaomi.ts`). A weigh-in
+  is complete when a stable weight carries the impedance, or when the person steps off after a stable weight (shoes or
+  socks: no impedance). Named by the scale's address and its clock.

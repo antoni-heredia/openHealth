@@ -1,0 +1,170 @@
+// The phone's devices, from the radio's bytes to saved readings: the Xiaomi scale (advertisements, core/xiaomi.ts), the
+// blood-pressure monitor (core/gatt.ts), Health Connect both ways, and the queue for readings taken without a
+// connection. Every reading gets an id where it is taken and a source id, so nothing is saved twice.
+
+import type { PluginListenerHandle } from '@capacitor/core'
+import { ApiError, localApi, serverApi, type Profile } from '../api.ts'
+import { checkMeasurement, type BpValue, type WeightValue } from '../../../core/measurements.ts'
+import { currentTimeBytes, deviceTimeToMs, hexBytes, bytesHex, parseBloodPressure, type BpReading } from '../../../core/gatt.ts'
+import { MI_NAMES, MiWeighInTracker, miSourceRef, parseMiAdvert, type MiWeighIn } from '../../../core/xiaomi.ts'
+import { composition } from '../../../core/body.ts'
+import { ageOn } from '../../../core/health.ts'
+import { Ble, dequeue, enqueue, Health, mode, phoneSettings, queued, setPhoneSettings, type MonitorEvent, type Queued } from './native.ts'
+
+const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone
+
+// ---------- Saving: the phone itself, or the server (queued when it can't be reached) ----------
+
+/** Saves readings where the app keeps them; those read by Bluetooth or typed in go to Health Connect too when it is on. */
+export async function saveReadings(list: Queued[]): Promise<{ queued: boolean }> {
+  if (!list.length) return { queued: false }
+  let waiting = false
+  if (mode() === 'local') await localApi.addMeasurements(list)
+  else {
+    try { await serverApi.addMeasurements(list) } catch (e) {
+      if (e instanceof ApiError) throw e
+      enqueue(list)
+      waiting = true
+    }
+  }
+  const out = list.filter(m => m.source === 'ble' || m.source === 'manual')
+  if (phoneSettings().health && out.length) {
+    await Health.write({ measurements: out.map(m => ({ id: m.id, type: m.type, at: m.at, value: m.value, manual: m.source === 'manual', device: m.device })) }).catch(() => {})
+  }
+  return { queued: waiting }
+}
+
+/** What was read without a connection, to the server now. */
+export async function flushQueue() {
+  if (mode() !== 'server') return
+  const q = queued()
+  for (let i = 0; i < q.length; i += 500) {
+    const part = q.slice(i, i + 500)
+    await serverApi.addMeasurements(part)
+    dequeue(part.map(m => m.id))
+  }
+}
+
+// ---------- The scale ----------
+
+export interface WeighIn extends MiWeighIn { address: string; name: string; at: number }
+
+/**
+ * Listens for the scale until a weigh-in is complete. onLive gets the weight as it settles (null before); the promise
+ * answers the weigh-in, or null when the scan ends without one.
+ */
+export function watchScale(onLive: (kg: number | null, stable: boolean) => void, seconds = 90): { done: Promise<WeighIn | null>; stop: () => void } {
+  const trackers = new Map<string, MiWeighInTracker>()
+  let handle: PluginListenerHandle | null = null
+  let settle: (w: WeighIn | null) => void = () => {}
+  const done = new Promise<WeighIn | null>(r => { settle = r })
+  const finish = (w: WeighIn | null) => { handle?.remove(); Ble.stopScale().catch(() => {}); settle(w) }
+  Ble.addListener('scale', e => {
+    if (e.stopped || e.error) return finish(null)
+    if (!e.data || !e.address) return
+    const a = parseMiAdvert(hexBytes(e.data))
+    if (!a) return
+    let t = trackers.get(e.address)
+    if (!t) trackers.set(e.address, (t = new MiWeighInTracker()))
+    onLive(a.removed ? (t.current?.kg ?? null) : a.kg, a.stable)
+    const w = t.feed(a)
+    if (w) finish({ ...w, address: e.address, name: e.name ?? '', at: e.at ?? Date.now() })
+  }).then(h => { handle = h; return Ble.startScale({ seconds }) }).catch(() => finish(null))
+  return { done, stop: () => finish(null) }
+}
+
+/** The reading for a weigh-in: the composition worked out when the profile has what the formulas need. */
+export function weighInReading(w: WeighIn, profile: Profile | null): Queued {
+  const value: WeightValue = { kg: w.kg }
+  if (w.impedance !== null) {
+    value.impedance = w.impedance
+    const age = ageOn(profile?.birthDate)
+    if (profile?.sex && profile.heightCm && age !== null) {
+      const c = composition({ kg: w.kg, impedance: w.impedance, heightCm: profile.heightCm, age, sex: profile.sex })
+      if (c) Object.assign(value, c)
+    }
+  }
+  return {
+    id: crypto.randomUUID(), type: 'weight', at: Math.min(w.at, Date.now()), tz: tz(), value, source: 'ble',
+    sourceRef: miSourceRef(w.address, w.time), device: MI_NAMES[w.name] ?? (w.name || 'Xiaomi scale'),
+  }
+}
+
+// ---------- The blood-pressure monitor ----------
+
+export interface MonitorResult { readings: (Queued & { userId: number | null })[]; name: string; users: number[] }
+
+/** Connects to the monitor (the remembered one, or the first that shows up) and reads what it sends. */
+export async function readMonitor(onPhase: (p: MonitorEvent) => void): Promise<MonitorResult> {
+  const remembered = phoneSettings().monitor
+  const h = await Ble.addListener('monitor', onPhase)
+  try {
+    const now = Date.now()
+    const r = await Ble.readMonitor({ address: remembered?.address, time: bytesHex(currentTimeBytes(now, tz())), seconds: remembered ? 90 : 60 })
+    setPhoneSettings({ monitor: { address: r.address, name: r.name || remembered?.name || 'Blood-pressure monitor' } })
+    const parsed = r.records.map(hex => [hex, parseBloodPressure(hexBytes(hex))] as const).filter((x): x is readonly [string, BpReading] => !!x[1])
+    const readings = parsed.map(([hex, p], i) => bpReading(p, hex, r.address, r.name, now, parsed.length - 1 - i))
+    return { readings, name: r.name, users: [...new Set(parsed.map(([, p]) => p.userId).filter((u): u is number => u !== null))].sort() }
+  } finally { h.remove() }
+}
+
+function bpReading(p: BpReading, hex: string, address: string, name: string, now: number, fromEnd: number): Queued & { userId: number | null } {
+  let at = p.time ? deviceTimeToMs(p.time, tz()) : NaN
+  // No clock, or a clock far off: the readings came now, the last one most recent, a minute apart
+  const timed = Number.isFinite(at) && at <= now + 10 * 60_000 && at > Date.UTC(2015, 0, 1)
+  if (!timed) at = now - fromEnd * 60_000
+  const value: BpValue = { sys: p.sys, dia: p.dia }
+  if (p.pulse) value.pulse = p.pulse
+  if (p.irregular) value.irregular = true
+  if (p.movement) value.movement = true
+  const addr = address.replace(/:/g, '').toLowerCase()
+  const day = new Date(now).toISOString().slice(0, 10).replace(/-/g, '')
+  return {
+    id: crypto.randomUUID(), type: 'bp', at: Math.min(at, now), tz: tz(), value, source: 'ble',
+    // With the monitor's clock the time names it; without, its bytes on the day they came
+    sourceRef: timed ? `bp-${addr}-${at}` : `bp-${addr}-${hex}-${day}`,
+    device: name || 'Blood-pressure monitor', userId: p.userId,
+  }
+}
+
+// ---------- Health Connect ----------
+
+const DAY = 86400_000
+
+/** What other apps saved in Health Connect since the last time, into openHealth. Answers how many were new. */
+export async function healthSync(): Promise<number> {
+  const s = phoneSettings()
+  if (!s.health) return 0
+  const since = s.healthSince || Date.now() - 30 * DAY
+  const r = await Health.read({ since })
+  const device = (x: { device: string | null; origin: string }) => x.device ?? x.origin
+  const list: Queued[] = []
+  const add = (m: Omit<Queued, 'id' | 'source' | 'tz'>) => {
+    const q = { ...m, id: crypto.randomUUID(), source: 'healthconnect' as const, tz: tz() }
+    if (checkMeasurement(q).ok) list.push(q)
+  }
+  for (const w of r.weight) {
+    // Body fat is its own record: the one from the same app within a minute belongs to this weigh-in
+    const fat = r.fat.find(f => f.origin === w.origin && Math.abs(f.at - w.at) < 60_000)
+    add({ type: 'weight', at: w.at, value: { kg: Number(w.kg.toFixed(2)), ...(fat ? { fatPct: Number(fat.pct.toFixed(1)) } : {}) }, sourceRef: w.id, device: device(w) })
+  }
+  for (const b of r.bp) add({ type: 'bp', at: b.at, value: { sys: Math.round(b.sys), dia: Math.round(b.dia) }, sourceRef: b.id, device: device(b) })
+  for (const h of r.restingHr) add({ type: 'resting_hr', at: h.at, value: { bpm: h.bpm }, sourceRef: h.id, device: device(h) })
+  for (const o of r.spo2) add({ type: 'spo2', at: o.at, value: { pct: Number(o.pct.toFixed(1)) }, sourceRef: o.id, device: device(o) })
+  let created = 0
+  for (let i = 0; i < list.length; i += 500) {
+    const part = list.slice(i, i + 500)
+    if (mode() === 'local') created += (await localApi.addMeasurements(part)).created
+    else created += (await serverApi.addMeasurements(part)).created
+  }
+  // A day of margin: records saved late by their app are read again (and skipped if already here)
+  setPhoneSettings({ healthSince: Date.now() - DAY })
+  return created
+}
+
+/** Readings typed in on the phone go to Health Connect as well (the web cannot reach it). */
+export async function typedIn(m: { id: string; type: string; at: number; value: unknown }) {
+  if (!phoneSettings().health || (m.type !== 'weight' && m.type !== 'bp')) return
+  await Health.write({ measurements: [{ ...m, manual: true }] }).catch(() => {})
+}
+

@@ -1,0 +1,85 @@
+// Standalone mode: the phone answers the api's routes as the server does, and moving its data to a real server (and
+// back) loses nothing and copies nothing twice.
+
+import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { ApiError, makeApi, type Api, type Call } from '../endpoints.ts'
+import { memoryKv } from './kv.ts'
+import { createLocal } from './local.ts'
+import { copyAll, profilePatch } from './sync.ts'
+// @ts-expect-error: the api's own test helper, plain JS
+import { start } from '../../../api/test/helpers.js'
+
+const HOUR = 3600_000
+const phone = () => makeApi(createLocal(memoryKv()).call)
+
+describe('the phone on its own', () => {
+  test('readings: saved once, listed newest first, fixed, deleted, summarised', async () => {
+    const api = phone()
+    const now = Date.now()
+    const w = await api.addMeasurement({ type: 'weight', at: now - 2 * HOUR, value: { kg: 80.456, impedance: 498.6 }, source: 'ble', sourceRef: 'mi-1' })
+    expect(w.value).toEqual({ kg: 80.46, impedance: 499 })
+    const again = await api.addMeasurement({ type: 'weight', at: now - 2 * HOUR, value: { kg: 80.456 }, source: 'ble', sourceRef: 'mi-1' })
+    expect(again.id).toBe(w.id)
+    const batch = await api.addMeasurements([
+      { type: 'bp', at: now - HOUR, value: { sys: 141, dia: 88, pulse: 60 }, source: 'ble', sourceRef: 'bp-1' },
+      { type: 'bp', at: now - 3 * HOUR, value: { sys: 125, dia: 80 }, source: 'ble', sourceRef: 'bp-2' },
+    ])
+    expect(batch.created).toBe(2)
+    await expect(api.addMeasurements([{ type: 'bp', at: now, value: { sys: 70, dia: 90 } }])).rejects.toBeInstanceOf(ApiError)
+    const bp = await api.measurements({ type: 'bp' })
+    expect(bp.measurements.map(m => (m.value as { sys: number }).sys)).toEqual([141, 125])
+    await api.updateMeasurement(bp.measurements[1].id, { note: 'after coffee' })
+    expect((await api.measurements({ type: 'bp', limit: 1 })).more).toBe(true)
+    await api.deleteMeasurement(bp.measurements[1].id)
+    // Read again from its source: not brought back
+    await api.addMeasurement({ type: 'bp', at: now - 3 * HOUR, value: { sys: 125, dia: 80 }, source: 'ble', sourceRef: 'bp-2' })
+    expect((await api.measurements({ type: 'bp' })).measurements).toHaveLength(1)
+    await api.saveProfile({ heightCm: 178 })
+    const s = await api.summary()
+    expect(s.weight?.bmi).toBe(25.4)
+    expect(s.bp?.category).toBe('grade-1')
+  })
+})
+
+describe('moving between the phone and a server', () => {
+  let t: any
+  let server: Api
+  beforeAll(async () => {
+    t = await start()
+    const as = t.signedIn('toni')
+    const call: Call = async <T,>(method: string, path: string, body?: unknown) => {
+      const r = await as(path, { method, body })
+      if (r.status >= 400) throw new ApiError(r.status, r.body?.code ?? 'error', r.body?.error ?? '')
+      return r.body as T
+    }
+    server = makeApi(call)
+  })
+  afterAll(() => t.stop())
+
+  test('the phone to the server and back: everything, once, with its ids', async () => {
+    const p = phone()
+    const now = Date.now()
+    await p.saveProfile({ heightCm: 178, sex: 'm' })
+    const list = Array.from({ length: 620 }, (_, i) => ({ type: 'weight' as const, at: now - (i + 1) * HOUR, value: { kg: 80 + (i % 10) / 10 }, source: 'ble' as const, sourceRef: `w-${i}` }))
+    for (let i = 0; i < list.length; i += 500) await p.addMeasurements(list.slice(i, i + 500))
+    const up = await copyAll(p, server)
+    expect(up.readings).toBe(620)
+    expect((await copyAll(p, server)).readings).toBe(0) // again: nothing twice
+    expect((await server.profile()).heightCm).toBe(178)
+    const mine = (await p.measurements({ limit: 1000 })).measurements.map(m => m.id).sort()
+    const there = (await server.measurements({ limit: 1000 })).measurements.map(m => m.id).sort()
+    expect(there).toEqual(mine)
+
+    // Back to a fresh phone (disconnecting)
+    const q = phone()
+    expect((await copyAll(server, q)).readings).toBe(620)
+    expect((await q.profile()).sex).toBe('m')
+  })
+
+  test('the profile: empty fields filled, set ones only when newer', () => {
+    const a = { units: 'metric', birthDate: null, sex: 'm', heightCm: 178, goalWeightKg: null, updatedAt: 2, age: null } as const
+    const b = { units: 'metric', birthDate: '1990-01-01', sex: null, heightCm: 170, goalWeightKg: 75, updatedAt: 3, age: 36 } as const
+    expect(profilePatch(a, b)).toEqual({ sex: 'm' })
+    expect(profilePatch({ ...a, updatedAt: 9 }, b)).toEqual({ sex: 'm', heightCm: 178 })
+  })
+})

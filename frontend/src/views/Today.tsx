@@ -13,6 +13,9 @@ import { BP_CATEGORIES } from '../../../core/health.ts'
 import type { BpValue, WeightValue } from '../../../core/measurements.ts'
 import { ageText, BP_NAMES, bpColor, weightIn, weightText, weightUnit } from '../lib/describe.ts'
 import { AddSheet } from './Add.tsx'
+import { DeviceButtons } from './Devices.tsx'
+import { isNative } from '../lib/native.ts'
+import { typedIn } from '../lib/devices.ts'
 
 const DAY = 86400_000
 
@@ -39,8 +42,9 @@ export function Today() {
     <Screen title={user.displayName ? t('Hello, {name}', { name: user.displayName }) : t('Hello')} subtitle={today.charAt(0).toUpperCase() + today.slice(1)}>
       {!s && !summary.error && <Spinner />}
       {summary.error && <Card><div className="error">{t('Could not load. Try again.')}</div></Card>}
+      {isNative && <DeviceButtons onSaved={summary.reload} />}
       {nothing && (
-        <Empty icon={<Icon.health />} title={t('Nothing here yet')} text={t('Weigh yourself or take your blood pressure, and type it in with +.')}
+        <Empty icon={<Icon.health />} title={t('Nothing here yet')} text={isNative ? t('Step on the scale or read the monitor with the buttons above, or type a reading in with +.') : t('Weigh yourself or take your blood pressure, and type it in with +.')}
           action={<button className="btn small" onClick={() => setAdding(true)}><Icon.plus />{t('New reading')}</button>} />
       )}
       {w && wv && (
@@ -100,7 +104,7 @@ export function Today() {
       )}
       {s && !nothing && <div className="note" style={{ padding: '0 4px' }}>{t('openHealth is not a medical device: talk to your doctor about what the readings mean for you.')}</div>}
       <Fab onClick={() => setAdding(true)} />
-      {adding && <AddSheet onClose={() => setAdding(false)} onSaved={(_m: Measurement) => { setAdding(false); summary.reload() }} />}
+      {adding && <AddSheet onClose={() => setAdding(false)} onSaved={(m: Measurement) => { setAdding(false); summary.reload(); if (isNative) typedIn(m) }} />}
     </Screen>
   )
 }
