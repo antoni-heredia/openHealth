@@ -1,0 +1,1157 @@
+# openHealth HTTP API: hand-written OpenAPI 3.1 spec, as in openGym and openRunning.
+# api/test/openapi.test.js fails when this file and server.js disagree.
+openapi: 3.1.0
+
+info:
+  title: openHealth API
+  version: 0.1.0-dev
+  summary: Accounts, the profile and the body's readings (weight, blood pressure, resting heart rate, SpO2)
+  description: |
+    The backend of openHealth, the self-hosted hub of openGym, openRunning and openNutrition: it keeps what none of
+    them does (weight and body composition, blood pressure, ECG) and shows everything together. A plain Node server
+    (node:http) and SQLite through node:sqlite.
+
+    ### Authentication
+    The account routes are openGym's, ported through openRunning: **passkey** sign-in (WebAuthn), optional
+    **password** sign-in (`PASSWORD_LOGIN=1`), invite-only signup, and a signed session cookie. The phone app (and,
+    later, a gadget such as the ECG) pairs with a one-time code (`/api/pair/redeem`) and sends the same signed session
+    as `Authorization: Bearer <token>`.
+
+    ### Errors
+    Every error is `{"error": "<human text>", "code": "<machine code>"}` with a 4xx or 5xx status.
+  license:
+    name: AGPL-3.0-or-later
+    url: https://www.gnu.org/licenses/agpl-3.0.html
+
+servers:
+  - url: /
+
+tags:
+  - name: meta
+    description: Health and public configuration.
+  - name: auth
+    description: Ported from openGym (same paths, same behaviour).
+  - name: profile
+    description: What the formulas need about the person.
+  - name: measurements
+    description: Weigh-ins, blood pressures, resting heart rates and oxygen saturation.
+  - name: admin
+    description: Instance administration (the first account is the admin). Never anyone's readings.
+
+security:
+  - session: []
+  - bearer: []
+
+paths:
+  /api/health:
+    get:
+      operationId: health
+      tags: [meta]
+      summary: Liveness and version
+      security: []
+      responses:
+        '200':
+          description: Up
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, version]
+                properties:
+                  ok: { const: true }
+                  version: { type: string, examples: ['0.1.0'] }
+
+  /api/config:
+    get:
+      operationId: getConfig
+      tags: [meta]
+      summary: What this instance offers (sign-in methods)
+      security: []
+      responses:
+        '200':
+          description: Public configuration
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  passwordLogin: { type: boolean }
+                  inviteOnly: { type: boolean }
+
+  /api/me:
+    get:
+      operationId: getMe
+      tags: [auth]
+      summary: The signed-in user
+      responses:
+        '200':
+          description: Signed in
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/register/options:
+    post:
+      operationId: registerOptions
+      tags: [auth]
+      summary: Start a passkey registration (as in openGym)
+      security: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [handle]
+              properties:
+                handle: { type: string, pattern: '^[a-zA-Z0-9_.-]{2,30}$' }
+                displayName: { type: string, maxLength: 60 }
+                invite: { type: string }
+      responses:
+        '200': { description: "WebAuthn creation options" }
+        '403': { description: "Invite required or invalid" }
+        '409': { description: "Handle taken" }
+
+  /api/register/verify:
+    post:
+      operationId: registerVerify
+      tags: [auth]
+      summary: Finish the registration; sets the session cookie
+      security: []
+      responses:
+        '200': { description: "Registered and signed in" }
+        '400': { description: "Verification failed" }
+
+  /api/login/options:
+    post:
+      operationId: loginOptions
+      tags: [auth]
+      summary: Start a passkey sign-in
+      security: []
+      responses:
+        '200': { description: "WebAuthn request options" }
+
+  /api/login/verify:
+    post:
+      operationId: loginVerify
+      tags: [auth]
+      summary: Finish the sign-in; sets the session cookie
+      security: []
+      responses:
+        '200': { description: "Signed in" }
+        '401': { description: "Unknown passkey or failed check" }
+        '429': { $ref: '#/components/responses/TooMany' }
+
+  /api/logout:
+    post:
+      operationId: logout
+      tags: [auth]
+      summary: End this session
+      responses:
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '204': { description: "Signed out" }
+
+  /api/pair/create:
+    post:
+      operationId: pairCreate
+      tags: [auth]
+      summary: Show a one-time code (and QR) to pair the phone app, valid 10 minutes
+      description: Asks for a fresh passkey assertion (`proof`), because a session alone may be a copied cookie. An account without a passkey is not asked.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Proof' }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { description: "The proof is missing, used, or not from this account's passkeys" }
+        '200':
+          description: Code made
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, expiresAt]
+                properties:
+                  code: { type: string, examples: ['RUN12345'] }
+                  expiresAt: { type: integer, description: epoch ms }
+
+  /api/pair/redeem:
+    post:
+      operationId: pairRedeem
+      tags: [auth]
+      summary: The phone trades the code for a bearer token
+      security: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string }
+                device: { type: string, maxLength: 80, examples: ['Pixel 8 Pro'] }
+      responses:
+        '200':
+          description: Paired
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, user]
+                properties:
+                  token: { type: string, description: A session for the Authorization header; renewed by GET /api/me }
+                  user: { $ref: '#/components/schemas/Me' }
+        '401': { description: "Wrong, used or expired code" }
+        '429': { $ref: '#/components/responses/TooMany' }
+
+  /api/admin/users:
+    get:
+      tags: [admin]
+      operationId: listUsers
+      summary: Everyone with an account, and how they can get in
+      responses:
+        '200':
+          description: Users
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  users:
+                    type: array
+                    items: { $ref: '#/components/schemas/AdminUser' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { description: Not an admin }
+
+  /api/admin/users/{id}/recovery:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [admin]
+      operationId: createRecoveryCode
+      summary: A one-time recovery code for someone who lost every passkey (24 hours; signs them out everywhere)
+      description: |
+        An admin makes one for a member; for another admin only the owner does (one admin cannot take over
+        another's login). The owner's own is made on the server (`node api/recover.js "name"`).
+      responses:
+        '200':
+          description: The code, shown once (only its hash is kept)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: string, description: 12 characters }
+                  expiresAt: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { description: 'Not an admin, the target is an admin and the caller is not the owner, or the target is the owner' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/admin/users/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [admin]
+      operationId: adminUser
+      summary: One person, as an admin sees them
+      description: Counts, devices and storage; never a reading.
+      responses:
+        '200':
+          description: The person
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: '#/components/schemas/AdminUser' }
+                  devices: { type: integer, description: 'Phones and apps signed in' }
+                  lastSeenAt: { type: [integer, 'null'] }
+                  recoveryUntil: { type: [integer, 'null'], description: 'Until when an unused recovery code is good' }
+                  invitedBy: { type: [string, 'null'] }
+                  storageBytes: { type: integer, description: 'Tracks on disk' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { description: 'Not an admin' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [admin]
+      operationId: deleteUser
+      summary: Delete an account with every reading (cannot be undone)
+      description: |
+        Not yourself, not the owner, not the last admin; another admin only by the owner. The body must carry the
+        person's user name as `confirm`. The invite they used stays used.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirm]
+              properties:
+                confirm: { type: string }
+      responses:
+        '200': { description: Deleted }
+        '400': { description: 'confirm is not their user name' }
+        '403': { description: 'Not allowed to touch that person' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'Yourself, or the last admin' }
+
+  /api/admin/users/{id}/disable:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [admin]
+      operationId: disableUser
+      summary: Lock an account out and sign it out everywhere (nothing is deleted)
+      description: Not yourself or the owner; another admin only by the owner.
+      responses:
+        '200': { description: Locked }
+        '403': { description: 'Not allowed to touch that person' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'Yourself' }
+
+  /api/admin/users/{id}/enable:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [admin]
+      operationId: enableUser
+      summary: Let a locked account in again
+      responses:
+        '200': { description: Unlocked }
+        '403': { description: 'Not allowed to touch that person' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'Yourself' }
+
+  /api/admin/users/{id}/role:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    put:
+      tags: [admin]
+      operationId: setUserRole
+      summary: Appoint or remove an admin (owner only)
+      description: Never yourself or the owner; the person is signed out everywhere so the new role starts clean.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: { enum: [admin, member] }
+      responses:
+        '200': { description: Done }
+        '400': { description: 'Not a role' }
+        '403': { description: 'Only the owner can, or the target is the owner' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'Yourself, or a locked account is being promoted' }
+
+  /api/admin/owner:
+    post:
+      tags: [admin]
+      operationId: transferOwner
+      summary: Hand the instance to another admin (owner only; the old owner stays an admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id: { type: string }
+      responses:
+        '200': { description: Done }
+        '403': { description: 'Only the owner can' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'Yourself, not an admin, or locked' }
+
+  /api/admin/audit:
+    get:
+      tags: [admin]
+      operationId: auditLog
+      summary: The activity log, newest first
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: before, in: query, description: 'Entries older than this id (the next page)', schema: { type: integer } }
+      responses:
+        '200':
+          description: Entries
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  entries:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        at: { type: integer }
+                        action: { type: string }
+                        detail: { type: [string, 'null'] }
+                        ip: { type: [string, 'null'] }
+                        user: { type: [string, 'null'], description: 'The user name, when the account still exists' }
+                  more: { type: boolean }
+        '403': { description: 'Not an admin' }
+
+  /api/admin/audit/clear:
+    post:
+      tags: [admin]
+      operationId: clearAuditLog
+      summary: Delete older log entries (owner only); the clearing is logged
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                olderThanDays: { type: integer, minimum: 0, default: 30 }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  removed: { type: integer }
+        '403': { description: 'Only the owner can' }
+
+  /api/recover/options:
+    post:
+      tags: [auth]
+      operationId: recoverOptions
+      summary: Check a recovery code and get the options to make a new passkey
+      description: The code is not spent here. A wrong name, wrong code, used or expired code all answer 401.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [handle, code]
+              properties:
+                handle: { type: string }
+                code: { type: string, description: Any case; spaces and dashes are ignored }
+      responses:
+        '200':
+          description: A challenge id and the WebAuthn registration options
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cid: { type: string }
+                  options: { type: object }
+        '401': { description: 'Wrong, used or expired' }
+        '429': { $ref: '#/components/responses/TooMany' }
+
+  /api/recover/verify:
+    post:
+      tags: [auth]
+      operationId: recoverVerify
+      summary: Make the new passkey, spend the code and sign in
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [cid, credential]
+              properties:
+                cid: { type: string }
+                credential: { type: object }
+      responses:
+        '200':
+          description: Signed in (the session cookie is set); every other session of the account has ended
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: '#/components/schemas/Me' }
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { description: 'The code was spent or expired meanwhile' }
+        '409': { description: That passkey is already registered }
+        '429': { $ref: '#/components/responses/TooMany' }
+
+  /api/proof/options:
+    post:
+      tags: [auth]
+      operationId: proofOptions
+      summary: A challenge to prove it is the owner (before pairing a phone or changing passkeys)
+      responses:
+        '200':
+          description: The challenge id and the WebAuthn options, or nulls when the account has no passkey
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cid: { type: [string, 'null'] }
+                  options: { type: [object, 'null'] }
+                  password: { type: boolean, description: The current password can be the proof (password sign-in is on and the account has one) }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooMany' }
+
+  /api/passkeys:
+    get:
+      tags: [auth]
+      operationId: listPasskeys
+      summary: The passkeys of this account
+      responses:
+        '200':
+          description: Passkeys (never the key itself)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  passkeys:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        name: { type: [string, 'null'] }
+                        createdAt: { type: integer }
+                        lastUsedAt: { type: [integer, 'null'] }
+                  password:
+                    type: object
+                    description: Whether password sign-in is on here, and whether this account has a password
+                    properties:
+                      enabled: { type: boolean }
+                      set: { type: boolean }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/passkeys/options:
+    post:
+      tags: [auth]
+      operationId: addPasskeyOptions
+      summary: Prove it is you, get the options to make another passkey
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Proof' }
+      responses:
+        '200':
+          description: A challenge id and the WebAuthn registration options
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cid: { type: string }
+                  options: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { description: 'The proof is missing or wrong' }
+
+  /api/passkeys/verify:
+    post:
+      tags: [auth]
+      operationId: addPasskeyVerify
+      summary: Keep the new passkey
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [cid, credential]
+              properties:
+                cid: { type: string }
+                credential: { type: object }
+      responses:
+        '201': { description: Added }
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { description: 'That passkey is already registered' }
+
+  /api/passkeys/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    delete:
+      tags: [auth]
+      operationId: removePasskey
+      summary: Remove a passkey (a lost device); the last one stays
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Proof' }
+      responses:
+        '204': { description: Removed }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { description: 'The proof is missing or wrong' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'It is the only way in: add another first' }
+
+  /api/login/password:
+    post:
+      tags: [auth]
+      operationId: loginPassword
+      summary: Sign in with a name and a password (only with PASSWORD_LOGIN=1; else 404)
+      description: |
+        Wrong answers are counted per account and per address and pause both (429 with Retry-After):
+        5 free per account then a minute doubling to an hour, 20 per address then 30 seconds doubling to
+        15 minutes. A wrong password, an unknown name and a disabled account all answer 401 alike.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [handle, password]
+              properties:
+                handle: { type: string }
+                password: { type: string }
+                device: { type: boolean, description: 'The phone app: answers with a bearer token instead of setting the cookie' }
+      responses:
+        '200':
+          description: Signed in (the session cookie is set, or with device a token comes back)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: '#/components/schemas/Me' }
+                  token: { type: string, description: 'Only for device: true' }
+        '401': { description: 'Wrong name or password' }
+        '404': { description: 'Password sign-in is off' }
+        '429': { $ref: '#/components/responses/TooMany' }
+        '503': { description: 'Too many password checks at once: try again in a moment' }
+
+  /api/register/password:
+    post:
+      tags: [auth]
+      operationId: registerPassword
+      summary: Create an account with a password (the invite rule is the same; the first account is the admin)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [handle, password]
+              properties:
+                handle: { type: string }
+                displayName: { type: string }
+                invite: { type: string }
+                password: { type: string, minLength: 10, maxLength: 256 }
+                device: { type: boolean, description: 'The phone app: answers with a bearer token instead of setting the cookie' }
+      responses:
+        '200':
+          description: Created and signed in (with device, a token comes back instead of the cookie)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: '#/components/schemas/Me' }
+                  token: { type: string, description: 'Only for device: true' }
+        '400': { description: "The name is not valid (code handle) or the password cannot be used (too-short, too-long, too-common)" }
+        '403': { description: 'A valid invite code is required' }
+        '404': { description: 'Password sign-in is off' }
+        '409': { description: 'That name is taken' }
+        '429': { $ref: '#/components/responses/TooMany' }
+
+  /api/account/password:
+    put:
+      tags: [auth]
+      operationId: setPassword
+      summary: Set a password, or change it
+      description: |
+        Asks for the proof that it is the owner: a passkey for a first password, the current password or a
+        passkey to change it. Every other session of the account ends; this browser gets a new cookie.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/Proof'
+                - type: object
+                  required: [password]
+                  properties:
+                    password: { type: string, minLength: 10, maxLength: 256 }
+      responses:
+        '200':
+          description: Changed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  user: { $ref: '#/components/schemas/Me' }
+        '400': { description: 'The password cannot be used (too-short, too-long, too-common)' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { description: 'The proof is missing or wrong' }
+        '404': { description: 'Password sign-in is off' }
+        '429': { $ref: '#/components/responses/TooMany' }
+    delete:
+      tags: [auth]
+      operationId: removePassword
+      summary: Remove the password (never the only way in)
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Proof' }
+      responses:
+        '200': { description: Removed; every other session ended }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { description: 'The proof is missing or wrong' }
+        '404': { description: 'No password, or password sign-in is off' }
+        '409': { description: 'It is the only way in: add a passkey first' }
+
+  /api/recover/password:
+    post:
+      tags: [auth]
+      operationId: recoverPassword
+      summary: Use a recovery code to set a password instead of making a passkey
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [handle, code, password]
+              properties:
+                handle: { type: string }
+                code: { type: string }
+                password: { type: string, minLength: 10, maxLength: 256 }
+      responses:
+        '200':
+          description: The password is set and the person is signed in
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  user: { $ref: '#/components/schemas/Me' }
+        '400': { description: 'The password cannot be used' }
+        '401': { description: 'Wrong, used or expired code' }
+        '404': { description: 'Password sign-in is off' }
+        '429': { $ref: '#/components/responses/TooMany' }
+
+  /api/logout/all:
+    post:
+      tags: [auth]
+      operationId: logoutAll
+      summary: Sign out everywhere (every session of this account stops working)
+      responses:
+        '200': { description: Signed out on every device }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/admin/invites:
+    get:
+      tags: [admin]
+      operationId: listInvites
+      summary: The last 100 invite codes
+      responses:
+        '200':
+          description: Invites
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  invites:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        code: { type: string }
+                        createdAt: { type: integer }
+                        expiresAt: { type: [integer, 'null'] }
+                        usedAt: { type: [integer, 'null'] }
+                        usedBy: { type: [string, 'null'], description: handle }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { description: Not an admin }
+    post:
+      tags: [admin]
+      operationId: createInvite
+      summary: A new invite code, valid 14 days
+      responses:
+        '201':
+          description: Made
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: string, pattern: '^[A-Z2-9]{10}$' }
+                  expiresAt: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { description: Not an admin }
+
+  /api/admin/invites/{code}:
+    parameters:
+      - { name: code, in: path, required: true, schema: { type: string } }
+    delete:
+      tags: [admin]
+      operationId: deleteInvite
+      summary: Withdraw an unused invite
+      responses:
+        '204': { description: Withdrawn }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { description: Not an admin }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/profile:
+    get:
+      operationId: getProfile
+      tags: [profile]
+      summary: Units, date of birth, sex, height and goal weight
+      responses:
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200':
+          description: The profile
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Profile' }
+    put:
+      operationId: putProfile
+      tags: [profile]
+      summary: Change some of it
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Profile' }
+      responses:
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Profile' }
+
+  /api/v1/measurements:
+    get:
+      operationId: listMeasurements
+      tags: [measurements]
+      summary: The signed-in person's readings, newest first
+      parameters:
+        - { name: type, in: query, schema: { $ref: '#/components/schemas/MeasurementType' } }
+        - { name: from, in: query, description: 'epoch ms, inclusive', schema: { type: integer } }
+        - { name: to, in: query, description: 'epoch ms, inclusive', schema: { type: integer } }
+        - { name: before, in: query, description: 'epoch ms: the next page, from the last one''s oldest', schema: { type: integer } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 1000, default: 200 } }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200':
+          description: The readings
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [measurements, more]
+                properties:
+                  measurements: { type: array, items: { $ref: '#/components/schemas/Measurement' } }
+                  more: { type: boolean }
+    post:
+      operationId: postMeasurements
+      tags: [measurements]
+      summary: Save one reading, or up to 500 (a phone's queue, a monitor's memory)
+      description: |
+        The same `id`, or the same `source` and `sourceRef`, is the same reading: sending it again answers the stored one
+        (200) and never adds a second; a deleted one is not brought back.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - { $ref: '#/components/schemas/MeasurementInput' }
+                - type: object
+                  required: [measurements]
+                  properties:
+                    measurements: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/MeasurementInput' } }
+      responses:
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409':
+          description: The id belongs to someone else's reading
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '200':
+          description: Already there (one reading), or nothing new in the batch
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SaveResult' }
+        '201':
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SaveResult' }
+
+  /api/v1/measurements/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: getMeasurement
+      tags: [measurements]
+      summary: One reading
+      responses:
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '200':
+          description: The reading
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Measurement' }
+    patch:
+      operationId: patchMeasurement
+      tags: [measurements]
+      summary: Fix its time, value or note
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                at: { type: integer }
+                tz: { type: [string, 'null'] }
+                value: { type: object }
+                note: { type: string, maxLength: 500 }
+      responses:
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Measurement' }
+    delete:
+      operationId: deleteMeasurement
+      tags: [measurements]
+      summary: Delete it (kept as a tombstone, so the same reading read again does not come back)
+      responses:
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '204': { description: Deleted }
+
+  /api/v1/summary:
+    get:
+      operationId: getSummary
+      tags: [measurements]
+      summary: The Today screen, from the last 90 days (core/summary.ts)
+      responses:
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200':
+          description: Latest readings, the weight trend, the blood-pressure category and the week's home average
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Summary' }
+
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: ohsid
+    bearer:
+      type: http
+      scheme: bearer
+      description: The paired phone's session token
+
+  responses:
+    Unauthorized:
+      description: Not signed in
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: Not found, or not visible to the caller
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Invalid:
+      description: The body does not match the schema
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    TooMany:
+      description: Rate limited
+      headers:
+        Retry-After: { schema: { type: integer } }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+  schemas:
+    Error:
+      type: object
+      required: [error, code]
+      properties:
+        error: { type: string }
+        code: { type: string }
+
+    Proof:
+      type: object
+      properties:
+        proof:
+          type: object
+          description: |
+            A passkey assertion answering a challenge from POST /api/proof/options (one use), or the account's
+            current `password` where password sign-in is on
+          properties:
+            cid: { type: string }
+            credential: { type: object }
+            password: { type: string }
+
+    Me:
+      type: object
+      required: [id, handle, displayName, role]
+      properties:
+        id: { type: string }
+        handle: { type: string }
+        displayName: { type: string }
+        role: { enum: [admin, member] }
+        owner: { type: boolean, description: 'The admin who made the instance' }
+
+    AdminUser:
+      type: object
+      properties:
+        id: { type: string }
+        handle: { type: string }
+        displayName: { type: string }
+        role: { enum: [admin, member] }
+        owner: { type: boolean }
+        passkeys: { type: integer }
+        hasPassword: { type: boolean }
+        createdAt: { type: integer }
+        disabled: { type: boolean }
+
+    Profile:
+      type: object
+      properties:
+        units: { enum: [metric, imperial] }
+        birthDate: { type: [string, 'null'], format: date }
+        age: { type: [integer, 'null'], readOnly: true }
+        sex: { enum: [f, m, null], description: 'Only for the formulas that need it (body composition, BMR)' }
+        heightCm: { type: [number, 'null'], minimum: 40, maximum: 250 }
+        goalWeightKg: { type: [number, 'null'] }
+        updatedAt: { type: integer, readOnly: true }
+
+    MeasurementType:
+      enum: [weight, bp, resting_hr, spo2]
+
+    Source:
+      enum: [manual, ble, healthconnect, opengym, device, import]
+
+    WeightValue:
+      type: object
+      required: [kg]
+      description: A weigh-in; everything but kg comes from a body-composition scale
+      properties:
+        kg: { type: number, minimum: 2, maximum: 400 }
+        fatPct: { type: number }
+        muscleKg: { type: number }
+        waterPct: { type: number }
+        boneKg: { type: number }
+        visceralFat: { type: number }
+        bmrKcal: { type: integer }
+        impedance: { type: integer, description: 'Ohms, as measured: kept so the composition can be worked out again' }
+
+    BpValue:
+      type: object
+      required: [sys, dia]
+      properties:
+        sys: { type: integer, description: mmHg }
+        dia: { type: integer, description: 'mmHg, lower than sys' }
+        pulse: { type: integer }
+        irregular: { type: boolean, description: The monitor saw an irregular pulse }
+        movement: { type: boolean, description: The arm moved during the reading }
+        arm: { enum: [left, right] }
+
+    MeasurementInput:
+      type: object
+      required: [type, at, value]
+      properties:
+        id: { type: string, format: uuid, description: 'Made where it was read: a retried upload is the same reading' }
+        type: { $ref: '#/components/schemas/MeasurementType' }
+        at: { type: integer, description: 'epoch ms; at most 10 minutes ahead' }
+        tz: { type: [string, 'null'], description: IANA zone where it was taken }
+        value:
+          description: 'By type: weight → WeightValue, bp → BpValue, resting_hr → { bpm }, spo2 → { pct }'
+          oneOf:
+            - { $ref: '#/components/schemas/WeightValue' }
+            - { $ref: '#/components/schemas/BpValue' }
+            - { type: object, required: [bpm], properties: { bpm: { type: integer } } }
+            - { type: object, required: [pct], properties: { pct: { type: number } } }
+        source: { $ref: '#/components/schemas/Source' }
+        sourceRef: { type: [string, 'null'], maxLength: 200, description: "The source's own id" }
+        device: { type: [string, 'null'], maxLength: 80 }
+        note: { type: string, maxLength: 500 }
+
+    Measurement:
+      allOf:
+        - { $ref: '#/components/schemas/MeasurementInput' }
+        - type: object
+          required: [id, source, createdAt, updatedAt]
+          properties:
+            createdAt: { type: integer }
+            updatedAt: { type: integer }
+
+    SaveResult:
+      oneOf:
+        - { $ref: '#/components/schemas/Measurement' }
+        - type: object
+          required: [measurements, created, existing]
+          properties:
+            measurements: { type: array, items: { $ref: '#/components/schemas/Measurement' } }
+            created: { type: integer }
+            existing: { type: integer }
+
+    Summary:
+      type: object
+      properties:
+        weight:
+          type: [object, 'null']
+          properties:
+            latest: { $ref: '#/components/schemas/Measurement' }
+            trend: { type: number, description: 'Exponential moving average, a tenth of each day (docs/HEALTH.md)' }
+            weeklyRate: { type: [number, 'null'], description: kg per week over the last four weeks }
+            bmi: { type: [number, 'null'] }
+            toGoal: { type: [number, 'null'] }
+            days:
+              type: array
+              items: { type: object, properties: { day: { type: string, format: date }, kg: { type: number }, trend: { type: number } } }
+        bp:
+          type: [object, 'null']
+          properties:
+            latest: { $ref: '#/components/schemas/Measurement' }
+            category: { enum: [optimal, normal, high-normal, grade-1, grade-2, grade-3], description: ESH 2023 }
+            isolatedSystolic: { type: boolean }
+            week:
+              type: [object, 'null']
+              description: The home average of the last 7 days (ESH; 135/85 or more is high)
+              properties:
+                sys: { type: integer }
+                dia: { type: integer }
+                pulse: { type: [integer, 'null'] }
+                n: { type: integer }
+                days: { type: integer }
+                morning: { type: integer }
+                evening: { type: integer }
+                high: { type: boolean }
+        restingHr:
+          type: [object, 'null']
+          properties: { latest: { $ref: '#/components/schemas/Measurement' } }
+        spo2:
+          type: [object, 'null']
+          properties: { latest: { $ref: '#/components/schemas/Measurement' } }

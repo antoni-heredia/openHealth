@@ -1,0 +1,149 @@
+-- openHealth database, schema version 1 (api/migrations/ will bring older databases here).
+--
+-- SQLite through node:sqlite (Node 24). api/db.js applies this file to an empty database; every later change is a
+-- numbered migration in api/migrations/ and bumps PRAGMA user_version. docs/DATA_MODEL.md explains each table.
+--
+-- Conventions: times are UTC epoch milliseconds (INTEGER). Weights in kilograms, pressures in mmHg, heights in
+-- centimetres. JSON columns hold small values only.
+
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
+
+-- ---------- Accounts (the model and the code come from openGym) ----------
+
+CREATE TABLE users (
+  id            TEXT PRIMARY KEY,                 -- random, 16 bytes base64url
+  handle        TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  display_name  TEXT NOT NULL,
+  role          TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('admin', 'member')),
+  password_hash TEXT,                             -- scrypt, only when PASSWORD_LOGIN is on
+  session_version INTEGER NOT NULL DEFAULT 0,     -- bumped by "sign out everywhere": old sessions stop verifying
+  created_at    INTEGER NOT NULL,
+  disabled_at   INTEGER,
+  owner         INTEGER NOT NULL DEFAULT 0        -- 1: the admin who made the instance (one at a time)
+);
+
+CREATE TABLE passkeys (
+  id           TEXT PRIMARY KEY,                  -- credential id, base64url
+  user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  public_key   BLOB NOT NULL,
+  counter      INTEGER NOT NULL DEFAULT 0,
+  transports   TEXT,                              -- JSON array
+  name         TEXT,
+  created_at   INTEGER NOT NULL,
+  last_used_at INTEGER
+);
+
+CREATE TABLE invites (
+  code       TEXT PRIMARY KEY,
+  created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER,
+  used_by    TEXT REFERENCES users(id) ON DELETE SET NULL,
+  used_at    INTEGER
+);
+
+-- One-time codes, valid 10 minutes: pair a phone ('device') or link another app such as openGym
+-- ('integration', with its scopes) or an ESP32 ('device' too, with its own scopes). Only a hash is stored.
+CREATE TABLE pairing_codes (
+  code_hash  TEXT PRIMARY KEY,
+  user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind       TEXT NOT NULL CHECK (kind IN ('device', 'integration')),
+  scopes     TEXT NOT NULL DEFAULT '[]',          -- JSON array, e.g. ["activities:read"]
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  used_at    INTEGER
+);
+
+-- A one-time way back in for someone who lost every passkey: made by an admin or by recover.js on the server,
+-- valid 24 hours, only a hash is stored. Making one signs the account out everywhere.
+CREATE TABLE recovery_codes (
+  code_hash  TEXT PRIMARY KEY,
+  user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_by TEXT REFERENCES users(id) ON DELETE SET NULL,   -- null: made on the server by recover.js
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  used_at    INTEGER
+);
+CREATE INDEX recovery_codes_user ON recovery_codes (user_id);
+
+-- Bearer tokens: phones and gadgets ('device'), linked apps ('integration', prefix oh_) and tokens made by hand
+-- ('personal'). Only a hash is stored; the token is shown once.
+CREATE TABLE tokens (
+  id           TEXT PRIMARY KEY,
+  user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token_hash   TEXT NOT NULL UNIQUE,
+  kind         TEXT NOT NULL CHECK (kind IN ('device', 'integration', 'personal')),
+  app          TEXT,                              -- 'opengym', 'android', …
+  scopes       TEXT NOT NULL,                     -- JSON array; device tokens: ["*"]
+  name         TEXT,
+  created_at   INTEGER NOT NULL,
+  last_used_at INTEGER,
+  revoked_at   INTEGER
+);
+
+-- ---------- The person ----------
+
+-- users.id is random and never changes: it is the account's `sub` when openHealth signs people in to the other
+-- apps (OpenID Connect, ROADMAP.md). Never reuse or rewrite it.
+
+CREATE TABLE profiles (
+  user_id        TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  units          TEXT NOT NULL DEFAULT 'metric' CHECK (units IN ('metric', 'imperial')),
+  birth_date     TEXT,                            -- YYYY-MM-DD: the age follows it (body composition, BMR)
+  sex            TEXT CHECK (sex IN ('f', 'm')),  -- only for the formulas that need it (composition, BMR)
+  height_cm      REAL,
+  goal_weight_kg REAL,
+  updated_at     INTEGER NOT NULL
+);
+
+-- ---------- Measurements ----------
+
+-- One reading of the body: a weigh-in (with its composition when the scale gives one), a blood pressure, a
+-- resting heart rate, an oxygen saturation. core/measurements.ts checks each type's value; docs/DATA_MODEL.md lists them.
+CREATE TABLE measurements (
+  id          TEXT PRIMARY KEY,                   -- uuid, made where it was read (phone, gadget, server): a retried
+                                                  -- upload is the same measurement
+  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  type        TEXT NOT NULL CHECK (type IN ('weight', 'bp', 'resting_hr', 'spo2')),
+  at          INTEGER NOT NULL,                   -- when it was taken
+  tz          TEXT,                               -- IANA zone where it was taken (morning or evening reading)
+  value       TEXT NOT NULL,                      -- JSON, by type: { kg, fatPct, … } · { sys, dia, pulse, … } · { bpm } · { pct }
+  source      TEXT NOT NULL CHECK (source IN ('manual', 'ble', 'healthconnect', 'opengym', 'device', 'import')),
+  source_ref  TEXT,                               -- the source's own id: reading it again never adds a second
+  device      TEXT,                               -- "Mi Body Composition Scale 2", "Medisana BU 546"
+  note        TEXT NOT NULL DEFAULT '',
+  created_at  INTEGER NOT NULL,
+  updated_at  INTEGER NOT NULL,
+  deleted_at  INTEGER                             -- tombstone, so a phone or a linked app learns it went
+);
+CREATE UNIQUE INDEX measurements_source ON measurements (user_id, source, source_ref) WHERE source_ref IS NOT NULL;
+CREATE INDEX measurements_user ON measurements (user_id, type, at DESC) WHERE deleted_at IS NULL;
+
+-- Every change to a measurement, in order: the cursor phones and linked apps read with.
+CREATE TABLE changes (
+  seq            INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id        TEXT NOT NULL,
+  measurement_id TEXT NOT NULL,
+  at             INTEGER NOT NULL
+);
+CREATE INDEX changes_user ON changes (user_id, seq);
+CREATE TRIGGER measurements_ins AFTER INSERT ON measurements BEGIN
+  INSERT INTO changes (user_id, measurement_id, at) VALUES (NEW.user_id, NEW.id, NEW.updated_at);
+END;
+CREATE TRIGGER measurements_upd AFTER UPDATE ON measurements BEGIN
+  INSERT INTO changes (user_id, measurement_id, at) VALUES (NEW.user_id, NEW.id, NEW.updated_at);
+END;
+
+-- ---------- Housekeeping ----------
+
+-- Sign-ins, pairings, token use, deletions: the instance's activity log, as in openGym.
+CREATE TABLE audit (
+  id      INTEGER PRIMARY KEY,
+  at      INTEGER NOT NULL,
+  user_id TEXT,
+  action  TEXT NOT NULL,
+  detail  TEXT,
+  ip      TEXT
+);
+CREATE INDEX audit_at ON audit (at);

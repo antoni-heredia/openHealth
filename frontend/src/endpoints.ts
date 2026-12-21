@@ -1,0 +1,97 @@
+// What the api offers, typed. Errors come back as ApiError with the server's code. The phone's standalone mode will
+// answer the same routes (ROADMAP.md, v0.2).
+
+import type { Proof } from './lib/proof.ts'
+import type { Measurement, MeasurementInput, MeasurementType, Value } from '../../core/measurements.ts'
+import type { Summary } from '../../core/summary.ts'
+import type { ProfileFields } from '../../core/profile.ts'
+
+export type { Measurement, MeasurementInput, MeasurementType, Summary }
+
+export interface User { id: string; handle: string; displayName: string; role: 'admin' | 'member'; owner?: boolean }
+
+export interface AdminUser {
+  id: string; handle: string; displayName: string; role: 'admin' | 'member'; passkeys: number; hasPassword: boolean
+  createdAt: number; disabled: boolean; owner: boolean
+}
+
+export interface AdminUserDetail {
+  user: AdminUser; devices: number; lastSeenAt: number | null; recoveryUntil: number | null; invitedBy: string | null; storageBytes: number
+}
+
+export interface AuditEntry { id: number; at: number; action: string; detail: string | null; ip: string | null; user: string | null }
+
+export type Profile = ProfileFields & { age: number | null }
+
+export class ApiError extends Error {
+  status: number
+  code: string
+  field?: string
+  constructor(status: number, code: string, message: string, field?: string) {
+    super(message)
+    this.status = status
+    this.code = code
+    this.field = field
+  }
+}
+
+/** One request: method, path (with its query) and body → the answer's JSON, or an ApiError. */
+export type Call = <T>(method: string, path: string, body?: unknown) => Promise<T>
+
+export function makeApi(call: Call) {
+  return {
+    config: () => call<{ inviteOnly: boolean; passwordLogin?: boolean }>('GET', '/api/config'),
+    me: () => call<{ user: User }>('GET', '/api/me'),
+    registerOptions: (handle: string, displayName: string, invite: string) =>
+      call<{ cid: string; options: any }>('POST', '/api/register/options', { handle, displayName, invite }),
+    registerVerify: (cid: string, credential: unknown) => call<{ user: User }>('POST', '/api/register/verify', { cid, credential }),
+    loginOptions: () => call<{ cid: string; options: any }>('POST', '/api/login/options'),
+    loginVerify: (cid: string, credential: unknown) => call<{ user: User }>('POST', '/api/login/verify', { cid, credential }),
+    logout: () => call('POST', '/api/logout'),
+    logoutAll: () => call('POST', '/api/logout/all'),
+    adminUsers: () => call<{ users: AdminUser[] }>('GET', '/api/admin/users'),
+    adminUser: (id: string) => call<AdminUserDetail>('GET', `/api/admin/users/${encodeURIComponent(id)}`),
+    disableUser: (id: string) => call('POST', `/api/admin/users/${encodeURIComponent(id)}/disable`),
+    enableUser: (id: string) => call('POST', `/api/admin/users/${encodeURIComponent(id)}/enable`),
+    setRole: (id: string, role: 'admin' | 'member') => call('PUT', `/api/admin/users/${encodeURIComponent(id)}/role`, { role }),
+    deleteUser: (id: string, confirm: string) => call('DELETE', `/api/admin/users/${encodeURIComponent(id)}`, { confirm }),
+    transferOwner: (id: string) => call('POST', '/api/admin/owner', { id }),
+    auditLog: (before?: number) => call<{ entries: AuditEntry[]; more: boolean }>('GET', `/api/admin/audit?limit=30${before ? `&before=${before}` : ''}`),
+    clearAudit: (olderThanDays: number) => call<{ removed: number }>('POST', '/api/admin/audit/clear', { olderThanDays }),
+    recoveryCode: (userId: string) => call<{ code: string; expiresAt: number }>('POST', `/api/admin/users/${encodeURIComponent(userId)}/recovery`),
+    recoverOptions: (handle: string, code: string) => call<{ cid: string; options: any }>('POST', '/api/recover/options', { handle, code }),
+    loginPassword: (handle: string, password: string) => call<{ user: User }>('POST', '/api/login/password', { handle, password }),
+    registerPassword: (handle: string, displayName: string, invite: string, password: string) =>
+      call<{ user: User }>('POST', '/api/register/password', { handle, displayName, invite, password }),
+    // The phone app: the same two, answered with a token to keep
+    deviceLogin: (handle: string, password: string) => call<{ token: string; user: User }>('POST', '/api/login/password', { handle, password, device: true }),
+    deviceRegister: (handle: string, displayName: string, invite: string, password: string) =>
+      call<{ token: string; user: User }>('POST', '/api/register/password', { handle, displayName, invite, password, device: true }),
+    setPassword: (password: string, proof?: Proof) => call<{ ok: boolean; user: User }>('PUT', '/api/account/password', { password, ...(proof ? { proof } : {}) }),
+    removePassword: (proof?: Proof) => call<{ ok: boolean }>('DELETE', '/api/account/password', proof ? { proof } : {}),
+    recoverPassword: (handle: string, code: string, password: string) => call<{ user: User }>('POST', '/api/recover/password', { handle, code, password }),
+    recoverVerify: (cid: string, credential: unknown) => call<{ user: User }>('POST', '/api/recover/verify', { cid, credential }),
+    proofOptions: () => call<{ cid: string | null; options: any | null; password: boolean }>('POST', '/api/proof/options'),
+    pairCode: (proof?: Proof) => call<{ code: string; expiresAt: number }>('POST', '/api/pair/create', proof ? { proof } : {}),
+    passkeys: () => call<{ passkeys: { id: string; name: string | null; createdAt: number; lastUsedAt: number | null }[]; password: { enabled: boolean; set: boolean } }>('GET', '/api/passkeys'),
+    addPasskeyOptions: (proof?: Proof) => call<{ cid: string; options: any }>('POST', '/api/passkeys/options', proof ? { proof } : {}),
+    addPasskeyVerify: (cid: string, credential: unknown) => call('POST', '/api/passkeys/verify', { cid, credential }),
+    removePasskey: (id: string, proof?: Proof) => call('DELETE', `/api/passkeys/${encodeURIComponent(id)}`, proof ? { proof } : {}),
+    invites: () => call<{ invites: { code: string; createdAt: number; expiresAt: number | null; usedAt: number | null; usedBy: string | null }[] }>('GET', '/api/admin/invites'),
+    newInvite: () => call<{ code: string; expiresAt: number }>('POST', '/api/admin/invites'),
+    dropInvite: (code: string) => call('DELETE', `/api/admin/invites/${encodeURIComponent(code)}`),
+    profile: () => call<Profile>('GET', '/api/v1/profile'),
+    saveProfile: (p: Partial<ProfileFields>) => call<Profile>('PUT', '/api/v1/profile', p),
+    summary: () => call<Summary>('GET', '/api/v1/summary'),
+    measurements: (q: { type?: MeasurementType; from?: number; to?: number; before?: number; limit?: number } = {}) => {
+      const s = new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)]))
+      return call<{ measurements: Measurement[]; more: boolean }>('GET', `/api/v1/measurements${s.size ? '?' + s : ''}`)
+    },
+    addMeasurement: (m: MeasurementInput) => call<Measurement>('POST', '/api/v1/measurements', m),
+    updateMeasurement: (id: string, p: { at?: number; value?: Value; note?: string }) => call<Measurement>('PATCH', `/api/v1/measurements/${encodeURIComponent(id)}`, p),
+    deleteMeasurement: (id: string) => call('DELETE', `/api/v1/measurements/${encodeURIComponent(id)}`),
+    pairRedeem: (code: string, device: string) => call<{ token: string; user: User }>('POST', '/api/pair/redeem', { code, device }),
+  }
+}
+
+export type Api = ReturnType<typeof makeApi>

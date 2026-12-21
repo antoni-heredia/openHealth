@@ -1,0 +1,45 @@
+// Every text the app shows in English has its Spanish translation, with the same {placeholders}.
+
+import { describe, expect, test } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+import { es } from '../../core/locales/es.ts'
+import { BP_NAMES, SOURCE_NAMES, TYPE_NAMES } from './lib/describe.ts'
+import { SIGNIN_ERRORS } from './lib/errors.ts'
+
+const here = path.dirname(new URL(import.meta.url).pathname)
+
+function sourceKeys(): Set<string> {
+  const keys = new Set<string>()
+  const walk = (dir: string) => {
+    for (const f of fs.readdirSync(dir)) {
+      const p = path.join(dir, f)
+      if (fs.statSync(p).isDirectory()) { walk(p); continue }
+      if (!/\.(ts|tsx)$/.test(f) || f.endsWith('.test.ts')) continue
+      const s = fs.readFileSync(p, 'utf8')
+      for (const m of s.matchAll(/\bt\(\s*'((?:[^'\\]|\\.)*)'/g)) keys.add(m[1].replace(/\\'/g, "'"))
+      for (const m of s.matchAll(/\btn\([^,]+,\s*'([^']*)',\s*'([^']*)'/g)) { keys.add(m[1]); keys.add(m[2]) }
+      if (f === 'App.tsx') for (const m of s.matchAll(/label: '([^']*)'/g)) keys.add(m[1])
+    }
+  }
+  walk(here)
+  return keys
+}
+
+const mapKeys = [...Object.values(BP_NAMES), ...Object.values(SOURCE_NAMES), ...Object.values(TYPE_NAMES), ...Object.values(SIGNIN_ERRORS)]
+
+describe('Spanish pack', () => {
+  test('has every key the app uses', () => {
+    const missing = [...new Set([...sourceKeys(), ...mapKeys])].filter(k => !(k in es))
+    expect(missing).toEqual([])
+  })
+  test('keeps the placeholders of each key', () => {
+    const ph = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map(m => m[1]).sort().join(',')
+    const wrong = Object.entries(es).filter(([k, v]) => ph(k) !== ph(v)).map(([k]) => k)
+    expect(wrong).toEqual([])
+  })
+  test('has no keys the app no longer uses', () => {
+    const used = new Set([...sourceKeys(), ...mapKeys])
+    expect(Object.keys(es).filter(k => !used.has(k))).toEqual([])
+  })
+})

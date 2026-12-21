@@ -1,0 +1,75 @@
+// The signed-in app: four tabs and the screens behind them. Signed out: the sign-in screen.
+
+import { useEffect, useMemo, useState } from 'react'
+import { api, type Profile, type User } from './api.ts'
+import { SessionContext } from './context.ts'
+import { linkTo, navigate, useRoute } from './router.ts'
+import { t } from './i18n.ts'
+import { Icon } from './components/icons.tsx'
+import { Spinner } from './components/ui.tsx'
+import { SignIn } from './views/SignIn.tsx'
+import { Today } from './views/Today.tsx'
+import { Pressure, Weight } from './views/History.tsx'
+import { You } from './views/You.tsx'
+
+const TABS = [
+  { path: '/', label: 'Today', icon: Icon.health },
+  { path: '/weight', label: 'Weight', icon: Icon.scale },
+  { path: '/pressure', label: 'Pressure', icon: Icon.pressure },
+  { path: '/you', label: 'You', icon: Icon.user },
+]
+
+function TabBar({ path }: { path: string }) {
+  const active = TABS.slice().reverse().find(tab => tab.path === '/' ? path === '/' : path.startsWith(tab.path))?.path
+  return (
+    <div className="tabs">
+      <nav>
+        {TABS.map(tab => (
+          <a key={tab.path} {...linkTo(tab.path)} className={active === tab.path ? 'on' : ''} aria-current={active === tab.path ? 'page' : undefined}>
+            <tab.icon />{t(tab.label)}
+          </a>
+        ))}
+      </nav>
+    </div>
+  )
+}
+
+function Routes() {
+  const { path } = useRoute()
+  if (path === '/') return <Today />
+  if (path === '/weight') return <Weight />
+  if (path === '/pressure') return <Pressure />
+  if (path === '/you') return <You />
+  return <Redirect to="/" />
+}
+
+function Redirect({ to }: { to: string }) {
+  useEffect(() => navigate(to, { replace: true }), [to])
+  return null
+}
+
+export function App() {
+  const [user, setUser] = useState<User | null | undefined>(undefined)
+  const [profile, setProfile] = useState<Profile | null>(null)
+  const { path } = useRoute()
+
+  useEffect(() => { api.me().then(r => setUser(r.user), () => setUser(null)) }, [])
+  useEffect(() => { if (user) api.profile().then(setProfile, () => {}) }, [user])
+
+  const session = useMemo(() => user ? {
+    user,
+    profile,
+    imperial: profile?.units === 'imperial',
+    setProfile,
+    signOut: () => { api.logout().finally(() => { setUser(null); setProfile(null); navigate('/', { replace: true }) }) },
+  } : null, [user, profile])
+
+  if (user === undefined) return <Spinner />
+  if (!user || !session) return <SignIn onUser={setUser} />
+  return (
+    <SessionContext.Provider value={session}>
+      <Routes />
+      <TabBar path={path} />
+    </SessionContext.Provider>
+  )
+}

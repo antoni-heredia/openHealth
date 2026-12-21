@@ -1,0 +1,55 @@
+# Self-hosting
+
+## Run it
+
+```sh
+git clone https://github.com/antoni-heredia/openHealth.git && cd openHealth
+cp .env.example .env
+docker compose up -d --build
+docker compose logs api        # "Create the first one (the admin) with the invite code …"
+```
+
+Open `ORIGIN`, choose **Create account**, and use that code. The code also sits in `data/first-invite` until it is
+used. That first account is the admin: it makes the invites for everyone else (You → Invites).
+
+## Settings
+
+| Variable | Default | |
+|---|---|---|
+| `ORIGIN` | `http://localhost:8110` | The address people open. Passkeys are bound to its host: set it before the first sign-up |
+| `WEB_PORT` | `8110` | Host port of the web container. Behind a tunnel or proxy: `127.0.0.1:8110` |
+| `BASE_PATH` | empty | Serve under a path (`/health`) |
+| `INVITE_ONLY` | `1` | Sign-up needs an invite code |
+| `PASSWORD_LOGIN` | `0` | Name-and-password sign-in besides passkeys |
+| `CLIENT_IP` | `$remote_addr` | Behind Cloudflare: `'$http_cf_connecting_ip'` (single quotes), only with `WEB_PORT` on 127.0.0.1 |
+| `MAX_UPLOAD_MB` | `16` | Largest request body nginx lets through |
+| `SESSION_DAYS` | `90` | How long a sign-in lasts |
+
+## Someone lost every passkey
+
+An admin makes a recovery code in You → People, or on the server:
+
+```sh
+docker compose exec -u node api node api/recover.js "their name"
+```
+
+## Backups
+
+Everything is in `./data`: `openhealth.db` (SQLite in WAL mode), `session-secret` (signs the sessions: a secret),
+and `snapshots/` (a consistent copy of the database every day, the last 7). A consistent copy while it runs:
+
+```sh
+docker compose exec api node -e "const s=require('node:sqlite');const d=new s.DatabaseSync('/data/openhealth.db');s.backup(d,'/tmp/oh.db').then(()=>d.close())"
+docker compose cp api:/tmp/oh.db ./openhealth-backup.db
+```
+
+To restore, stop the stack, put the copy in place as `data/openhealth.db` (removing `openhealth.db-wal` and
+`-shm`), and start it again.
+
+## Update
+
+```sh
+git pull && docker compose up -d --build
+```
+
+Migrations run on start. Take a copy first.

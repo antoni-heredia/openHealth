@@ -1,0 +1,163 @@
+// You: what the formulas need about you (date of birth, sex, height, goal weight), units, language, passkeys, invites
+// and the people on the instance (admin), and signing out.
+
+import { useEffect, useState } from 'react'
+import { startRegistration } from '@simplewebauthn/browser'
+import { api, ApiError, type Profile } from '../api.ts'
+import { getProof } from '../lib/proof.ts'
+import { askPassword } from '../components/PasswordDialog.tsx'
+import { useSession } from '../context.ts'
+import { lang, t } from '../i18n.ts'
+import { Icon } from '../components/icons.tsx'
+import { Group, Row, Screen, Segmented, useData, useToast } from '../components/ui.tsx'
+import { SIGNIN_ERRORS } from '../lib/errors.ts'
+import { LangPicker } from '../components/LangPicker.tsx'
+import { weightFrom, weightIn, weightUnit } from '../lib/describe.ts'
+import { ActivityLog, People } from './Admin.tsx'
+
+/** A number typed in a row, kept when it is in range (one decimal at most). */
+function NumberRow({ label, sub, value, min, max, onSave, icon, color }: {
+  label: string; sub?: string; value: number | null; min: number; max: number; onSave: (v: number | null) => void; icon: React.ReactNode; color: string
+}) {
+  const shown = (v: number | null) => (v === null ? '' : String(Number(v.toFixed(1))))
+  const [text, setText] = useState(shown(value))
+  useEffect(() => setText(shown(value)), [value])
+  const commit = () => {
+    const v = text.trim() === '' ? null : Number(text.replace(',', '.'))
+    if (v !== null && (Number.isNaN(v) || v < min || v > max)) { setText(shown(value)); return }
+    if (v !== value) onSave(v === null ? null : Number(v.toFixed(1)))
+  }
+  return (
+    <Row icon={icon} color={color} title={label} sub={sub} chevron={false}
+      right={<input className="input num" inputMode="decimal" value={text} placeholder="—" aria-label={label}
+        onChange={e => setText(e.target.value)} onBlur={commit} onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />} />
+  )
+}
+
+/** The passkeys of this account: one per device. Adding or removing one asks for a fresh passkey (lib/proof.ts). */
+function Passkeys({ say }: { say: (s: string) => void }) {
+  const list = useData(() => api.passkeys())
+  const date = (at: number) => new Date(at).toLocaleDateString(lang, { day: 'numeric', month: 'short', year: 'numeric' })
+  const failed = (e: unknown) => say(e instanceof ApiError ? t(SIGNIN_ERRORS[e.code] ?? 'Something went wrong. Try again.')
+    // The device already holds a passkey for this account: it can't be added twice
+    : e instanceof Error && e.name === 'InvalidStateError' ? t('This device already has a passkey for this account.') : t('Cancelled.'))
+  const add = async () => {
+    try {
+      const { cid, options } = await api.addPasskeyOptions(await getProof())
+      await api.addPasskeyVerify(cid, await startRegistration({ optionsJSON: options }))
+      list.reload(); say(t('Passkey added'))
+    } catch (e) { failed(e) }
+  }
+  const remove = async (id: string) => {
+    if (!confirm(t('Remove this passkey? The device that has it can no longer sign in with it.'))) return
+    try { await api.removePasskey(id, await getProof()); list.reload() } catch (e) { failed(e) }
+  }
+  const keys = list.data?.passkeys ?? []
+  const pw = list.data?.password
+  // A password changes every session but this one: phones have to be paired again
+  const setPassword = async () => {
+    try {
+      const proof = await getProof()
+      const next = await askPassword({ title: pw?.set ? t('New password') : t('Set a password'), hint: t('At least 10 characters: a long phrase is best.'), again: true })
+      if (next === null) return
+      await api.setPassword(next, proof)
+      list.reload(); say(t('Password saved'))
+    } catch (e) { failed(e) }
+  }
+  const removePassword = async () => {
+    if (!confirm(t('Remove the password? You will sign in with a passkey only.'))) return
+    try { await api.removePassword(await getProof()); list.reload(); say(t('Password removed')) } catch (e) { failed(e) }
+  }
+  return (
+    <Group title={t('Passkeys')} foot={t('One for each device you sign in on. If you lose one, remove it here and sign out everywhere.')}>
+      {keys.map(k => (
+        <Row key={k.id} plain icon={<Icon.key />} color="var(--label-3)" title={t('Passkey')}
+          sub={`${t('Added {date}', { date: date(k.createdAt) })}${k.lastUsedAt ? ` · ${t('Used {date}', { date: date(k.lastUsedAt) })}` : ''}`}
+          right={keys.length > 1 ? <button className="icon-btn small plain" aria-label={t('Remove')} onClick={() => remove(k.id)}><Icon.trash /></button> : undefined} />
+      ))}
+      <Row icon={<Icon.plus />} color="var(--acc)" title={t('Add a passkey')} onClick={add} chevron={false} />
+      {pw?.enabled && <Row icon={<Icon.key />} color="var(--indigo)" title={t('Password')} value={pw.set ? t('Set') : t('Not set')} onClick={setPassword} chevron={false} />}
+      {pw?.enabled && pw.set && keys.length > 0 && <Row icon={<Icon.trash />} color="var(--label-3)" title={t('Remove the password')} onClick={removePassword} chevron={false} />}
+    </Group>
+  )
+}
+
+function Invites() {
+  const list = useData(() => api.invites())
+  const [toast, say] = useToast()
+  const make = async () => {
+    const r = await api.newInvite()
+    list.reload()
+    try { await navigator.clipboard.writeText(r.code); say(t('Copied: {code}', { code: r.code })) } catch { say(r.code) }
+  }
+  const open = list.data?.invites.filter(i => !i.usedAt && (!i.expiresAt || i.expiresAt > Date.now())) ?? []
+  return (
+    <Group title={t('Invites')} foot={t('Someone needs a code to create an account here. Each works once, for 14 days.')}>
+      {open.map(i => (
+        <Row key={i.code} plain title={<span className="num">{i.code}</span>} sub={i.expiresAt ? t('Until {date}', { date: new Date(i.expiresAt).toLocaleDateString() }) : undefined}
+          right={<button className="icon-btn small plain" aria-label={t('Withdraw')} onClick={async () => { await api.dropInvite(i.code); list.reload() }}><Icon.trash /></button>} />
+      ))}
+      <Row icon={<Icon.ticket />} color="var(--indigo)" title={t('New invite code')} onClick={make} />
+      {toast}
+    </Group>
+  )
+}
+
+/** The date of birth: the age (and the zones) follow it on their own. */
+function BirthDateRow({ value, age, onSave }: { value: string | null; age: number | null; onSave: (v: string | null) => void }) {
+  const max = new Date()
+  max.setFullYear(max.getFullYear() - 1)
+  return (
+    <Row icon={<Icon.user />} color="var(--orange)" title={t('Date of birth')} sub={age !== null ? t('{n} years', { n: age }) : undefined} chevron={false}
+      right={<input className="input num" type="date" style={{ width: 150 }} aria-label={t('Date of birth')} defaultValue={value ?? ''}
+        min="1900-01-01" max={max.toISOString().slice(0, 10)} onBlur={e => { const v = e.target.value || null; if (v !== value) onSave(v) }} />} />
+  )
+}
+
+export function You() {
+  const { user, profile, setProfile, signOut, imperial } = useSession()
+  const [toast, say] = useToast()
+
+  const save = async (patch: Partial<Profile>) => {
+    try { setProfile(await api.saveProfile(patch)); say(t('Saved')) }
+    catch (e) { say(e instanceof ApiError ? t('That value is out of range') : t('Could not save. Try again.')) }
+  }
+
+  return (
+    <Screen title={user.displayName || t('You')} subtitle={user.handle ? '@' + user.handle : undefined}>
+      {profile && (
+        <>
+          <Group title={t('About you')} foot={t('For BMI, body composition and the calories you burn at rest. Nothing else uses them.')}>
+            <BirthDateRow value={profile.birthDate} age={profile.age} onSave={v => save({ birthDate: v })} />
+            <NumberRow label={t('Height')} sub="cm" value={profile.heightCm} min={40} max={250} onSave={v => save({ heightCm: v })} icon={<Icon.up />} color="var(--teal)" />
+            <NumberRow label={t('Goal weight')} sub={weightUnit(imperial)} value={profile.goalWeightKg === null ? null : weightIn(profile.goalWeightKg, imperial)}
+              min={imperial ? 5 : 2} max={imperial ? 880 : 400} onSave={v => save({ goalWeightKg: v === null ? null : Number(weightFrom(v, imperial).toFixed(1)) })}
+              icon={<Icon.flag />} color="var(--green)" />
+            <div style={{ padding: '10px 12px' }}>
+              <Segmented value={profile.sex ?? 'none'} onChange={v => save({ sex: v === 'none' ? null : v })}
+                options={[{ value: 'f', label: t('Woman') }, { value: 'm', label: t('Man') }, { value: 'none', label: t('Not set') }]} />
+            </div>
+          </Group>
+          <Group title={t('Language')}>
+            <div style={{ padding: 12 }}><LangPicker /></div>
+          </Group>
+          <Group title={t('Units')}>
+            <div style={{ padding: 12 }}>
+              <Segmented value={profile.units} onChange={v => save({ units: v })} options={[{ value: 'metric', label: t('Kilograms') }, { value: 'imperial', label: t('Pounds') }]} />
+            </div>
+          </Group>
+        </>
+      )}
+      <Passkeys say={say} />
+      {user.role === 'admin' && <Invites />}
+      {user.role === 'admin' && <People />}
+      {user.role === 'admin' && <ActivityLog />}
+      <Group>
+        <Row icon={<Icon.logout />} color="var(--label-3)" title={t('Sign out')} onClick={signOut} chevron={false} />
+        <Row icon={<Icon.logout />} color="var(--red)" title={t('Sign out everywhere')} chevron={false}
+          onClick={async () => { if (confirm(t('Sign out on every device?'))) { await api.logoutAll(); signOut() } }} />
+      </Group>
+      {toast}
+    </Screen>
+  )
+}

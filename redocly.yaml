@@ -1,0 +1,8 @@
+# npx @redocly/cli lint api/openapi.yaml
+extends:
+  - recommended
+rules:
+  # /api/health and /api/config are public and cannot fail with a 4xx
+  operation-4xx-response: off
+  # Measurement = allOf(MeasurementInput, …): the required fields are in the other part
+  no-required-schema-properties-undefined: off

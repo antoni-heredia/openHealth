@@ -1,0 +1,127 @@
+// Weight and Blood pressure: the readings over a range (a month, three, a year, all), on a chart and in a list.
+
+import { useState } from 'react'
+import { api, type Measurement, type MeasurementType } from '../api.ts'
+import { useSession } from '../context.ts'
+import { num, t } from '../i18n.ts'
+import { Icon } from '../components/icons.tsx'
+import { Card, Chips, Empty, Group, Screen, Spinner, Tile, useData } from '../components/ui.tsx'
+import { TrendChart } from '../components/TrendChart.tsx'
+import { bpAverage, HOME_LIMIT, weightDays } from '../../../core/health.ts'
+import type { BpValue, WeightValue } from '../../../core/measurements.ts'
+import { weightIn, weightText, weightUnit } from '../lib/describe.ts'
+import { ReadingRow, ReadingSheet } from './Reading.tsx'
+import { AddSheet } from './Add.tsx'
+import { Fab } from './Today.tsx'
+
+const DAY = 86400_000
+type Range = '30' | '90' | '365' | 'all'
+
+function useReadings(type: MeasurementType, range: Range) {
+  const from = range === 'all' ? undefined : Date.now() - Number(range) * DAY
+  return useData(() => api.measurements({ type, from, limit: 1000 }), [type, range])
+}
+
+function RangeChips({ value, onChange }: { value: Range; onChange: (r: Range) => void }) {
+  return <Chips value={value} onChange={onChange} options={[
+    { value: '30', label: t('Month') }, { value: '90', label: t('3 months') }, { value: '365', label: t('Year') }, { value: 'all', label: t('All') },
+  ]} />
+}
+
+function List({ list, reload }: { list: Measurement[]; reload: () => void }) {
+  const [open, setOpen] = useState<Measurement | null>(null)
+  const [shown, setShown] = useState(30)
+  return (
+    <>
+      <Group title={t('Readings')}>
+        {list.slice(0, shown).map(m => <ReadingRow key={m.id} m={m} onOpen={() => setOpen(m)} />)}
+      </Group>
+      {list.length > shown && <button className="linklike" onClick={() => setShown(n => n + 60)}>{t('Show more')}</button>}
+      {open && <ReadingSheet m={open} onClose={() => setOpen(null)} onChanged={reload} />}
+    </>
+  )
+}
+
+const noon = (day: string) => new Date(day + 'T12:00:00Z').getTime()
+
+export function Weight() {
+  const { imperial, profile } = useSession()
+  const [range, setRange] = useState<Range>('90')
+  const [adding, setAdding] = useState(false)
+  const data = useReadings('weight', range)
+  const list = data.data?.measurements ?? []
+  const days = weightDays(list)
+  const last = days.at(-1)
+  const first = days[0]
+  const latest = list[0]?.value as WeightValue | undefined
+  const from = range === 'all' ? undefined : Date.now() - Number(range) * DAY
+
+  return (
+    <Screen title={t('Weight')}>
+      <RangeChips value={range} onChange={setRange} />
+      {!data.data && <Spinner />}
+      {data.data && !list.length && <Empty icon={<Icon.scale />} title={t('No weigh-ins here')} text={t('Type one in with +, or wait for the scale once the phone app reads it.')} />}
+      {last && first && (
+        <>
+          <Card>
+            <TrendChart unit={weightUnit(imperial)} from={from} to={Date.now()} height={220}
+              refs={profile?.goalWeightKg ? [{ y: weightIn(profile.goalWeightKg, imperial), label: t('Goal'), color: 'var(--green)' }] : []}
+              series={[
+                { name: t('Weigh-ins'), color: 'var(--d-weight)', dots: true, digits: 1, points: days.map(d => ({ x: noon(d.day), y: weightIn(d.kg, imperial) })) },
+                { name: t('Trend'), color: 'var(--d-trend)', line: true, dots: false, digits: 1, points: days.map(d => ({ x: noon(d.day), y: weightIn(d.trend, imperial) })) },
+              ]} />
+            <div className="note" style={{ marginTop: 8 }}>{t('The line is the trend: each day moves it a tenth of the way, so water and a big dinner barely show.')}</div>
+          </Card>
+          <div className="row2">
+            <Tile label={t('Trend now')} value={num(weightIn(last.trend, imperial), 1)} unit={weightUnit(imperial)} />
+            <Tile label={t('Change')} value={`${last.trend - first.trend > 0 ? '+' : ''}${num(weightIn(last.trend - first.trend, imperial), 1)}`} unit={weightUnit(imperial)}
+              note={t('{n} weigh-ins', { n: list.length })} />
+            {latest?.fatPct !== undefined && <Tile label={t('Body fat')} value={num(latest.fatPct, 1)} unit="%" />}
+            {latest?.muscleKg !== undefined && <Tile label={t('Muscle')} value={weightText(latest.muscleKg, imperial)} />}
+          </div>
+          <List list={list} reload={data.reload} />
+        </>
+      )}
+      <Fab onClick={() => setAdding(true)} />
+      {adding && <AddSheet type="weight" onClose={() => setAdding(false)} onSaved={() => { setAdding(false); data.reload() }} />}
+    </Screen>
+  )
+}
+
+export function Pressure() {
+  const [range, setRange] = useState<Range>('30')
+  const [adding, setAdding] = useState(false)
+  const data = useReadings('bp', range)
+  const list = data.data?.measurements ?? []
+  const from = range === 'all' ? undefined : Date.now() - Number(range) * DAY
+  const week = bpAverage(list, Date.now() - 7 * DAY)
+  const all = list.length ? bpAverage(list, 0) : null
+
+  return (
+    <Screen title={t('Blood pressure')}>
+      <RangeChips value={range} onChange={setRange} />
+      {!data.data && <Spinner />}
+      {data.data && !list.length && <Empty icon={<Icon.pressure />} title={t('No readings here')} text={t('Type one in with +, or wait for the monitor once the phone app reads it.')} />}
+      {list.length > 0 && (
+        <>
+          <Card>
+            <TrendChart unit="mmHg" from={from} to={Date.now()} height={220}
+              refs={[{ y: HOME_LIMIT.sys, label: '135', color: 'var(--d-sys)' }, { y: HOME_LIMIT.dia, label: '85', color: 'var(--d-dia)' }]}
+              series={[
+                { name: t('Systolic'), color: 'var(--d-sys)', dots: true, points: list.map(m => ({ x: m.at, y: (m.value as BpValue).sys })) },
+                { name: t('Diastolic'), color: 'var(--d-dia)', dots: true, points: list.map(m => ({ x: m.at, y: (m.value as BpValue).dia })) },
+              ]} />
+            <div className="note" style={{ marginTop: 8 }}>{t('At home, an average of 135/85 or more counts as high. Measure for 7 days, morning and evening, two readings each time.')}</div>
+          </Card>
+          <div className="row2">
+            {week && <Tile label={t('Last 7 days')} value={`${week.sys}/${week.dia}`} note={t('{n} readings · {m} mornings · {e} evenings', { n: week.n, m: week.morning, e: week.evening })} />}
+            {all && <Tile label={t('Whole range')} value={`${all.sys}/${all.dia}`} note={all.pulse ? `${all.pulse} ${t('bpm')}` : undefined} />}
+          </div>
+          <List list={list} reload={data.reload} />
+        </>
+      )}
+      <Fab onClick={() => setAdding(true)} />
+      {adding && <AddSheet type="bp" onClose={() => setAdding(false)} onSaved={() => { setAdding(false); data.reload() }} />}
+    </Screen>
+  )
+}

@@ -1,0 +1,14 @@
+# Your data: readings, ECG strips, accounts. Never commit it.
+data/
+.env
+node_modules/
+dist/
+coverage/
+*.log
+.DS_Store
+# Native builds
+frontend/android/app/build/
+frontend/android/.gradle/
+frontend/ios/App/Pods/
+*.keystore
+*.jks

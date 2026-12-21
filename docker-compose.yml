@@ -1,0 +1,28 @@
+# openHealth: api + web and a ./data folder you own (docs/SELF_HOSTING.md).
+name: openhealth
+
+services:
+  api:
+    image: ghcr.io/antoni-heredia/openhealth-api:latest
+    build: { context: ., dockerfile: api/Dockerfile }
+    restart: unless-stopped
+    env_file: .env                # copy .env.example to .env first
+    environment:
+      - DATA_DIR=/data
+      - PORT=3000
+    volumes:
+      - ./data:/data              # everything: database, ECG strips, the session secret. BACK THIS UP
+
+  web:
+    image: ghcr.io/antoni-heredia/openhealth-web:latest
+    build: { context: ., dockerfile: web/Dockerfile }
+    restart: unless-stopped
+    depends_on: [api]
+    ports:
+      - "${WEB_PORT:-8110}:80"
+    environment:
+      - BASE_PATH=${BASE_PATH:-}
+      - MAX_UPLOAD_MB=${MAX_UPLOAD_MB:-16}
+      # Behind Cloudflare: CLIENT_IP='$http_cf_connecting_ip' in .env (single quotes), so rate limits and
+      # the activity log see the visitor and not the tunnel. Only with WEB_PORT on 127.0.0.1.
+      - CLIENT_IP=${CLIENT_IP:-$$remote_addr}
