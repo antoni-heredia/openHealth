@@ -107,9 +107,13 @@ export function CompositionCard({ list, profile, imperial, onPick, picked, bare 
       </div>
 
       <BodyFill sex={profile?.sex} fills={[
-        ...(v.fatPct !== undefined ? [{ label: t('Fat'), pct: v.fatPct, color: 'var(--d-fat)' }] : []),
-        ...(v.muscleKg !== undefined ? [{ label: t('Muscle'), pct: (v.muscleKg / v.kg) * 100, color: 'var(--d-muscle)' }] : []),
-        ...(v.waterPct !== undefined ? [{ label: t('Water'), pct: v.waterPct, color: 'var(--d-water)' }] : []),
+        // The weight: muscle from the feet, then bone, then fat (they add up to it)
+        { key: 'weight', layers: [
+          { label: t('Muscle'), pct: (split.restKg / v.kg) * 100, color: 'var(--d-muscle)' },
+          ...(split.boneKg > 0 ? [{ label: t('Bone'), pct: (split.boneKg / v.kg) * 100, color: 'var(--d-bone)' }] : []),
+          { label: t('Fat'), pct: (split.fatKg / v.kg) * 100, color: 'var(--d-fat)' },
+        ] },
+        ...(v.waterPct !== undefined ? [{ key: 'water', layers: [{ label: t('Water'), pct: v.waterPct, color: 'var(--d-water)' }] }] : []),
       ]} />
       <div className="comp-grid">
         {tiles.map(k => {

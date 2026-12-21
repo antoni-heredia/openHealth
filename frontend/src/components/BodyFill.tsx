@@ -1,5 +1,6 @@
-// A body filled from the feet up to a percentage, one per measure (fat, muscle, water): a picture of how much of the
-// weight each one is. The outline is MuscleMap's front view (MIT, via openGym; NOTICE.md), loaded on first use like
+// A body filled from the feet up, a layer per part: the weight as muscle, bone and fat stacked (they add up to the
+// whole), and the water on a body of its own (it is part of the lean mass, so it would overlap). A picture of how much
+// of the weight each one is. The outline is MuscleMap's front view (MIT, via openGym; NOTICE.md), loaded on first use like
 // openGym's body map, since it weighs ~50 KB.
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
@@ -21,7 +22,8 @@ function useOutline(sex: 'male' | 'female') {
   return body
 }
 
-export interface Fill { label: string; pct: number; color: string }
+/** One body: its layers from the feet up, and what it says under it. */
+export interface Fill { key: string; layers: { label: string; pct: number; color: string }[] }
 
 function Figure({ body, fill }: { body: Outline; fill: Fill }) {
   const id = useId().replace(/:/g, '')
@@ -33,23 +35,32 @@ function Figure({ body, fill }: { body: Outline; fill: Fill }) {
   }, [body])
   const [vx, vy, vw, vh] = body.vb.split(' ').map(Number)
   const b = box ?? { x: vx, y: vy, w: vw, h: vh }
-  const pct = Math.max(0, Math.min(100, fill.pct))
-  const level = b.y + b.h * (1 - pct / 100)
+  // Each layer starts where the one below ends
+  let from = 0
+  const bands = fill.layers.map(l => {
+    const pct = Math.max(0, Math.min(100 - from, l.pct))
+    const band = { ...l, pct, bottom: b.y + b.h * (1 - from / 100), top: b.y + b.h * (1 - (from + pct) / 100) }
+    from += pct
+    return band
+  })
   return (
     <figure className="body-fill">
-      <svg viewBox={`${b.x - 10} ${b.y - 10} ${b.w + 20} ${b.h + 20}`} role="img" aria-label={`${fill.label} ${num(pct, 1)} %`}>
+      <svg viewBox={`${b.x - 10} ${b.y - 10} ${b.w + 20} ${b.h + 20}`} role="img" aria-label={bands.map(l => `${l.label} ${num(l.pct, 1)} %`).join(', ')}>
         <defs>
           <clipPath id={`c${id}`}>{body.paths.map((d, i) => <path key={i} d={d} />)}</clipPath>
         </defs>
         <g ref={g} className="body-empty">{body.paths.map((d, i) => <path key={i} d={d} />)}</g>
         <g clipPath={`url(#c${id})`}>
-          <rect className="body-level" x={b.x - 10} y={level} width={b.w + 20} height={b.y + b.h - level + 10} style={{ fill: fill.color }} />
-          <line x1={b.x - 10} x2={b.x + b.w + 10} y1={level} y2={level} style={{ stroke: fill.color }} className="body-surface" />
+          {bands.map((l, i) => (
+            <rect key={l.label} className="body-level" x={b.x - 10} y={l.top} width={b.w + 20}
+              height={l.bottom - l.top + (i === 0 ? 10 : 0.5)} style={{ fill: l.color }} />
+          ))}
         </g>
       </svg>
       <figcaption>
-        <span className="num" style={{ color: fill.color }}>{num(pct, pct < 10 ? 1 : 0)} %</span>
-        <span>{fill.label}</span>
+        {bands.slice().reverse().map(l => (
+          <span key={l.label} className="layer"><b className="num" style={{ color: l.color }}>{num(l.pct, l.pct < 10 ? 1 : 0)} %</b> {l.label}</span>
+        ))}
       </figcaption>
     </figure>
   )
@@ -58,5 +69,5 @@ function Figure({ body, fill }: { body: Outline; fill: Fill }) {
 export function BodyFill({ sex, fills }: { sex: 'f' | 'm' | null | undefined; fills: Fill[] }) {
   const body = useOutline(sex === 'f' ? 'female' : 'male')
   if (!body) return <div className="body-fills" style={{ minHeight: 180 }} />
-  return <div className="body-fills">{fills.map(f => <Figure key={f.label} body={body} fill={f} />)}</div>
+  return <div className={'body-fills n' + fills.length}>{fills.map(f => <Figure key={f.key} body={body} fill={f} />)}</div>
 }
