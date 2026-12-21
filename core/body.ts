@@ -6,9 +6,12 @@
 //   Copyright openScale contributors, GPL-3.0-or-later, compatible with this AGPL-3.0 code: NOTICE.md). All five measures.
 // - wu2015: Wu et al., Nutr J 2015;14:52, validated against DXA with a foot-to-foot scale like Xiaomi's (554 adults).
 // - sun2003: Sun et al., Am J Clin Nutr 2003;77:331 (NHANES III, four-compartment model), made for hand-to-foot
-//   measurements; skeletal muscle by Janssen et al., J Appl Physiol 2000;89:465.
-// For wu2015 and sun2003, water is the fat-free mass at its usual hydration (73.2 %, Pace & Rathbun 1945) and the
-// basal metabolism Katch–McArdle's (370 + 21.6 × fat-free mass); bone and visceral fat only Xiaomi's formulas give.
+//   measurements.
+// For wu2015 and sun2003 the equation gives the fat-free mass, so the fat; water is the fat-free mass at its usual
+// hydration (73.2 %, Pace & Rathbun 1945) and the basal metabolism Katch–McArdle's (370 + 21.6 × fat-free mass). What
+// they do not give comes from Xiaomi's formulas: bone, and visceral fat (which uses no impedance: the same whatever the
+// method). Muscle is what Mi Fit calls muscle, the lean mass without the bone (weight − fat − bone), so it means the same
+// with every method. Janssen's skeletal muscle (J Appl Physiol 2000;89:465) is a different measure: smmJanssen2000.
 
 export interface BodyInput { kg: number; impedance: number; heightCm: number; age: number; sex: 'f' | 'm' }
 
@@ -98,8 +101,8 @@ export const COMPOSITION_METHODS = ['xiaomi', 'wu2015', 'sun2003'] as const
 export type CompositionMethod = (typeof COMPOSITION_METHODS)[number]
 export const isCompositionMethod = (v: unknown): v is CompositionMethod => COMPOSITION_METHODS.includes(v as CompositionMethod)
 
-/** What a method gives: always fat and water; muscle, bone and visceral fat when it has them. */
-export interface MethodComposition { fatPct: number; waterPct: number; muscleKg?: number; boneKg?: number; visceralFat?: number; bmrKcal?: number }
+/** What every method gives: the five measures (and the basal metabolism, but Xiaomi's). */
+export interface MethodComposition { fatPct: number; waterPct: number; muscleKg: number; boneKg: number; visceralFat: number; bmrKcal?: number }
 
 /** Fat-free mass (kg) from a foot-to-foot impedance, Wu et al. 2015 (all subjects, eq. 2; height in cm, sex male 1). */
 export const ffmWu2015 = ({ kg, impedance, heightCm, age, sex }: BodyInput) =>
@@ -116,17 +119,21 @@ export const smmJanssen2000 = ({ impedance, heightCm, age, sex }: BodyInput) =>
 
 /** The composition by [method], rounded and within range; null where the formulas do not apply. */
 export function compositionBy(method: CompositionMethod, x: BodyInput): MethodComposition | null {
-  if (method === 'xiaomi') return composition(x)
-  if (x.age < 18 || x.age > 90 || x.heightCm < 120 || x.heightCm > 220 || x.impedance < 100 || x.impedance > 1500) return null
+  const xiaomi = composition(x)
+  if (method === 'xiaomi') return xiaomi
+  if (!xiaomi || x.age < 18 || x.age > 90 || x.heightCm < 120 || x.heightCm > 220) return null
   const ffm = clamp(method === 'wu2015' ? ffmWu2015(x) : ffmSun2003(x), x.kg * 0.25, x.kg * 0.98)
   const r = (v: number, d = 1) => Number(v.toFixed(d))
-  const out: MethodComposition = {
-    fatPct: r(clamp(((x.kg - ffm) / x.kg) * 100, 2, 75)),
+  const fatPct = r(clamp(((x.kg - ffm) / x.kg) * 100, 2, 75))
+  return {
+    fatPct,
     waterPct: r(clamp(((0.732 * ffm) / x.kg) * 100, 20, 85)),
+    // Bone and visceral fat by Xiaomi's formulas; muscle as Mi Fit counts it, with this method's fat
+    boneKg: xiaomi.boneKg,
+    visceralFat: xiaomi.visceralFat,
+    muscleKg: r(clamp(x.kg * (1 - fatPct / 100) - xiaomi.boneKg, 2, 200), 2),
     bmrKcal: Math.round(370 + 21.6 * ffm),
   }
-  if (method === 'sun2003') out.muscleKg = r(clamp(smmJanssen2000(x), 2, 200), 2)
-  return out
 }
 
 /**

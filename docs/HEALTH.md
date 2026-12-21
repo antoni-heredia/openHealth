@@ -49,11 +49,15 @@ of day and wet or dry feet, so the trend over weeks means more than one number. 
 | Method | Source | What it gives | For this scale |
 |---|---|---|---|
 | **Xiaomi (Mi Fit)** | Xiaomi's own formulas, reverse-engineered by openScale (MiScaleLib.java) | fat, muscle (lean body mass, as Mi Fit names it), water, bone, visceral fat | the numbers Zepp Life shows; not published or validated |
-| **Wu 2015** | Wu et al., *Nutr J* 2015;14:52. FFM = 13.055 + 0.204·W + 0.394·H²/Z − 0.136·age + 8.125·sex (cm, kg, Ω, male 1); DXA reference, 554 healthy adults aged 16–75, r² 0.92, SEE 3.17 kg | fat, water | **validated with a foot-to-foot scale**, as this one; the subjects were Asian |
-| **Sun 2003** | Sun et al., *Am J Clin Nutr* 2003;77:331 (NHANES III, four-compartment model). Men: FFM = −10.678 + 0.262·W + 0.652·H²/R + 0.015·R; women: −9.529 + 0.168·W + 0.696·H²/R + 0.016·R. Skeletal muscle: Janssen et al., *J Appl Physiol* 2000;89:465, SMM = 0.401·H²/R + 3.825·sex − 0.071·age + 5.102 | fat, water, skeletal muscle | made for hand-to-foot devices: not validated foot-to-foot; the scale's impedance stands for the resistance |
+| **Wu 2015** | Wu et al., *Nutr J* 2015;14:52. FFM = 13.055 + 0.204·W + 0.394·H²/Z − 0.136·age + 8.125·sex (cm, kg, Ω, male 1); DXA reference, 554 healthy adults aged 16–75, r² 0.92, SEE 3.17 kg | fat, water (the rest: below) | **validated with a foot-to-foot scale**, as this one; the subjects were Asian |
+| **Sun 2003** | Sun et al., *Am J Clin Nutr* 2003;77:331 (NHANES III, four-compartment model). Men: FFM = −10.678 + 0.262·W + 0.652·H²/R + 0.015·R; women: −9.529 + 0.168·W + 0.696·H²/R + 0.016·R | fat, water (the rest: below) | made for hand-to-foot devices: not validated foot-to-foot; the scale's impedance stands for the resistance |
 
 For Wu and Sun, water is the fat-free mass at its usual hydration, 73.2 % (Pace & Rathbun 1945), and the basal metabolism
-Katch–McArdle's, 370 + 21.6 × fat-free mass. Only Xiaomi's formulas give bone and visceral fat.
+Katch–McArdle's, 370 + 21.6 × fat-free mass. What they do not give comes from Xiaomi's formulas, so every method shows the
+five measures: bone, and visceral fat (Xiaomi's rating uses no impedance at all, only weight, height, age and sex: it is
+the same whatever the method). Muscle is what Mi Fit calls muscle, the lean mass without the bone (weight − fat − bone),
+so it means the same with every method; skeletal muscle proper (Janssen et al., *J Appl Physiol* 2000;89:465,
+SMM = 0.401·H²/R + 3.825·sex − 0.071·age + 5.102) is a smaller, different measure and is not mixed in.
 
 Not offered: the Geneva equation (Kyle et al., *Nutrition* 2001;17:248), the one ESPEN recommends for healthy adults,
 needs the reactance, which a single-frequency scale does not measure. Multi-frequency segmental devices (InBody, seca)

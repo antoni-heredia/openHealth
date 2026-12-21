@@ -49,12 +49,14 @@ test('Zepp Life again, knowing the person: the impedance comes back, and a new m
   const back = (await as(`/api/v1/measurements/${precise.id}`)).body.value
   assert.ok(Math.abs(back.fatPct - 33.4) <= 0.1 && Math.abs(back.waterPct - 47.5) <= 0.1 && back.visceralFat === 13, JSON.stringify(back))
   assert.equal(back.method, 'xiaomi')
-  // Wu 2015: fat and water only, its own numbers
+  // Wu 2015: its own fat and water; bone and visceral fat as Xiaomi's, muscle from them
   const w = await as('/api/v1/profile', { method: 'PUT', body: { compositionMethod: 'wu2015' } })
   assert.equal(w.body.compositionMethod, 'wu2015')
   const wu = (await as(`/api/v1/measurements/${precise.id}`)).body.value
   assert.equal(wu.method, 'wu2015')
-  assert.equal(wu.boneKg, undefined)
+  assert.equal(wu.boneKg, back.boneKg)
+  assert.equal(wu.visceralFat, back.visceralFat)
+  assert.ok(wu.muscleKg > 0)
   assert.ok(wu.fatPct > 20 && wu.fatPct < 40, JSON.stringify(wu))
   assert.equal((await as('/api/v1/profile', { method: 'PUT', body: { compositionMethod: 'magic' } })).status, 400)
 })

@@ -10,6 +10,6 @@ export const LEVEL_NAMES = { low: 'Low', healthy: 'Healthy', high: 'High', 'very
 export const METHOD_NAMES = { xiaomi: 'Xiaomi (Mi Fit)', wu2015: 'Wu 2015', sun2003: 'Sun 2003', zepp: 'Zepp Life' } as const
 export const METHOD_NOTES = {
   xiaomi: 'The formulas of Xiaomi’s own app: the same numbers as Zepp Life. Not published or validated; all five measures.',
-  wu2015: 'Validated against DXA with a foot-to-foot scale like yours (554 adults, Asian). Fat and water; recommended for this scale.',
-  sun2003: 'The NHANES III reference (four-compartment model), made for hand-to-foot devices. Fat, water and skeletal muscle.',
+  wu2015: 'Validated against DXA with a foot-to-foot scale like yours (554 adults, Asian). Fat and water by it; muscle from them; bone and visceral fat by Xiaomi’s formulas.',
+  sun2003: 'The NHANES III reference (four-compartment model), made for hand-to-foot devices. Fat and water by it; muscle from them; bone and visceral fat by Xiaomi’s formulas.',
 } as const

@@ -172,15 +172,19 @@ test('composition methods: Wu 2015 (foot-to-foot), Sun 2003 with Janssen muscle,
   assert.ok(Math.abs(ffmSun2003(x) - 78.12) < 0.05, String(ffmSun2003(x)))
   // 0.401·32400/380 + 3.825 − 0.071·31 + 5.102
   assert.ok(Math.abs(smmJanssen2000(x) - 40.92) < 0.05, String(smmJanssen2000(x)))
+  // Every method gives the five measures: its own fat and water, Xiaomi's bone and visceral fat, muscle from them
+  const mi = compositionBy('xiaomi', x)!
   const wu = compositionBy('wu2015', x)!
-  assert.deepEqual(Object.keys(wu).sort(), ['bmrKcal', 'fatPct', 'waterPct'])
+  assert.deepEqual(Object.keys(wu).sort(), ['bmrKcal', 'boneKg', 'fatPct', 'muscleKg', 'visceralFat', 'waterPct'])
   assert.equal(wu.fatPct, 31.4)
   assert.equal(wu.waterPct, 50.2)
   assert.equal(wu.bmrKcal, 1925)
+  assert.equal(wu.boneKg, mi.boneKg)
+  assert.equal(wu.visceralFat, mi.visceralFat)
+  assert.ok(Math.abs(wu.muscleKg - (105 * (1 - 0.314) - mi.boneKg)) < 0.01)
   const sun = compositionBy('sun2003', x)!
   assert.equal(sun.fatPct, 25.6)
-  assert.equal(sun.muscleKg, 40.92)
-  assert.equal(compositionBy('xiaomi', x)!.boneKg !== undefined, true)
+  assert.ok(sun.muscleKg > wu.muscleKg, 'less fat, more muscle')
   // A woman, Sun's own equation
   // A woman, Sun's own equation: −9.529 + 0.168·62 + 0.696·27225/520 + 0.016·520
   assert.ok(Math.abs(ffmSun2003({ ...x, kg: 62, heightCm: 165, sex: 'f', impedance: 520 }) - 45.65) < 0.05)
