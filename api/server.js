@@ -9,6 +9,7 @@ import { HttpError, json, router } from './http.js'
 import { createAuth } from './auth.js'
 import { createProfile } from './profile.js'
 import { createMeasurements } from './measurements.js'
+import { createLinks } from './links.js'
 import { createRecovery } from './recovery.js'
 import { createAdmin } from './admin.js'
 import { createPasskeys } from './passkeys.js'
@@ -16,7 +17,7 @@ import { createPasswords } from './passwords.js'
 
 export const VERSION = '0.1.0-dev'
 
-export function createApp(config = loadConfig(), { db = openDb(config.dataDir), webauthn } = {}) {
+export function createApp(config = loadConfig(), { db = openDb(config.dataDir), webauthn, fetch } = {}) {
   const auth = createAuth({ db, config, ...(webauthn ? { webauthn } : {}) })
   const profile = createProfile({ db, auth })
   const recovery = createRecovery({ db, config, auth })
@@ -24,6 +25,7 @@ export function createApp(config = loadConfig(), { db = openDb(config.dataDir), 
   const passkeys = createPasskeys({ db, config, auth })
   const passwords = createPasswords({ db, config, auth })
   const measurements = createMeasurements({ db, auth, profile })
+  const links = createLinks({ db, auth, measurements, ...(fetch ? { fetch } : {}) })
 
   const routes = {
     'GET /api/health': async (_req, res) => json(res, 200, { ok: true, version: VERSION }),
@@ -35,6 +37,7 @@ export function createApp(config = loadConfig(), { db = openDb(config.dataDir), 
     ...passwords.routes,
     ...profile.routes,
     ...measurements.routes,
+    ...links.routes,
   }
   const match = router(routes)
 

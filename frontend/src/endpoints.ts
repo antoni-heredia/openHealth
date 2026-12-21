@@ -23,6 +23,8 @@ export interface AuditEntry { id: number; at: number; action: string; detail: st
 
 export type Profile = ProfileFields & { age: number | null }
 
+export interface Link { app: 'opengym' | 'openrunning' | 'opennutrition'; url: string; createdAt: number; lastSyncAt: number | null; lastError: string | null }
+
 export class ApiError extends Error {
   status: number
   code: string
@@ -92,6 +94,11 @@ export function makeApi(call: Call) {
       call<{ measurements: Measurement[]; created: number; existing: number }>('POST', '/api/v1/measurements', { measurements: list }),
     updateMeasurement: (id: string, p: { at?: number; value?: Value; note?: string }) => call<Measurement>('PATCH', `/api/v1/measurements/${encodeURIComponent(id)}`, p),
     deleteMeasurement: (id: string) => call('DELETE', `/api/v1/measurements/${encodeURIComponent(id)}`),
+    links: () => call<{ links: Link[] }>('GET', '/api/v1/links'),
+    linkOpenGym: (url: string, token: string, tz: string) =>
+      call<{ link: Link; found?: number; created?: number; error?: string }>('PUT', '/api/v1/links/opengym', { url, token, tz }),
+    syncOpenGym: (tz: string) => call<{ found: number; created: number }>('POST', '/api/v1/links/opengym/sync', { tz }),
+    unlinkOpenGym: () => call('DELETE', '/api/v1/links/opengym'),
     pairRedeem: (code: string, device: string) => call<{ token: string; user: User }>('POST', '/api/pair/redeem', { code, device }),
   }
 }

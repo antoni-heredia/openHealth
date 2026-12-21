@@ -20,11 +20,11 @@ export const fakeWebauthn = {
   verifyAuthenticationResponse: async ({ response }) => ({ verified: response?.ok !== false, authenticationInfo: { newCounter: 1 } }),
 }
 
-export async function start(over = {}) {
+export async function start(over = {}, { fetch: otherApps } = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'oh-test-'))
   const config = loadConfig({ ORIGIN: 'http://localhost:8110', DATA_DIR: dataDir, ...over })
   const db = openDb(dataDir, { file: ':memory:' })
-  const app = createApp(config, { db, webauthn: fakeWebauthn })
+  const app = createApp(config, { db, webauthn: fakeWebauthn, ...(otherApps ? { fetch: otherApps } : {}) })
   const server = http.createServer(app.handle)
   await new Promise(r => server.listen(0, '127.0.0.1', r))
   const base = `http://127.0.0.1:${server.address().port}`

@@ -32,7 +32,7 @@ Where openHealth is going, in order. Version numbers are milestones, not dates.
       read the weigh-ins from there
 - [x] Body composition on the Weight screen: what the weight is made of, each measure's change and reference range,
       a chart for each (fat, muscle, water, visceral fat, bone) with its trend
-- [x] Health Connect's whole history imported once (with its "past data" permission), then only what is new
+- [x] Health Connect's whole history imported once (with its "past data" permission, asked for again when missing), then only what is new
 - [x] The monitor: save only the latest reading, or all of them, chosen before reading; the earlier ones on asking
 - [ ] Standard scales (Weight Scale 0x181D: the reader is in `core/gatt.ts`, the app does not scan for them yet);
       other scales through openScale and Health Connect
@@ -41,7 +41,8 @@ Where openHealth is going, in order. Version numbers are milestones, not dates.
 
 ## v0.3: The sister apps
 
-- [ ] openGym: a read-only `ogt_` token (Workouts, Body weight), sessions on the calendar
+- [x] openGym's weigh-ins: a read-only `ogt_` token (Body weight at See), read on linking and every 6 hours
+- [ ] openGym's sessions on the calendar (Workouts at See)
 - [ ] openRunning: its integration endpoint (`openrunning.activities.v1`, built in openRunning, with `kcal` as an
       additive field)
 - [ ] openNutrition: its `summary:read` link; energy balance (eaten − basal − active)

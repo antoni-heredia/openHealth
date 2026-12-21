@@ -18,3 +18,14 @@ export const SIGNIN_ERRORS: Record<string, string> = {
   'last-passkey': 'It is the only way in: add another first.',
   'passkey-exists': 'This passkey is already registered.',
 }
+
+/** What the Connected apps section says when linking or reading another app fails, by the server's code. */
+export const LINK_ERRORS: Record<string, string> = {
+  url: 'Use the https:// address of your openGym.',
+  token: 'An openGym API token starts with ogt_.',
+  scope: 'The token must see Body weight (in openGym: Settings → Integrations → API tokens).',
+  unreachable: 'openGym could not be reached at that address.',
+  'not-opengym': 'That address does not answer as openGym.',
+  revoked: 'openGym refused the token: make a new one and link again.',
+  'slow-down': 'openGym asks to wait a little. Try again in a minute.',
+}

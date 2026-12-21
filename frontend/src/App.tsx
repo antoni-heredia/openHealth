@@ -77,6 +77,14 @@ export function App() {
   useEffect(boot, [])
   useEffect(() => { if (user && isNative) phoneStart() }, [user])
   useEffect(() => { if (user) api.profile().then(setProfile, () => {}) }, [user])
+  // openGym's weigh-ins, read again when the last read is older than 6 hours (not on a phone on its own)
+  useEffect(() => {
+    if (!user || (isNative && mode() === 'local')) return
+    api.links().then(r => {
+      const og = r.links.find(l => l.app === 'opengym')
+      if (og && !og.lastError && Date.now() - (og.lastSyncAt ?? 0) > 6 * 3600_000) api.syncOpenGym(Intl.DateTimeFormat().resolvedOptions().timeZone).catch(() => {})
+    }, () => {})
+  }, [user])
 
   const session = useMemo(() => user ? {
     user,

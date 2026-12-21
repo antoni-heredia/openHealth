@@ -10,7 +10,7 @@ import { useSession } from '../context.ts'
 import { lang, t } from '../i18n.ts'
 import { Icon } from '../components/icons.tsx'
 import { Group, Row, Screen, Segmented, useData, useToast } from '../components/ui.tsx'
-import { SIGNIN_ERRORS } from '../lib/errors.ts'
+import { LINK_ERRORS, SIGNIN_ERRORS } from '../lib/errors.ts'
 import { LangPicker } from '../components/LangPicker.tsx'
 import { weightFrom, weightIn, weightUnit } from '../lib/describe.ts'
 import { ActivityLog, People } from './Admin.tsx'
@@ -157,6 +157,15 @@ function ThisPhone({ say }: { say: (s: string) => void }) {
     try { const n = await healthSync({ full }); say(n ? t('{n} readings from Health Connect', { n }) : t('Health Connect is up to date')) }
     catch { say(t('Could not read Health Connect')) } finally { setBusy(false) }
   }
+  // The whole history: Health Connect's past-data permission first when it is missing (it was not asked for before)
+  const importHistory = async () => {
+    if (health?.history === false) {
+      const r = await Health.requestAccess().catch(() => null)
+      if (r) setHealth(h => h && { ...h, granted: r.granted, history: r.history })
+      if (r && !r.history) say(t('Without "past data", only the last 30 days come in'))
+    }
+    await sync(true)
+  }
   const healthOn = async (v: boolean) => {
     if (!v) return set({ health: false })
     let granted = health?.granted
@@ -185,7 +194,7 @@ function ThisPhone({ say }: { say: (s: string) => void }) {
             {p.health && <Row icon={<Icon.repeat />} color="var(--blue)" title={busy ? t('Reading…') : t('Read it now')} chevron={false} onClick={busy ? undefined : () => sync()} />}
             {p.health && <Row icon={<Icon.download />} color="var(--indigo)" title={t('Import the whole history')}
               sub={health?.history === false ? t('Health Connect only lets in the 30 days before you gave access: allow "past data" in its settings for older ones.') : t('Every weigh-in and reading it holds, from any app. None is added twice.')}
-              chevron={false} onClick={busy ? undefined : () => sync(true)} />}
+              chevron={false} onClick={busy ? undefined : importHistory} />}
             <Row icon={<Icon.health />} color="var(--label-3)" title={t('Open Health Connect')} onClick={() => Health.openSettings()} />
           </>}
       </Group>
@@ -241,6 +250,62 @@ function ServerGroup({ say }: { say: (s: string) => void }) {
   )
 }
 
+/** The sister apps openHealth reads, on the server (not on a phone on its own). openGym first: its weigh-ins. */
+function ConnectedApps({ say }: { say: (s: string) => void }) {
+  const links = useData(() => api.links())
+  const og = links.data?.links.find(l => l.app === 'opengym')
+  const [url, setUrl] = useState(() => (isNative ? server() ?? '' : location.origin).replace(/\/\/[^.]+\./, '//opengym.'))
+  const [token, setToken] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
+  const failed = (e: unknown) => setError(t(e instanceof ApiError ? LINK_ERRORS[e.code] ?? 'Something went wrong. Try again.' : 'Something went wrong. Try again.'))
+  const link = async () => {
+    setBusy(true); setError('')
+    try {
+      const r = await api.linkOpenGym(url.trim(), token.trim(), tz)
+      setToken(''); links.reload()
+      say(r.error ? t(LINK_ERRORS[r.error] ?? 'Something went wrong. Try again.') : t('{n} weigh-ins from openGym', { n: r.created ?? 0 }))
+    } catch (e) { failed(e) } finally { setBusy(false) }
+  }
+  const sync = async () => {
+    setBusy(true); setError('')
+    try { const r = await api.syncOpenGym(tz); links.reload(); say(r.created ? t('{n} weigh-ins from openGym', { n: r.created }) : t('openGym is up to date')) }
+    catch (e) { links.reload(); failed(e) } finally { setBusy(false) }
+  }
+  const unlink = async () => {
+    if (!confirm(t('Unlink openGym? The weigh-ins already here stay.'))) return
+    await api.unlinkOpenGym().catch(() => {}); links.reload()
+  }
+  if (!links.data) return null
+  return (
+    <Group title={t('Connected apps')} foot={og
+      ? t('openHealth reads openGym with that token, never writes to it. Revoke it in openGym whenever you like.')
+      : t('In openGym: Settings → Integrations → API tokens → a token with Body weight at See. Paste it here: openHealth reads every weigh-in, typed or from a scale.')}>
+      {og ? (
+        <>
+          <Row plain icon={<Icon.scale />} color="var(--blue)" title="openGym" sub={og.lastError ? t(LINK_ERRORS[og.lastError] ?? 'Something went wrong. Try again.')
+            : og.lastSyncAt ? t('Read {date}', { date: new Date(og.lastSyncAt).toLocaleString(lang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) }) : undefined}
+            value={og.url.replace(/^https:\/\//, '')} />
+          <Row icon={<Icon.repeat />} color="var(--blue)" title={busy ? t('Reading…') : t('Read the weigh-ins now')} chevron={false} onClick={busy ? undefined : sync} />
+          <Row icon={<Icon.trash />} color="var(--label-3)" title={t('Unlink openGym')} chevron={false} onClick={unlink} />
+        </>
+      ) : (
+        <div className="stack" style={{ padding: 12, gap: 8 }}>
+          <label className="field"><span>{t('openGym address')}</span>
+            <input className="input" value={url} onChange={e => setUrl(e.target.value)} inputMode="url" autoCapitalize="none" autoCorrect="off" placeholder="https://opengym.example.com" />
+          </label>
+          <label className="field"><span>{t('API token')}</span>
+            <input className="input" value={token} onChange={e => setToken(e.target.value)} autoCapitalize="none" autoCorrect="off" placeholder="ogt_…" />
+          </label>
+          <button className="btn" disabled={busy || !token.trim().startsWith('ogt_')} onClick={link}><Icon.key />{busy ? t('Linking…') : t('Link openGym')}</button>
+        </div>
+      )}
+      {error && <div className="error" style={{ padding: '0 16px 12px' }}>{error}</div>}
+    </Group>
+  )
+}
+
 export function You() {
   const { user, profile, setProfile, signOut, imperial } = useSession()
   const [toast, say] = useToast()
@@ -275,6 +340,7 @@ export function You() {
           </Group>
         </>
       )}
+      {(!isNative || mode() === 'server') && <ConnectedApps say={say} />}
       {isNative ? <ThisPhone say={say} /> : <><Passkeys say={say} /><PhoneApp /></>}
       {!isNative && user.role === 'admin' && <Invites />}
       {!isNative && user.role === 'admin' && <People />}

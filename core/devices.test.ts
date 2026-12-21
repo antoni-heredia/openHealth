@@ -101,3 +101,31 @@ test('body composition stays in plausible ranges', () => {
   assert.equal(composition({ kg: 80, impedance: 50, heightCm: 178, age: 31, sex: 'm' }), null)
   assert.ok(visceralFat({ kg: 95, heightCm: 175, age: 50, sex: 'm' }) > visceralFat({ kg: 70, heightCm: 175, age: 50, sex: 'm' }))
 })
+
+test('openGym weigh-ins: typed ones, Health Connect ones under their own id, the day value only alone', async () => {
+  const { openGymWeighIns, openGymUrl } = await import('./opengym.ts')
+  const state = { unit: 'kg', bodyweight: [
+    { d: '2025-05-20', w: 123, t: 1792876425410 },
+    { d: '2026-04-01', w: 133, ins: [{ id: '0', at: null, w: 133 }, { id: 'h7d6km', at: '20:40', w: 133, t: 1775068800000, src: 'hc', sid: '668d7d04' }] },
+    { d: '2026-06-02', w: 128, ins: [{ id: '0', at: null, w: 128 }, { id: 'a1', at: '07:15', w: 128.4 }] },
+    { d: '2026-06-03', w: 128, ins: [{ id: '0', at: null, w: 128 }] },
+    { d: '2026-06-04', gone: true, w: 1 },
+    { d: 'nope', w: 80 },
+  ] }
+  const r = openGymWeighIns(state, 'Europe/Madrid', Date.UTC(2026, 11, 21))
+  assert.deepEqual(r.map(m => [m.source, m.sourceRef, (m.value as { kg: number }).kg]), [
+    ['opengym', 'og-2025-05-20-0', 123],
+    ['healthconnect', '668d7d04', 133],
+    ['opengym', 'og-2026-06-02-a1', 128.4],
+    ['opengym', 'og-2026-06-03-0', 128],
+  ])
+  assert.equal(r[1].at, 1775068800000)
+  assert.equal(r[2].at, Date.UTC(2026, 5, 2, 5, 15)) // 07:15 in Madrid in summer
+  assert.equal(r[0].at, Date.UTC(2025, 4, 20, 10, 0)) // midday in Madrid
+  assert.equal((openGymWeighIns({ unit: 'lb', bodyweight: [{ d: '2026-01-01', w: 220 }] }, 'UTC')[0].value as { kg: number }).kg, 99.79)
+  assert.equal(openGymUrl('https://opengym.toniheredia.com/'), 'https://opengym.toniheredia.com')
+  assert.equal(openGymUrl('http://opengym.toniheredia.com'), null)
+  assert.equal(openGymUrl('https://localhost:8080'), null)
+  assert.equal(openGymUrl('https://192.168.1.10'), null)
+  assert.equal(openGymUrl('https://user:pw@gym.example.com'), null)
+})

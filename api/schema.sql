@@ -1,4 +1,4 @@
--- openHealth database, schema version 1 (api/migrations/ will bring older databases here).
+-- openHealth database, schema version 2 (api/migrations/ brings older databases here).
 --
 -- SQLite through node:sqlite (Node 24). api/db.js applies this file to an empty database; every later change is a
 -- numbered migration in api/migrations/ and bumps PRAGMA user_version. docs/DATA_MODEL.md explains each table.
@@ -134,6 +134,21 @@ END;
 CREATE TRIGGER measurements_upd AFTER UPDATE ON measurements BEGIN
   INSERT INTO changes (user_id, measurement_id, at) VALUES (NEW.user_id, NEW.id, NEW.updated_at);
 END;
+
+-- ---------- Links to the sister apps ----------
+
+-- The address and the scoped, read-only token openHealth reads another app with (openGym's ogt_ token). The token
+-- never leaves the server: not in an answer, not in a log.
+CREATE TABLE links (
+  user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  app          TEXT NOT NULL CHECK (app IN ('opengym', 'openrunning', 'opennutrition')),
+  url          TEXT NOT NULL,
+  token        TEXT NOT NULL,
+  created_at   INTEGER NOT NULL,
+  last_sync_at INTEGER,
+  last_error   TEXT,
+  PRIMARY KEY (user_id, app)
+);
 
 -- ---------- Housekeeping ----------
 

@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { es } from '../../core/locales/es.ts'
 import { BP_NAMES, SOURCE_NAMES, TYPE_NAMES } from './lib/describe.ts'
-import { SIGNIN_ERRORS } from './lib/errors.ts'
+import { LINK_ERRORS, SIGNIN_ERRORS } from './lib/errors.ts'
 import { BLUETOOTH_PROBLEMS, MONITOR_PROBLEMS, PHASES } from './lib/deviceText.ts'
 import { LEVEL_NAMES, METRIC_NAMES } from './lib/compositionText.ts'
 
@@ -28,7 +28,7 @@ function sourceKeys(): Set<string> {
   return keys
 }
 
-const mapKeys = [...Object.values(BP_NAMES), ...Object.values(SOURCE_NAMES), ...Object.values(TYPE_NAMES), ...Object.values(SIGNIN_ERRORS),
+const mapKeys = [...Object.values(BP_NAMES), ...Object.values(SOURCE_NAMES), ...Object.values(TYPE_NAMES), ...Object.values(SIGNIN_ERRORS), ...Object.values(LINK_ERRORS),
   ...Object.values(BLUETOOTH_PROBLEMS), ...Object.values(MONITOR_PROBLEMS), ...Object.values(PHASES), 'Something went wrong. Try again.',
   ...Object.values(LEVEL_NAMES), ...Object.values(METRIC_NAMES)]
 

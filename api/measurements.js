@@ -41,6 +41,11 @@ export function createMeasurements({ db, auth, profile }) {
     return [q.byId.get(id), true]
   }
 
+  /** Checked readings saved in one transaction: [rows, created]. For the routes and for what links bring in. */
+  function saveMany(userId, list, now = Date.now()) {
+    return db.tx(() => list.map(m => save(userId, m, now)))
+  }
+
   const routes = {
     // ?type=weight&from=<ms>&to=<ms>&before=<ms>&limit=<n>: newest first
     'GET /api/v1/measurements': async (req, res, _p, url) => {
@@ -71,7 +76,7 @@ export function createMeasurements({ db, auth, profile }) {
         if (!r.ok) throw new HttpError(400, 'invalid', batch ? `measurement ${i}: ${r.problem}` : r.problem, { field: r.field, ...(batch ? { index: i } : {}) })
         return r.m
       })
-      const out = db.tx(() => checked.map(m => save(user.id, m, now)))
+      const out = saveMany(user.id, checked, now)
       const created = out.filter(([, c]) => c).length
       if (!batch) return json(res, out[0][1] ? 201 : 200, view(out[0][0]))
       json(res, created ? 201 : 200, { measurements: out.map(([r]) => view(r)), created, existing: out.length - created })
@@ -114,5 +119,5 @@ export function createMeasurements({ db, auth, profile }) {
       json(res, 200, summarise(rows, profile.fields(user.id), now))
     },
   }
-  return { routes }
+  return { routes, saveMany }
 }

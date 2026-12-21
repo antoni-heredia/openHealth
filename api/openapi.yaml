@@ -35,6 +35,8 @@ tags:
     description: What the formulas need about the person.
   - name: measurements
     description: Weigh-ins, blood pressures, resting heart rates and oxygen saturation.
+  - name: links
+    description: The sister apps openHealth reads (openGym first), with their own scoped tokens.
   - name: admin
     description: Instance administration (the first account is the admin). Never anyone's readings.
 
@@ -957,6 +959,89 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Summary' }
 
+  /api/v1/links:
+    get:
+      operationId: listLinks
+      tags: [links]
+      summary: The apps linked, when they were last read and the last error (never the token)
+      responses:
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200':
+          description: The links
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  links: { type: array, items: { $ref: '#/components/schemas/Link' } }
+
+  /api/v1/links/opengym:
+    put:
+      operationId: linkOpenGym
+      tags: [links]
+      summary: Link openGym with one of its API tokens (Body weight at See), then read its weigh-ins
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url, token]
+              properties:
+                url: { type: string, description: 'https:// and a public host name' }
+                token: { type: string, description: 'ogt_… from openGym, Settings → Integrations → API tokens' }
+                tz: { type: string, description: The IANA zone typed weigh-ins are placed in }
+      responses:
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { description: openGym refused the token, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '502': { description: openGym could not be reached or did not answer as openGym, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '200':
+          description: Linked; found and created say what came in (error when the first read failed)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  link: { $ref: '#/components/schemas/Link' }
+                  found: { type: integer }
+                  created: { type: integer }
+                  error: { type: string }
+    delete:
+      operationId: unlinkOpenGym
+      tags: [links]
+      summary: Forget the token (the readings already in stay)
+      responses:
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '204': { description: Unlinked }
+
+  /api/v1/links/opengym/sync:
+    post:
+      operationId: syncOpenGym
+      tags: [links]
+      summary: Read openGym's weigh-ins again (each comes in once)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                tz: { type: string }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: openGym refused the token, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '502': { description: openGym could not be reached, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '200':
+          description: Read
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  found: { type: integer }
+                  created: { type: integer }
+
 components:
   securitySchemes:
     session:
@@ -1116,6 +1201,15 @@ components:
             measurements: { type: array, items: { $ref: '#/components/schemas/Measurement' } }
             created: { type: integer }
             existing: { type: integer }
+
+    Link:
+      type: object
+      properties:
+        app: { enum: [opengym, openrunning, opennutrition] }
+        url: { type: string }
+        createdAt: { type: integer }
+        lastSyncAt: { type: [integer, 'null'] }
+        lastError: { type: [string, 'null'], description: 'revoked, unreachable, not-opengym…' }
 
     Summary:
       type: object

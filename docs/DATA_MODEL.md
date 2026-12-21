@@ -1,7 +1,7 @@
 # Data model
 
 SQLite through `node:sqlite`, one file: `data/openhealth.db`. The schema is [api/schema.sql](../api/schema.sql);
-`PRAGMA user_version` is its version (1), and each later change is a numbered file in `api/migrations/`.
+`PRAGMA user_version` is its version (2), and each later change is a numbered file in `api/migrations/`.
 
 Times are UTC epoch milliseconds. Weights in kilograms, pressures in mmHg, heights in centimetres.
 
@@ -39,6 +39,16 @@ One reading of the body.
 | `bp` | `sys`, `dia` (required, `dia` < `sys`), `pulse`, `irregular`, `movement`, `arm` (`left`, `right`) |
 | `resting_hr` | `bpm` |
 | `spo2` | `pct` |
+
+## links
+
+The sister apps openHealth reads, one row per person and app: `url` (https, a public name) and `token`, the other app's
+own scoped, read-only token (openGym's `ogt_` with Body weight at See). The token never leaves the server. `last_sync_at`
+and `last_error` (`revoked`, `unreachable`, `not-opengym`) say how the last read went.
+
+openGym's weigh-ins come in through `core/opengym.ts`: one it read from Health Connect keeps that record's id
+(source `healthconnect`), so the phone reading the same record adds nothing; a typed one is source `opengym`, named by
+its day and id.
 
 ## changes
 
