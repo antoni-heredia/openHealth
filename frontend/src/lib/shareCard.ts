@@ -78,23 +78,37 @@ export function drawChartCard(d: ChartCard, o: { format: CardFormat; style: Card
   shade(true)
 
   const M = 72
-  let y = story ? 170 : 96
+  // A see-through story goes over a photo, usually of someone: everything in the lower part, the chart wide and low,
+  // clear of the top half (the face) and of Instagram's bars (the profile above, the reply box below)
+  const low = story && !!P.shadow
+  const L = low
+    ? { kicker: 34, value: 112, unit: 42, sub: 34, chart: 320, tile: 0, tileLabel: 0, tileValue: 0, footGap: 220 }
+    : story
+      ? { kicker: 40, value: 150, unit: 52, sub: 40, chart: 1000, tile: 170, tileLabel: 30, tileValue: 58, footGap: 110 }
+      : { kicker: 34, value: 118, unit: 42, sub: 34, chart: 470, tile: 140, tileLabel: 26, tileValue: 48, footGap: 56 }
+  // Low: laid out from the bottom up (the foot, the figures in one line, the chart, the heading), so the top half
+  // stays empty for the face and whatever the hand holds
+  const figuresLine = low && d.figures.length ? 58 : 0
+  const headHeight = L.value + L.sub + 30
+  let y = low
+    ? H - L.footGap - 52 - figuresLine - L.chart - 36 - headHeight
+    : story ? 170 : 96
   // The heading: the measure, the big number, the change
   // On a photo the measure's colour may vanish into it: white there
-  text(story ? 40 : 34, P.shadow ? P.text : P.ink[d.ink], 700)
+  text(L.kicker, P.shadow ? P.text : P.ink[d.ink], 700)
   g.fillText(d.kicker.toUpperCase(), M, y)
-  y += story ? 150 : 120
-  text(story ? 150 : 118, P.text, 700)
+  y += L.value
+  text(L.value, P.text, 700)
   g.fillText(d.value, M, y)
   const vw = g.measureText(d.value).width
-  text(story ? 52 : 42, P.text2, 500)
+  text(L.unit, P.text2, 500)
   g.fillText(d.unit, M + vw + 18, y)
-  y += story ? 76 : 60
-  text(story ? 40 : 34, P.text2, 500)
+  y += L.sub + 30
+  text(L.sub, P.text2, 500)
   g.fillText(d.sub, M, y)
 
   // The chart, in a card
-  const box = { x: M - 24, y: y + (story ? 60 : 40), w: W - 2 * (M - 24), h: story ? 1000 : 470 }
+  const box = { x: M - 24, y: y + (low ? 36 : story ? 60 : 40), w: W - 2 * (M - 24), h: L.chart }
   shade(false)
   g.fillStyle = P.surface
   g.beginPath(); g.roundRect(box.x, box.y, box.w, box.h, 36); g.fill()
@@ -153,28 +167,32 @@ export function drawChartCard(d: ChartCard, o: { format: CardFormat; style: Card
     }
   }
 
-  // The figures, two to four tiles
-  if (d.figures.length) {
-    const ty = box.y + box.h + (story ? 48 : 32)
+  // The figures: in one line under the chart on a photo (the change is already in the heading), else two to four tiles
+  if (low && d.figures.length) {
+    const line = d.figures.filter(([, v]) => !/^[−+]/.test(v)).map(([l, v]) => `${l} ${v}`)
+    text(32, P.text, 600)
+    g.fillText(line.slice(0, 3).join('   ·   '), M, box.y + box.h + 58, W - 2 * M)
+  } else if (d.figures.length) {
+    const ty = box.y + box.h + (low ? 28 : story ? 48 : 32)
     const n = Math.min(4, d.figures.length)
     const gap = 20
     const tw = (W - 2 * (M - 24) - gap * (n - 1)) / n
-    const th = story ? 170 : 140
+    const th = L.tile
     d.figures.slice(0, n).forEach(([label, value], i) => {
       const tx = M - 24 + i * (tw + gap)
       shade(false)
       g.fillStyle = P.surface
       g.beginPath(); g.roundRect(tx, ty, tw, th, 28); g.fill()
       shade(true)
-      text(story ? 30 : 26, P.text2, 500)
-      g.fillText(label, tx + 28, ty + (story ? 58 : 50), tw - 40)
-      text(story ? 58 : 48, P.text, 700)
-      g.fillText(value, tx + 28, ty + (story ? 130 : 110), tw - 40)
+      text(L.tileLabel, P.text2, 500)
+      g.fillText(label, tx + 28, ty + L.tileLabel + 22, tw - 40)
+      text(L.tileValue, P.text, 700)
+      g.fillText(value, tx + 28, ty + th - 28, tw - 40)
     })
   }
 
   // The foot: the range and the app
-  const foot = H - (story ? 110 : 56)
+  const foot = H - L.footGap
   text(32, P.text2, 500)
   g.fillText(d.range, M, foot)
   text(34, BRAND, 700)
