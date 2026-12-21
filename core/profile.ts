@@ -1,6 +1,7 @@
 // The person's profile, wherever it is kept (the server's database or the phone): the same checks on both.
 
 import { ageOn } from './health.ts'
+import { isCompositionMethod, type CompositionMethod } from './body.ts'
 
 export interface ProfileFields {
   units: 'metric' | 'imperial'
@@ -8,10 +9,12 @@ export interface ProfileFields {
   sex: 'f' | 'm' | null
   heightCm: number | null
   goalWeightKg: number | null
+  /** How body composition is worked out from the scale's impedance (core/body.ts). */
+  compositionMethod: CompositionMethod
   updatedAt: number
 }
 
-export const BLANK_PROFILE: ProfileFields = { units: 'metric', birthDate: null, sex: null, heightCm: null, goalWeightKg: null, updatedAt: 0 }
+export const BLANK_PROFILE: ProfileFields = { units: 'metric', birthDate: null, sex: null, heightCm: null, goalWeightKg: null, compositionMethod: 'xiaomi', updatedAt: 0 }
 
 /** A real YYYY-MM-DD, from 1900 to a year ago. */
 function validDate(v: unknown): boolean {
@@ -27,7 +30,11 @@ const CHECKS: Record<Exclude<keyof ProfileFields, 'updatedAt'>, (v: unknown) => 
   sex: v => v === null || v === 'f' || v === 'm',
   heightCm: v => v === null || (typeof v === 'number' && v >= 40 && v <= 250),
   goalWeightKg: v => v === null || (typeof v === 'number' && v >= 2 && v <= 400),
+  compositionMethod: isCompositionMethod,
 }
+
+/** Fields whose change works the composition of past weigh-ins out again (core/composition.ts). */
+export const COMPOSITION_FIELDS = ['compositionMethod', 'birthDate', 'sex', 'heightCm']
 
 export const PROFILE_KEYS = Object.keys(CHECKS) as (keyof typeof CHECKS)[]
 

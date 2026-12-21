@@ -1219,6 +1219,8 @@ components:
         sex: { enum: [f, m, null], description: 'Only for the formulas that need it (body composition, BMR)' }
         heightCm: { type: [number, 'null'], minimum: 40, maximum: 250 }
         goalWeightKg: { type: [number, 'null'] }
+        compositionMethod: { enum: [xiaomi, wu2015, sun2003], description: 'How body composition comes from the impedance (docs/HEALTH.md)' }
+        recomputed: { type: integer, readOnly: true, description: 'On a PUT: how many weigh-ins were worked out again' }
         updatedAt: { type: integer, readOnly: true }
 
     MeasurementType:

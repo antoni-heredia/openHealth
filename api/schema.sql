@@ -1,4 +1,4 @@
--- openHealth database, schema version 2 (api/migrations/ brings older databases here).
+-- openHealth database, schema version 3 (api/migrations/ brings older databases here).
 --
 -- SQLite through node:sqlite (Node 24). api/db.js applies this file to an empty database; every later change is a
 -- numbered migration in api/migrations/ and bumps PRAGMA user_version. docs/DATA_MODEL.md explains each table.
@@ -94,6 +94,8 @@ CREATE TABLE profiles (
   sex            TEXT CHECK (sex IN ('f', 'm')),  -- only for the formulas that need it (composition, BMR)
   height_cm      REAL,
   goal_weight_kg REAL,
+  composition_method TEXT NOT NULL DEFAULT 'xiaomi'  -- how composition comes from the impedance (core/body.ts)
+                 CHECK (composition_method IN ('xiaomi', 'wu2015', 'sun2003')),
   updated_at     INTEGER NOT NULL
 );
 

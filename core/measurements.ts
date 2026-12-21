@@ -18,6 +18,8 @@ export interface WeightValue {
   bmrKcal?: number
   /** Ohms, as the scale measured it: kept so the composition can be worked out again with better formulas. */
   impedance?: number
+  /** How the composition was worked out: a method of core/body.ts, or the app it came from (zepp). */
+  method?: 'xiaomi' | 'wu2015' | 'sun2003' | 'zepp'
 }
 
 export interface BpValue {
@@ -73,6 +75,8 @@ export const FIELDS: Record<MeasurementType, Record<string, Field>> = {
   spo2: { pct: { min: 50, max: 100, step: 0.1, required: true } },
 }
 
+const METHODS = ['xiaomi', 'wu2015', 'sun2003', 'zepp']
+
 const FLAGS: Record<MeasurementType, string[]> = { weight: [], bp: ['irregular', 'movement'], resting_hr: [], spo2: [] }
 
 export const isType = (v: unknown): v is MeasurementType => TYPES.includes(v as MeasurementType)
@@ -98,6 +102,7 @@ export function checkValue(type: MeasurementType, v: unknown): { ok: true; value
     out[key] = clean(x, f)
   }
   for (const flag of FLAGS[type]) if (input[flag] === true) out[flag] = true
+  if (type === 'weight' && typeof input.method === 'string' && METHODS.includes(input.method)) out.method = input.method
   if (type === 'bp') {
     if ((out.dia as number) >= (out.sys as number)) return { ok: false, field: 'value.dia', problem: 'dia must be lower than sys' }
     if (input.arm === 'left' || input.arm === 'right') out.arm = input.arm

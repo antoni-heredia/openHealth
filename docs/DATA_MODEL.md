@@ -1,7 +1,7 @@
 # Data model
 
 SQLite through `node:sqlite`, one file: `data/openhealth.db`. The schema is [api/schema.sql](../api/schema.sql);
-`PRAGMA user_version` is its version (2), and each later change is a numbered file in `api/migrations/`.
+`PRAGMA user_version` is its version (3), and each later change is a numbered file in `api/migrations/`.
 
 Times are UTC epoch milliseconds. Weights in kilograms, pressures in mmHg, heights in centimetres.
 
@@ -14,7 +14,8 @@ openHealth signs people in to the other apps. The admin's views read only these 
 ## profiles
 
 One row per person: `units`, `birth_date`, `sex` (only for the formulas that need it), `height_cm`,
-`goal_weight_kg`.
+`goal_weight_kg`, `composition_method` (`xiaomi`, `wu2015`, `sun2003`: docs/HEALTH.md#body-composition). Changing the
+method, the height, the sex or the date of birth works out again every weigh-in that has an impedance.
 
 ## measurements
 
@@ -35,7 +36,7 @@ One reading of the body.
 
 | Type | Fields |
 |---|---|
-| `weight` | `kg` (required), `fatPct`, `muscleKg`, `waterPct`, `boneKg`, `visceralFat`, `bmrKcal`, `impedance` (ohms, kept as measured) |
+| `weight` | `kg` (required), `fatPct`, `muscleKg`, `waterPct`, `boneKg`, `visceralFat`, `bmrKcal`, `impedance` (ohms, as measured or worked back from Zepp's numbers), `method` (how the composition was worked out: a method, or `zepp`) |
 | `bp` | `sys`, `dia` (required, `dia` < `sys`), `pulse`, `irregular`, `movement`, `arm` (`left`, `right`) |
 | `resting_hr` | `bpm` |
 | `spo2` | `pct` |

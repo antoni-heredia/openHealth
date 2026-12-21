@@ -41,15 +41,37 @@ of the last weigh-ins while losing about 0.4 kg a week; the earlier 10 %-per-rea
 
 ## Body composition
 
-Xiaomi's scales measure only weight and impedance (a weak current between the feet). Fat, muscle, water, bone and
-visceral fat are worked out from the impedance with the person's height, age and sex, with the formulas Mi Fit uses as
-openScale reverse-engineered them (`core/body.ts`, MiScaleLib.java). They are population estimates: they move with
-hydration, the time of day and wet or dry feet, so the trend over weeks means more than one number. "Muscle" is lean
-body mass (everything that is not fat or bone), as Mi Fit shows it. Without the profile's height, date of birth and sex
-only the weight and the impedance are saved; the impedance is always kept, so the composition can be worked out again.
+Xiaomi's scales measure only weight and impedance (a weak current from foot to foot, one frequency). Everything else is
+worked out from the impedance with the person's height, age and sex, by the method chosen in You → Body composition
+(`core/body.ts`). No formula is exact for one person: they are population estimates that move with hydration, the time
+of day and wet or dry feet, so the trend over weeks means more than one number. Keep one method and compare trends.
+
+| Method | Source | What it gives | For this scale |
+|---|---|---|---|
+| **Xiaomi (Mi Fit)** | Xiaomi's own formulas, reverse-engineered by openScale (MiScaleLib.java) | fat, muscle (lean body mass, as Mi Fit names it), water, bone, visceral fat | the numbers Zepp Life shows; not published or validated |
+| **Wu 2015** | Wu et al., *Nutr J* 2015;14:52. FFM = 13.055 + 0.204·W + 0.394·H²/Z − 0.136·age + 8.125·sex (cm, kg, Ω, male 1); DXA reference, 554 healthy adults aged 16–75, r² 0.92, SEE 3.17 kg | fat, water | **validated with a foot-to-foot scale**, as this one; the subjects were Asian |
+| **Sun 2003** | Sun et al., *Am J Clin Nutr* 2003;77:331 (NHANES III, four-compartment model). Men: FFM = −10.678 + 0.262·W + 0.652·H²/R + 0.015·R; women: −9.529 + 0.168·W + 0.696·H²/R + 0.016·R. Skeletal muscle: Janssen et al., *J Appl Physiol* 2000;89:465, SMM = 0.401·H²/R + 3.825·sex − 0.071·age + 5.102 | fat, water, skeletal muscle | made for hand-to-foot devices: not validated foot-to-foot; the scale's impedance stands for the resistance |
+
+For Wu and Sun, water is the fat-free mass at its usual hydration, 73.2 % (Pace & Rathbun 1945), and the basal metabolism
+Katch–McArdle's, 370 + 21.6 × fat-free mass. Only Xiaomi's formulas give bone and visceral fat.
+
+Not offered: the Geneva equation (Kyle et al., *Nutrition* 2001;17:248), the one ESPEN recommends for healthy adults,
+needs the reactance, which a single-frequency scale does not measure. Multi-frequency segmental devices (InBody, seca)
+and, as the reference, DXA are what is more accurate than any of these.
+
+Coefficients checked against the papers or secondary sources (2026-12-21): Wu 2015 from its full text (Table 3); Kyle and
+Janssen from their abstracts and two summaries each; Sun 2003 from a 2020 review's table that cites NHANES III (the
+original table could not be read).
+
+**Weigh-ins from Zepp Life** come with Zepp's composition but no impedance. Zepp's composition is Xiaomi's formulas, so
+the impedance can be worked back from its fat % exactly (fat is linear in it) — and checked: on a real export of 224
+weigh-ins, water, bone and muscle worked out again from that impedance matched Zepp's to the second decimal in 95 % of
+them. The impedance is kept only when water and bone agree; then those weigh-ins are worked out again by the chosen
+method like the scale's (`core/body.ts` `impedanceFromXiaomi`). Mi Fit and Zepp cut visceral fat to its whole number; so
+does openHealth.
 
 Checked against Zepp Life for the same weigh-in (105.1 kg, a man of 31, 180 cm): fat 33.4 % (Zepp 33.4), water 47.7 %
-(47.5), bone 3.58 kg (3.57), muscle 66.6 kg (66.4), visceral fat 14 (13).
+(47.5), bone 3.58 kg (3.57), muscle 66.6 kg (66.4), visceral fat 13 (13).
 
 **Reference ranges** (the coloured bars on the Weight screen, `core/health.ts`):
 

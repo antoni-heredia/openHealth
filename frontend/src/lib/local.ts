@@ -5,7 +5,9 @@
 import { ApiError, type Call, type User } from '../endpoints.ts'
 import type { Kv } from './kv.ts'
 import { router, type Params } from '../../../core/routes.ts'
-import { BLANK_PROFILE, checkProfilePatch, profileView, type ProfileFields } from '../../../core/profile.ts'
+import { BLANK_PROFILE, checkProfilePatch, COMPOSITION_FIELDS, profileView, type ProfileFields } from '../../../core/profile.ts'
+import { withComposition } from '../../../core/composition.ts'
+import type { WeightValue } from '../../../core/measurements.ts'
 import { checkMeasurement, isType, TYPES, type Measurement } from '../../../core/measurements.ts'
 import { summarise } from '../../../core/summary.ts'
 
@@ -54,7 +56,17 @@ export function createLocal(kv: Kv) {
       const r = checkProfilePatch(body ?? {})
       if (!r.ok) throw fail(400, 'invalid', r.problem, r.field)
       await kv.put('meta', 'profile', { ...(await fields()), ...r.patch, updatedAt: Date.now() })
-      return profileView(await fields())
+      // As the server: weigh-ins with an impedance follow a new method or what its formulas need
+      let recomputed = 0
+      if (COMPOSITION_FIELDS.some(k => k in r.patch)) {
+        const p = await fields()
+        for (const m of await kv.all<Stored>('measurements')) {
+          if (m.type !== 'weight' || (m.value as WeightValue).impedance === undefined) continue
+          const value = withComposition(m.value as WeightValue, p, m.at)
+          if (JSON.stringify(value) !== JSON.stringify(m.value)) { await kv.put('measurements', m.id, { ...m, value, updatedAt: Date.now() }); recomputed++ }
+        }
+      }
+      return { ...profileView(await fields()), recomputed }
     },
 
     'GET /api/v1/measurements': async (_p, q) => {

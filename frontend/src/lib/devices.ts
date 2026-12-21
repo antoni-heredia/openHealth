@@ -7,8 +7,7 @@ import { ApiError, localApi, serverApi, type Profile } from '../api.ts'
 import { checkMeasurement, type BpValue, type WeightValue } from '../../../core/measurements.ts'
 import { currentTimeBytes, deviceTimeToMs, hexBytes, bytesHex, parseBloodPressure, type BpReading } from '../../../core/gatt.ts'
 import { MI_NAMES, MiWeighInTracker, miSourceRef, parseMiAdvert, type MiWeighIn } from '../../../core/xiaomi.ts'
-import { composition } from '../../../core/body.ts'
-import { ageOn } from '../../../core/health.ts'
+import { withComposition } from '../../../core/composition.ts'
 import { Ble, dequeue, enqueue, Health, mode, phoneSettings, queued, setPhoneSettings, type MonitorEvent, type Queued } from './native.ts'
 
 const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -75,17 +74,11 @@ export function watchScale(onLive: (kg: number | null, stable: boolean) => void,
 
 /** The reading for a weigh-in: the composition worked out when the profile has what the formulas need. */
 export function weighInReading(w: WeighIn, profile: Profile | null): Queued {
-  const value: WeightValue = { kg: w.kg }
-  if (w.impedance !== null) {
-    value.impedance = w.impedance
-    const age = ageOn(profile?.birthDate)
-    if (profile?.sex && profile.heightCm && age !== null) {
-      const c = composition({ kg: w.kg, impedance: w.impedance, heightCm: profile.heightCm, age, sex: profile.sex })
-      if (c) Object.assign(value, c)
-    }
-  }
+  const at = Math.min(w.at, Date.now())
+  // The composition by the method chosen in You (core/composition.ts); the impedance is kept to work it out again
+  const value: WeightValue = w.impedance === null ? { kg: w.kg } : withComposition({ kg: w.kg, impedance: w.impedance }, profile, at)
   return {
-    id: crypto.randomUUID(), type: 'weight', at: Math.min(w.at, Date.now()), tz: tz(), value, source: 'ble',
+    id: crypto.randomUUID(), type: 'weight', at, tz: tz(), value, source: 'ble',
     sourceRef: miSourceRef(w.address, w.time), device: MI_NAMES[w.name] ?? (w.name || 'Xiaomi scale'),
   }
 }

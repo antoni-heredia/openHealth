@@ -7,13 +7,15 @@ import { api, ApiError, forgetCache, localApi, serverApi, type Profile } from '.
 import { getProof } from '../lib/proof.ts'
 import { askPassword } from '../components/PasswordDialog.tsx'
 import { useSession } from '../context.ts'
-import { lang, t } from '../i18n.ts'
+import { lang, t, tn } from '../i18n.ts'
 import { Icon } from '../components/icons.tsx'
 import { Group, Row, Screen, Segmented, useData, useToast } from '../components/ui.tsx'
 import { LINK_ERRORS, SIGNIN_ERRORS } from '../lib/errors.ts'
 import { LangPicker } from '../components/LangPicker.tsx'
 import { weightFrom, weightIn, weightUnit } from '../lib/describe.ts'
 import { ActivityLog, People } from './Admin.tsx'
+import { Tick } from './Reading.tsx'
+import { METHOD_NAMES, METHOD_NOTES } from '../lib/compositionText.ts'
 import { QrCode } from '../components/QrCode.tsx'
 import { clock } from '../../../core/format.ts'
 import { linkTo } from '../router.ts'
@@ -333,12 +335,30 @@ function Imports({ say }: { say: (s: string) => void }) {
   )
 }
 
+/** How body composition is worked out from the scale's impedance: Xiaomi's formulas or a published equation. */
+function CompositionMethod({ profile, onSave }: { profile: Profile; onSave: (p: Partial<Profile>) => void }) {
+  const methods = ['wu2015', 'xiaomi', 'sun2003'] as const
+  return (
+    <Group title={t('Body composition')} foot={t('Weigh-ins with an impedance (the scale’s, and Zepp Life’s worked back from its numbers) are worked out again when you change it; those from Health Connect keep their app’s numbers. Compare trends, not single days: no formula is exact for one person.')}>
+      {methods.map(m => (
+        <Row key={m} plain icon={<Tick on={profile.compositionMethod === m} />} color="transparent"
+          title={<>{t(METHOD_NAMES[m])}{m === 'wu2015' && <span className="tag" style={{ marginLeft: 8 }}>{t('Recommended')}</span>}</>}
+          sub={t(METHOD_NOTES[m])} onClick={() => profile.compositionMethod !== m && onSave({ compositionMethod: m })} chevron={false} />
+      ))}
+    </Group>
+  )
+}
+
 export function You() {
   const { user, profile, setProfile, signOut, imperial } = useSession()
   const [toast, say] = useToast()
 
   const save = async (patch: Partial<Profile>) => {
-    try { setProfile(await api.saveProfile(patch)); say(t('Saved')) }
+    try {
+      const r = await api.saveProfile(patch) as Profile & { recomputed?: number }
+      setProfile(r)
+      say(r.recomputed ? tn(r.recomputed, '{n} weigh-in worked out again', '{n} weigh-ins worked out again') : t('Saved'))
+    }
     catch (e) { say(e instanceof ApiError ? t('That value is out of range') : t('Could not save. Try again.')) }
   }
 
@@ -357,6 +377,7 @@ export function You() {
                 options={[{ value: 'f', label: t('Woman') }, { value: 'm', label: t('Man') }, { value: 'none', label: t('Not set') }]} />
             </div>
           </Group>
+          <CompositionMethod profile={profile} onSave={save} />
           <Group title={t('Language')}>
             <div style={{ padding: 12 }}><LangPicker /></div>
           </Group>

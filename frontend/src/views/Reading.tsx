@@ -10,6 +10,7 @@ import { bpCategory } from '../../../core/health.ts'
 import type { BpValue, WeightValue } from '../../../core/measurements.ts'
 import { BP_NAMES, bpColor, SOURCE_NAMES, TYPE_NAMES, weightText, whenText } from '../lib/describe.ts'
 import { CompositionCard } from '../components/Composition.tsx'
+import { METHOD_NAMES } from '../lib/compositionText.ts'
 
 /** The headline of a reading: "80.4 kg", "128/82", "52 bpm", "97 %". */
 export function readingText(m: Measurement, imperial: boolean): string {
@@ -54,6 +55,7 @@ export function ReadingSheet({ m, onClose, onChanged }: { m: Measurement; onClos
     const v = m.value as WeightValue
     if (v.bmrKcal !== undefined) lines.push([t('Basal metabolism'), `${v.bmrKcal} kcal`])
     if (v.impedance !== undefined) lines.push([t('Impedance'), `${v.impedance} Ω`])
+    if (v.method) lines.push([t('Composition by'), t(METHOD_NAMES[v.method])])
   }
   if (m.type === 'bp') {
     const v = m.value as BpValue

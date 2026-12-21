@@ -1,7 +1,14 @@
-// Body composition from a scale's impedance, as Xiaomi's scales work it out in the Mi Fit app. The formulas are the
-// ones openScale reverse-engineered and publishes in MiScaleLib.java (Copyright openScale contributors, GPL-3.0-or-later,
-// compatible with this AGPL-3.0 code: NOTICE.md). They are estimates for a population, not a measurement: the
-// impedance is kept with every weigh-in so better formulas can be applied later. docs/HEALTH.md#body-composition
+// Body composition from a scale's impedance, by one of several methods (the person chooses: profile compositionMethod).
+// All are estimates for a population, not a measurement; the impedance is kept with every weigh-in so the composition can
+// be worked out again with another method. docs/HEALTH.md#body-composition has each one's source and limits.
+//
+// - xiaomi: as Xiaomi's scales work it out in Mi Fit, the formulas openScale reverse-engineered (MiScaleLib.java,
+//   Copyright openScale contributors, GPL-3.0-or-later, compatible with this AGPL-3.0 code: NOTICE.md). All five measures.
+// - wu2015: Wu et al., Nutr J 2015;14:52, validated against DXA with a foot-to-foot scale like Xiaomi's (554 adults).
+// - sun2003: Sun et al., Am J Clin Nutr 2003;77:331 (NHANES III, four-compartment model), made for hand-to-foot
+//   measurements; skeletal muscle by Janssen et al., J Appl Physiol 2000;89:465.
+// For wu2015 and sun2003, water is the fat-free mass at its usual hydration (73.2 %, Pace & Rathbun 1945) and the
+// basal metabolism Katch–McArdle's (370 + 21.6 × fat-free mass); bone and visceral fat only Xiaomi's formulas give.
 
 export interface BodyInput { kg: number; impedance: number; heightCm: number; age: number; sex: 'f' | 'm' }
 
@@ -80,6 +87,63 @@ export function composition(x: BodyInput): Composition | null {
     muscleKg: r(clamp(muscleKg(x), 2, 200), 2),
     waterPct: r(clamp(waterPct(x), 20, 85)),
     boneKg: r(clamp(boneKg(x), 0.2, 10), 2),
-    visceralFat: r(clamp(visceralFat(x), 1, 60)),
+    // Mi Fit and Zepp Life cut the rating to its whole number (13.9 is 13): the same here, so the numbers agree
+    visceralFat: Math.floor(clamp(visceralFat(x), 1, 60)),
   }
+}
+
+// ---------- Choosing the method ----------
+
+export const COMPOSITION_METHODS = ['xiaomi', 'wu2015', 'sun2003'] as const
+export type CompositionMethod = (typeof COMPOSITION_METHODS)[number]
+export const isCompositionMethod = (v: unknown): v is CompositionMethod => COMPOSITION_METHODS.includes(v as CompositionMethod)
+
+/** What a method gives: always fat and water; muscle, bone and visceral fat when it has them. */
+export interface MethodComposition { fatPct: number; waterPct: number; muscleKg?: number; boneKg?: number; visceralFat?: number; bmrKcal?: number }
+
+/** Fat-free mass (kg) from a foot-to-foot impedance, Wu et al. 2015 (all subjects, eq. 2; height in cm, sex male 1). */
+export const ffmWu2015 = ({ kg, impedance, heightCm, age, sex }: BodyInput) =>
+  13.055 + 0.204 * kg + 0.394 * (heightCm ** 2 / impedance) - 0.136 * age + 8.125 * (sex === 'm' ? 1 : 0)
+
+/** Fat-free mass (kg), Sun et al. 2003, by sex (height in cm, resistance in ohms; the scale's impedance stands for it). */
+export const ffmSun2003 = ({ kg, impedance, heightCm, sex }: BodyInput) => sex === 'm'
+  ? -10.678 + 0.262 * kg + 0.652 * (heightCm ** 2 / impedance) + 0.015 * impedance
+  : -9.529 + 0.168 * kg + 0.696 * (heightCm ** 2 / impedance) + 0.016 * impedance
+
+/** Skeletal muscle mass (kg), Janssen et al. 2000 (height in cm, resistance in ohms, sex male 1). */
+export const smmJanssen2000 = ({ impedance, heightCm, age, sex }: BodyInput) =>
+  0.401 * (heightCm ** 2 / impedance) + 3.825 * (sex === 'm' ? 1 : 0) - 0.071 * age + 5.102
+
+/** The composition by [method], rounded and within range; null where the formulas do not apply. */
+export function compositionBy(method: CompositionMethod, x: BodyInput): MethodComposition | null {
+  if (method === 'xiaomi') return composition(x)
+  if (x.age < 18 || x.age > 90 || x.heightCm < 120 || x.heightCm > 220 || x.impedance < 100 || x.impedance > 1500) return null
+  const ffm = clamp(method === 'wu2015' ? ffmWu2015(x) : ffmSun2003(x), x.kg * 0.25, x.kg * 0.98)
+  const r = (v: number, d = 1) => Number(v.toFixed(d))
+  const out: MethodComposition = {
+    fatPct: r(clamp(((x.kg - ffm) / x.kg) * 100, 2, 75)),
+    waterPct: r(clamp(((0.732 * ffm) / x.kg) * 100, 20, 85)),
+    bmrKcal: Math.round(370 + 21.6 * ffm),
+  }
+  if (method === 'sun2003') out.muscleKg = r(clamp(smmJanssen2000(x), 2, 200), 2)
+  return out
+}
+
+/**
+ * The impedance a Xiaomi composition was worked out from, back from its fat %: Xiaomi's fat is linear in the impedance,
+ * so two points give it exactly. Checked by working water and bone out again from it: null unless they agree with
+ * [check] (the app may have used other formulas), or outside what a scale measures. Zepp Life's exports give the
+ * composition but not the impedance; this lets them be worked out again by another method (docs/HEALTH.md).
+ */
+export function impedanceFromXiaomi(x: Omit<BodyInput, 'impedance'>, fat: number, check: { waterPct?: number; boneKg?: number }): number | null {
+  if (fat >= 63) return null // Xiaomi caps it there: no impedance can be told from it
+  const f = (impedance: number) => fatPct({ ...x, impedance })
+  const a = f(300), b = f(600)
+  if (b === a) return null
+  const imp = Math.round(300 + ((fat - a) * 300) / (b - a))
+  if (imp < 100 || imp > 1500) return null
+  const y = { ...x, impedance: imp }
+  if (check.waterPct !== undefined && Math.abs(waterPct(y) - check.waterPct) > 0.3) return null
+  if (check.boneKg !== undefined && Math.abs(boneKg(y) - check.boneKg) > 0.15) return null
+  return imp
 }

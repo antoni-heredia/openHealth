@@ -38,6 +38,8 @@ Where openHealth is going, in order. Version numbers are milestones, not dates.
       other scales through openScale and Health Connect
 - [x] Zepp Life's export (BODY csv): the person's weigh-ins with composition, merged with those already here
 - [x] Health Connect leaves out what openGym wrote there (it comes from the openGym link)
+- [x] Body composition by method: Xiaomi's, Wu 2015 (validated foot-to-foot), Sun 2003 + Janssen; worked out again on
+      changing it, Zepp Life's history included (its impedance worked back from its numbers)
 - [x] Ranges: a month, three, a year, everything, or dates of your own (the trend warmed up on the two months before)
 - [x] Delete readings one by one or many at once: select some, a whole week or a month; undo for a few seconds
 - [x] Share a chart as an image (story or square; dark, light, transparent, or over a photo moved and zoomed into
