@@ -15,6 +15,12 @@ what no other app keeps (body readings, ECG) and, later, the one account you sig
 > openHealth is not a medical device. It shows your readings and the published thresholds next to them; what they
 > mean for you is for your doctor to say.
 
+## Sharing a chart
+
+Any chart as an image, story or square, dark or light (test data):
+
+<p><img src="docs/images/share-fat-story.png" width="240" alt="Body fat over three months, as a story"> <img src="docs/images/share-pressure-square.png" width="320" alt="Blood pressure over a month, square and light"></p>
+
 ## Run it
 
 ```sh
