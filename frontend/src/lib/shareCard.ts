@@ -7,6 +7,8 @@ import { lang, num } from '../i18n.ts'
 import { isNative, Share } from './native.ts'
 
 export type CardFormat = 'story' | 'square'
+/** Dark, light, or see-through (a sticker for a story or a photo: no background, white text with a shadow). */
+export type CardStyle = 'dark' | 'light' | 'clear'
 const SIZE: Record<CardFormat, [number, number]> = { story: [1080, 1920], square: [1080, 1080] }
 
 /** The colours a card can use, by name (a canvas has no CSS variables; each style has its own). */
@@ -34,7 +36,7 @@ export interface ChartCard {
   figures: [string, string][]
 }
 
-interface Palette { bg: string; surface: string; text: string; text2: string; grid: string; ink: Record<Ink, string> }
+interface Palette { bg: string; surface: string; text: string; text2: string; grid: string; ink: Record<Ink, string>; shadow?: boolean }
 const DARK: Palette = {
   bg: '#000000', surface: '#1c1c1e', text: '#ffffff', text2: 'rgba(235,235,245,.6)', grid: 'rgba(84,84,88,.6)',
   ink: { weight: '#40c8e0', trend: '#ffffff', fat: '#ffb340', muscle: '#30d158', water: '#64d2ff', visceral: '#ff9f0a', bone: '#aeaeb2', sys: '#ff6b6b', dia: '#5e9cff', good: '#30d158', high: '#ff9f0a' },
@@ -42,6 +44,9 @@ const DARK: Palette = {
 const LIGHT: Palette = {
   bg: '#f2f2f7', surface: '#ffffff', text: '#000000', text2: 'rgba(60,60,67,.75)', grid: 'rgba(60,60,67,.22)',
   ink: { weight: '#0e8fa8', trend: '#000000', fat: '#c77700', muscle: '#248a3d', water: '#0a84c6', visceral: '#c96a00', bone: '#8e8e93', sys: '#d92d2d', dia: '#1f6fe0', good: '#248a3d', high: '#c96a00' },
+}
+const CLEAR: Palette = {
+  ...DARK, bg: 'transparent', surface: 'rgba(0,0,0,.28)', text: '#ffffff', text2: 'rgba(255,255,255,.85)', grid: 'rgba(255,255,255,.3)', shadow: true,
 }
 const BRAND = '#fb7185'
 const FONT = '-apple-system, BlinkMacSystemFont, "SF Pro Text", Roboto, "Segoe UI", system-ui, sans-serif'
@@ -52,22 +57,31 @@ function niceStep(span: number, ticks: number) {
   return [1, 2, 2.5, 5, 10].map(m => m * p).find(s => s >= raw) ?? raw
 }
 
-export function drawChartCard(d: ChartCard, o: { format: CardFormat; dark: boolean }): HTMLCanvasElement {
+export function drawChartCard(d: ChartCard, o: { format: CardFormat; style: CardStyle }): HTMLCanvasElement {
   const [W, H] = SIZE[o.format]
   const story = o.format === 'story'
-  const P = o.dark ? DARK : LIGHT
+  const P = o.style === 'clear' ? CLEAR : o.style === 'light' ? LIGHT : DARK
   const c = document.createElement('canvas')
   c.width = W
   c.height = H
   const g = c.getContext('2d')!
   const text = (size: number, color: string, weight = 400) => { g.font = `${weight} ${size}px ${FONT}`; g.fillStyle = color }
-  g.fillStyle = P.bg
-  g.fillRect(0, 0, W, H)
+  if (P.bg !== 'transparent') {
+    g.fillStyle = P.bg
+    g.fillRect(0, 0, W, H)
+  }
+  // On a photo, letters and lines carry a soft shadow so they read on any colour
+  const shade = (on: boolean) => {
+    g.shadowColor = on && P.shadow ? 'rgba(0,0,0,.55)' : 'transparent'
+    g.shadowBlur = on && P.shadow ? 12 : 0
+  }
+  shade(true)
 
   const M = 72
   let y = story ? 170 : 96
   // The heading: the measure, the big number, the change
-  text(story ? 40 : 34, P.ink[d.ink], 700)
+  // On a photo the measure's colour may vanish into it: white there
+  text(story ? 40 : 34, P.shadow ? P.text : P.ink[d.ink], 700)
   g.fillText(d.kicker.toUpperCase(), M, y)
   y += story ? 150 : 120
   text(story ? 150 : 118, P.text, 700)
@@ -81,8 +95,10 @@ export function drawChartCard(d: ChartCard, o: { format: CardFormat; dark: boole
 
   // The chart, in a card
   const box = { x: M - 24, y: y + (story ? 60 : 40), w: W - 2 * (M - 24), h: story ? 1000 : 470 }
+  shade(false)
   g.fillStyle = P.surface
   g.beginPath(); g.roundRect(box.x, box.y, box.w, box.h, 36); g.fill()
+  shade(true)
   const all = d.series.flatMap(s => s.points)
   const ys = [...all.map(p => p.y), ...d.refs.map(r => r.y)]
   let lo = Math.min(...ys), hi = Math.max(...ys)
@@ -146,8 +162,10 @@ export function drawChartCard(d: ChartCard, o: { format: CardFormat; dark: boole
     const th = story ? 170 : 140
     d.figures.slice(0, n).forEach(([label, value], i) => {
       const tx = M - 24 + i * (tw + gap)
+      shade(false)
       g.fillStyle = P.surface
       g.beginPath(); g.roundRect(tx, ty, tw, th, 28); g.fill()
+      shade(true)
       text(story ? 30 : 26, P.text2, 500)
       g.fillText(label, tx + 28, ty + (story ? 58 : 50), tw - 40)
       text(story ? 58 : 48, P.text, 700)

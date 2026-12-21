@@ -306,6 +306,7 @@ export const es: Record<string, string> = {
   "Too many attempts. Wait a minute.": "Demasiados intentos. Espera un minuto.",
   "Too many tries. Wait a little.": "Demasiados intentos. Espera un poco.",
   "Tracks on disk": "Rutas en disco",
+  "Transparent": "Transparente",
   "Trend": "Tendencia",
   "trend": "tendencia",
   "Try again": "Reintentar",
