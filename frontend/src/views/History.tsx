@@ -21,7 +21,9 @@ import { isNative } from '../lib/native.ts'
 import { typedIn } from '../lib/devices.ts'
 
 const DAY = 86400_000
-type Range = '30' | '90' | '365' | 'all'
+const WARM_UP = 60 * DAY
+const startOfDay = (ms: number) => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime() }
+type Range = '30' | '90' | '365' | 'all' | 'dates'
 
 const INK: Record<Metric, Ink> = { kg: 'weight', fatPct: 'fat', muscleKg: 'muscle', waterPct: 'water', visceralFat: 'visceral', boneKg: 'bone' }
 
@@ -35,15 +37,56 @@ const shareButton = (onClick: () => void) => (
   <button className="icon-btn small chart-share" aria-label={t('Share')} onClick={onClick}><Icon.share /></button>
 )
 
-function useReadings(type: MeasurementType, range: Range) {
-  const from = range === 'all' ? undefined : Date.now() - Number(range) * DAY
-  return useData(() => api.measurements({ type, from, limit: 1000 }), [type, range])
+function useReadings(type: MeasurementType, from: number | undefined, to: number) {
+  return useData(() => api.measurements({ type, from, to, limit: 1000 }), [type, from, to])
 }
 
-function RangeChips({ value, onChange }: { value: Range; onChange: (r: Range) => void }) {
-  return <Chips value={value} onChange={onChange} options={[
-    { value: '30', label: t('Month') }, { value: '90', label: t('3 months') }, { value: '365', label: t('Year') }, { value: 'all', label: t('All') },
-  ]} />
+const day = (ms: number) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+const startOf = (d: string) => new Date(d + 'T00:00:00').getTime()
+const endOf = (d: string) => new Date(d + 'T23:59:59.999').getTime()
+
+/**
+ * The range a screen shows: the last month, three, a year, everything, or dates of your own (kept per screen, on this
+ * device). Answers from (undefined: from the start), to, its name for a share card, and the chips to change it.
+ */
+function useRange(screen: string, dflt: Range) {
+  const key = `oh.range.${screen}`
+  const kept = (() => { try { return JSON.parse(localStorage.getItem(key) || 'null') } catch { return null } })()
+  const [range, setRangeState] = useState<Range>(kept?.range ?? dflt)
+  const today = day(Date.now())
+  const [dates, setDatesState] = useState<{ from: string; to: string }>(kept?.dates ?? { from: day(Date.now() - 30 * DAY), to: today })
+  const save = (r: Range, d: { from: string; to: string }) => { try { localStorage.setItem(key, JSON.stringify({ range: r, dates: d })) } catch { /* private mode */ } }
+  const setRange = (r: Range) => { setRangeState(r); save(r, dates) }
+  const setDates = (d: { from: string; to: string }) => {
+    // Typed the other way round: swapped, so the range is never empty
+    const next = d.from > d.to ? { from: d.to, to: d.from } : d
+    setDatesState(next); save(range, next)
+  }
+  const now = Date.now()
+  // "Now" is kept to the minute, so the readings are not asked for again on every redraw
+  const nowMin = Math.floor(now / 60_000) * 60_000 + 59_999
+  const from = range === 'dates' ? startOf(dates.from) : range === 'all' ? undefined : nowMin - Number(range) * DAY
+  const to = range === 'dates' ? Math.min(endOf(dates.to), nowMin) : nowMin
+  const name = range === 'dates' ? rangeText(startOf(dates.from), endOf(dates.to)) : t(RANGE_NAMES[range])
+  const chips = (
+    <>
+      <Chips value={range} onChange={setRange} options={[
+        { value: '30', label: t('Month') }, { value: '90', label: t('3 months') }, { value: '365', label: t('Year') }, { value: 'all', label: t('All') },
+        { value: 'dates', label: t('Dates') },
+      ]} />
+      {range === 'dates' && (
+        <div className="date-range">
+          <label className="field"><span>{t('From')}</span>
+            <input className="input" type="date" value={dates.from} max={today} onChange={e => e.target.value && setDates({ ...dates, from: e.target.value })} />
+          </label>
+          <label className="field"><span>{t('To')}</span>
+            <input className="input" type="date" value={dates.to} max={today} onChange={e => e.target.value && setDates({ ...dates, to: e.target.value })} />
+          </label>
+        </div>
+      )}
+    </>
+  )
+  return { range, from, to, name, chips, custom: range === 'dates' }
 }
 
 type Grouping = 'week' | 'month'
@@ -172,15 +215,18 @@ const noon = (day: string) => new Date(day + 'T12:00:00Z').getTime()
 
 export function Weight() {
   const { imperial, profile } = useSession()
-  const [range, setRange] = useState<Range>('90')
+  const R = useRange('weight', '90')
   const [metric, setMetric] = useState<Metric>('kg')
   const [adding, setAdding] = useState(false)
-  const data = useReadings('weight', range)
-  const list = data.data?.measurements ?? []
-  const from = range === 'all' ? undefined : Date.now() - Number(range) * DAY
+  // Two months before the range too: the trend has warmed up by the time the range starts, it does not start from its
+  // first weigh-in
+  const data = useReadings('weight', R.from === undefined ? undefined : R.from - WARM_UP, R.to)
+  const before = data.data?.measurements ?? []
+  const list = R.from === undefined ? before : before.filter(m => m.at >= R.from!)
+  const from = R.from
   const hasComposition = list.some(m => (m.value as WeightValue).fatPct !== undefined)
   const shown: Metric = hasComposition || metric === 'kg' ? metric : 'kg'
-  const days = trendDays(list, m => (m.value as unknown as Record<string, number | undefined>)[shown])
+  const days = trendDays(before, m => (m.value as unknown as Record<string, number | undefined>)[shown]).filter(d => from === undefined || noon(d.day) >= startOfDay(from))
   const last = days.at(-1)
   const first = days[0]
   const kgish = shown === 'kg' || shown === 'muscleKg' || shown === 'boneKg'
@@ -205,8 +251,8 @@ export function Weight() {
       : [[t('Change'), `${d > 0 ? '+' : d < 0 ? '−' : ''}${metricText(shown, Math.abs(d), imperial)}`], [t('Readings'), String(days.length)]]
     return {
       kicker: t(METRICS[shown].name), ink: INK[shown], value: metricText(shown, last.trend, imperial).replace(/\s*(kg|lb|%)$/, ''), unit: `${unit} · ${t('trend')}`.replace(/^ · /, ''),
-      sub: `${d > 0 ? '▲' : d < 0 ? '▼' : ''} ${metricText(shown, Math.abs(d), imperial)} · ${t(RANGE_NAMES[range])}`,
-      range: rangeText(start, Date.now()), from: start, to: Date.now(), digits: METRICS[shown].digits,
+      sub: `${d > 0 ? '▲' : d < 0 ? '▼' : ''} ${metricText(shown, Math.abs(d), imperial)} · ${R.custom ? t('in that time') : R.name}`,
+      range: rangeText(start, R.to), from: start, to: R.to, digits: METRICS[shown].digits,
       series: [
         { ink: INK[shown], dots: true, points: days.map(x => ({ x: noon(x.day), y: conv(x.value) })) },
         { ink: 'trend', line: true, dots: false, points: days.map(x => ({ x: noon(x.day), y: conv(x.trend) })) },
@@ -218,7 +264,7 @@ export function Weight() {
 
   return (
     <Screen title={t('Weight')}>
-      <RangeChips value={range} onChange={setRange} />
+      {R.chips}
       {!data.data && <Spinner />}
       {data.data && !list.length && <Empty icon={<Icon.scale />} title={t('No weigh-ins here')} text={t('Type one in with +, or wait for the scale once the phone app reads it.')} />}
       {last && first && (
@@ -240,7 +286,7 @@ export function Weight() {
                 {last.trend - first.trend > 0 ? '▲' : last.trend < first.trend ? '▼' : ''} {metricText(shown, Math.abs(last.trend - first.trend), imperial)}
               </span>
             </div>
-            <TrendChart unit={unit} from={from} to={Date.now()} height={220} refs={refs}
+            <TrendChart unit={unit} from={from} to={R.to} height={220} refs={refs}
               series={[
                 { name: t(METRICS[shown].name), color: METRICS[shown].color, dots: true, digits: METRICS[shown].digits, points: days.map(d => ({ x: noon(d.day), y: conv(d.value) })) },
                 { name: t('Trend'), color: 'var(--d-trend)', line: true, dots: false, digits: METRICS[shown].digits, points: days.map(d => ({ x: noon(d.day), y: conv(d.trend) })) },
@@ -262,12 +308,14 @@ export function Weight() {
 }
 
 export function Pressure() {
-  const [range, setRange] = useState<Range>('30')
+  const R = useRange('pressure', '30')
   const [adding, setAdding] = useState(false)
-  const data = useReadings('bp', range)
+  const data = useReadings('bp', R.from, R.to)
   const list = data.data?.measurements ?? []
-  const from = range === 'all' ? undefined : Date.now() - Number(range) * DAY
-  const week = bpAverage(list, Date.now() - 7 * DAY)
+  const from = R.from
+  // The last seven days of the range (of now, unless dates of your own end earlier)
+  const week = bpAverage(list, R.to - 7 * DAY)
+  const weekName = R.custom && R.to < Date.now() - DAY ? t('7 days to {date}', { date: new Date(R.to).toLocaleDateString(lang, { day: 'numeric', month: 'short' }) }) : t('Last 7 days')
   const all = list.length ? bpAverage(list, 0) : null
   const [sharing, setSharing] = useState(false)
   const [toast, say] = useToast()
@@ -277,15 +325,15 @@ export function Pressure() {
     const shownAvg = week ?? all!
     return {
       kicker: t('Blood pressure'), ink: 'sys', value: `${shownAvg.sys}/${shownAvg.dia}`, unit: 'mmHg',
-      sub: week ? `${t('Last 7 days at home')} · ${t('{n} readings', { n: week.n })}` : `${t('Whole range')} · ${t('{n} readings', { n: all!.n })}`,
-      range: rangeText(start, Date.now()), from: start, to: Date.now(), digits: 0,
+      sub: week ? `${R.custom ? weekName : t('Last 7 days at home')} · ${t('{n} readings', { n: week.n })}` : `${t('Whole range')} · ${t('{n} readings', { n: all!.n })}`,
+      range: rangeText(start, R.to), from: start, to: R.to, digits: 0,
       series: [
         { ink: 'sys', dots: true, points: list.map(m => ({ x: m.at, y: (m.value as BpValue).sys })) },
         { ink: 'dia', dots: true, points: list.map(m => ({ x: m.at, y: (m.value as BpValue).dia })) },
       ],
       refs: [{ y: HOME_LIMIT.sys, label: '135', ink: 'sys' }, { y: HOME_LIMIT.dia, label: '85', ink: 'dia' }],
       figures: [
-        ...(week ? [[t('Last 7 days'), `${week.sys}/${week.dia}`] as [string, string]] : []),
+        ...(week ? [[weekName, `${week.sys}/${week.dia}`] as [string, string]] : []),
         ...(all ? [[t('Whole range'), `${all.sys}/${all.dia}`] as [string, string]] : []),
         ...(all?.pulse ? [[t('Pulse'), `${all.pulse} ${t('bpm')}`] as [string, string]] : []),
       ],
@@ -294,14 +342,14 @@ export function Pressure() {
 
   return (
     <Screen title={t('Blood pressure')}>
-      <RangeChips value={range} onChange={setRange} />
+      {R.chips}
       {!data.data && <Spinner />}
       {data.data && !list.length && <Empty icon={<Icon.pressure />} title={t('No readings here')} text={t('Type one in with +, or wait for the monitor once the phone app reads it.')} />}
       {list.length > 0 && (
         <>
           <Card>
             <div className="metric-head">{shareButton(() => setSharing(true))}</div>
-            <TrendChart unit="mmHg" from={from} to={Date.now()} height={220}
+            <TrendChart unit="mmHg" from={from} to={R.to} height={220}
               refs={[{ y: HOME_LIMIT.sys, label: '135', color: 'var(--d-sys)' }, { y: HOME_LIMIT.dia, label: '85', color: 'var(--d-dia)' }]}
               series={[
                 { name: t('Systolic'), color: 'var(--d-sys)', dots: true, points: list.map(m => ({ x: m.at, y: (m.value as BpValue).sys })) },
@@ -310,7 +358,7 @@ export function Pressure() {
             <div className="note" style={{ marginTop: 8 }}>{t('At home, an average of 135/85 or more counts as high. Measure for 7 days, morning and evening, two readings each time.')}</div>
           </Card>
           <div className="row2">
-            {week && <Tile label={t('Last 7 days')} value={`${week.sys}/${week.dia}`} note={t('{n} readings · {m} mornings · {e} evenings', { n: week.n, m: week.morning, e: week.evening })} />}
+            {week && <Tile label={weekName} value={`${week.sys}/${week.dia}`} note={t('{n} readings · {m} mornings · {e} evenings', { n: week.n, m: week.morning, e: week.evening })} />}
             {all && <Tile label={t('Whole range')} value={`${all.sys}/${all.dia}`} note={all.pulse ? `${all.pulse} ${t('bpm')}` : undefined} />}
           </div>
           <List list={list} reload={data.reload} />
