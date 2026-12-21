@@ -26,9 +26,16 @@ zone where each reading was taken.
 
 ## Weight
 
-**Trend**: an exponentially smoothed moving average with a smoothing of 10 % per day, as in John Walker's *The
-Hacker's Diet* (1991): each day's mean weight moves the trend a tenth of the way. Days without a weigh-in are
-skipped. **Rate**: the trend's change over the last 28 days (at least one week of data), per week.
+**Trend**: Holt's double exponential smoothing on the calendar (`core/health.ts` `trendDays`). A plain moving average
+trails a steady loss by days (it sits above the weight while it goes down); Holt follows the level *and* how fast it
+moves, so a steady loss is tracked without that lag, while one day's water or dinner barely moves it. Each day lets a
+tenth of the surprise into the level and a twentieth into the slope; a gap between readings counts its days (weighing
+every few days does not slow the trend down), the slope carries the level over two weeks of gap at most and fades after
+them (0.9 a day), so a long break neither freezes the trend nor flings it. The same trend is used for every
+body-composition measure. **Rate**: the trend's slope now, per week (with at least two weeks of readings).
+
+Tried on a real history (78 days of weigh-ins over 19 months, from daily to weeks apart): the trend ends within 0.1 kg
+of the last weigh-ins while losing about 0.4 kg a week; the earlier 10 %-per-reading average was 3.4 kg above them.
 
 **BMI**: weight (the trend) / height² (m), WHO.
 
@@ -40,6 +47,9 @@ openScale reverse-engineered them (`core/body.ts`, MiScaleLib.java). They are po
 hydration, the time of day and wet or dry feet, so the trend over weeks means more than one number. "Muscle" is lean
 body mass (everything that is not fat or bone), as Mi Fit shows it. Without the profile's height, date of birth and sex
 only the weight and the impedance are saved; the impedance is always kept, so the composition can be worked out again.
+
+Checked against Zepp Life for the same weigh-in (105.1 kg, a man of 31, 180 cm): fat 33.4 % (Zepp 33.4), water 47.7 %
+(47.5), bone 3.58 kg (3.57), muscle 66.6 kg (66.4), visceral fat 14 (13).
 
 **Reference ranges** (the coloured bars on the Weight screen, `core/health.ts`):
 
@@ -55,8 +65,8 @@ only the weight and the impedance are saved; the impedance is always kept, so th
 - Visceral fat rating, as the scales grade it (Tanita's guide, which Xiaomi's follows): 1–9 healthy, 10–14 high, 15 and
   over very high. Graded on the whole number shown.
 
-**Trends**: every measure (fat, muscle, water, visceral fat, bone) gets the same 10 % daily trend as the weight, and its
-change is shown against the reading about four weeks earlier.
+**Trends**: every measure (fat, muscle, water, visceral fat, bone) gets the same trend as the weight, and its change is
+shown against the reading about four weeks earlier.
 
 ## Devices
 

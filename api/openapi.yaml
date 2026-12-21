@@ -1042,6 +1042,38 @@ paths:
                   found: { type: integer }
                   created: { type: integer }
 
+  /api/v1/import/zepp:
+    post:
+      operationId: importZepp
+      tags: [measurements]
+      summary: Import a Zepp Life export's BODY csv (weigh-ins with composition)
+      description: |
+        A weigh-in within 3 minutes and 0.25 kg of one already here (from Health Connect, the scale) is the same: it gets
+        the composition it lacks instead of a second reading.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [csv]
+              properties:
+                csv: { type: string, description: 'BODY/BODY_<n>.csv, as it is' }
+                tz: { type: string }
+      responses:
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200':
+          description: Imported
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  found: { type: integer }
+                  created: { type: integer }
+                  merged: { type: integer, description: Weigh-ins already here that got their composition }
+                  skipped: { type: integer }
+
 components:
   securitySchemes:
     session:

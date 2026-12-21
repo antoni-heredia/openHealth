@@ -50,6 +50,14 @@ openGym's weigh-ins come in through `core/opengym.ts`: one it read from Health C
 (source `healthconnect`), so the phone reading the same record adds nothing; a typed one is source `opengym`, named by
 its day and id.
 
+## Imports
+
+`api/imports.js` brings in other apps' exports, today Zepp Life's `BODY/BODY_<n>.csv` (`core/zepp.ts`): source `import`,
+`sourceRef` `zepp-<epoch ms>`. The export holds every profile of the Zepp account, so only the person's rows are kept
+(by the height of their profile). A weigh-in within 3 minutes and 0.25 kg of one already here (Health Connect, the
+scale) is the same one: it gets the composition it lacks instead of a second reading. On the server:
+`docker compose exec -T -u node api node api/import-zepp.js "name" Europe/Madrid < BODY_….csv`; on the web, You → Import.
+
 ## changes
 
 Every insert or update of a measurement, in order (triggers). The cursor a phone or a linked app reads changes with.

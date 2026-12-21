@@ -94,6 +94,7 @@ export function makeApi(call: Call) {
       call<{ measurements: Measurement[]; created: number; existing: number }>('POST', '/api/v1/measurements', { measurements: list }),
     updateMeasurement: (id: string, p: { at?: number; value?: Value; note?: string }) => call<Measurement>('PATCH', `/api/v1/measurements/${encodeURIComponent(id)}`, p),
     deleteMeasurement: (id: string) => call('DELETE', `/api/v1/measurements/${encodeURIComponent(id)}`),
+    importZepp: (csv: string, tz: string) => call<{ found: number; created: number; merged: number; skipped: number }>('POST', '/api/v1/import/zepp', { csv, tz }),
     links: () => call<{ links: Link[] }>('GET', '/api/v1/links'),
     linkOpenGym: (url: string, token: string, tz: string) =>
       call<{ link: Link; found?: number; created?: number; error?: string }>('PUT', '/api/v1/links/opengym', { url, token, tz }),

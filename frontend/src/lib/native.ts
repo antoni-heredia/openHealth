@@ -112,12 +112,10 @@ export interface PhoneSettings {
   healthSince: number
   /** The blood-pressure monitor this phone reads, once found. */
   monitor: { address: string; name: string; user?: number } | null
-  /** Save every reading the monitor sends (true), or only the latest. */
-  monitorAll: boolean
   /** Health Connect's whole history was imported once. */
   healthHistory: boolean
 }
-const DEFAULTS: PhoneSettings = { health: false, healthSince: 0, monitor: null, monitorAll: false, healthHistory: false }
+const DEFAULTS: PhoneSettings = { health: false, healthSince: 0, monitor: null, healthHistory: false }
 export function phoneSettings(): PhoneSettings {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(SETTINGS) || '{}') } } catch { return { ...DEFAULTS } }
 }

@@ -33,9 +33,11 @@ Where openHealth is going, in order. Version numbers are milestones, not dates.
 - [x] Body composition on the Weight screen: what the weight is made of, each measure's change and reference range,
       a chart for each (fat, muscle, water, visceral fat, bone) with its trend
 - [x] Health Connect's whole history imported once (with its "past data" permission, asked for again when missing), then only what is new
-- [x] The monitor: save only the latest reading, or all of them, chosen before reading; the earlier ones on asking
+- [x] The monitor: the Pressure button saves only the latest reading; its whole memory from You → Devices
 - [ ] Standard scales (Weight Scale 0x181D: the reader is in `core/gatt.ts`, the app does not scan for them yet);
       other scales through openScale and Health Connect
+- [x] Zepp Life's export (BODY csv): the person's weigh-ins with composition, merged with those already here
+- [x] Health Connect leaves out what openGym wrote there (it comes from the openGym link)
 - [ ] Steps and active calories from Health Connect (they come with the energy balance, v0.3)
 - [ ] Tried with the real scale and monitor
 

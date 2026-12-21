@@ -58,7 +58,7 @@ export function visceralFat({ kg, heightCm: h, age, sex }: Omit<BodyInput, 'impe
     const sub = 0.691 + h * -0.0024 + h * -0.0024
     return (h * 0.027 - sub * kg) * -1 + age * 0.07 - age
   }
-  if (h < kg * 1.6) {
+  if (h < kg * 1.6 + 63) {
     const sub = (h * 0.4 - h * (h * 0.0826)) * -1
     return (kg * 305) / (sub + 48) - 2.9 + age * 0.15
   }

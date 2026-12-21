@@ -55,17 +55,20 @@ export function bpAverage(readings: Measurement[], from: number): BpAverage | nu
 
 // ---------- Weight ----------
 
-export interface WeightDay { day: string; kg: number; trend: number }
+export interface WeightDay { day: string; kg: number; trend: number; slope: number }
 
-/** One value per day with its trend: see weightDays. */
-export interface TrendDay { day: string; value: number; trend: number }
+/** One value per day with its trend: see trendDays. */
+export interface TrendDay { day: string; value: number; trend: number; /** Units per day the trend moves now. */ slope: number }
 
 /**
- * One point per day (the mean of that day's values) with the trend: an exponential moving average that lets a tenth
- * of each day's change through, as in The Hacker's Diet, so water and food from one day to the next barely move it.
- * Days without a value are skipped, the trend carries over. [pick] answers the number of a reading, or null to skip it.
+ * One point per day (the mean of that day's values) with the trend: Holt's double exponential smoothing on the calendar (docs/HEALTH.md#weight). It follows the level and how fast it moves, so a steady loss is not
+ * trailed by days of lag as a plain average is, and water or a big dinner barely move it. Each day lets a tenth of the
+ * surprise into the level and a twentieth into the slope; a gap between readings counts its days, the slope carries the
+ * level over two weeks of it at most and fades after them (0.9 a day), so weeks without a reading neither freeze the
+ * trend nor fling it. [pick] answers the number of a
+ * reading, or null to skip it.
  */
-export function trendDays(readings: Measurement[], pick: (m: Measurement) => number | null | undefined, smoothing = 0.1): TrendDay[] {
+export function trendDays(readings: Measurement[], pick: (m: Measurement) => number | null | undefined): TrendDay[] {
   const byDay = new Map<string, number[]>()
   for (const m of readings) {
     const v = pick(m)
@@ -76,19 +79,42 @@ export function trendDays(readings: Measurement[], pick: (m: Measurement) => num
     byDay.set(d, list)
   }
   const out: TrendDay[] = []
-  let trend: number | null = null
+  let level = 0
+  let slope = 0
+  let prev = 0
+  let started = false
   for (const day of [...byDay.keys()].sort()) {
     const list = byDay.get(day)!
     const value = list.reduce((a, b) => a + b, 0) / list.length
-    trend = trend === null ? value : trend + smoothing * (value - trend)
-    out.push({ day, value: Number(value.toFixed(2)), trend: Number(trend.toFixed(2)) })
+    const t = Date.parse(day + 'T12:00:00Z') / 86400_000
+    if (!started) {
+      level = value
+      started = true
+    } else {
+      const dt = Math.max(1, Math.round(t - prev))
+      // The slope carries the level over at most two weeks of gap, and fades after them
+      const forecast: number = level + slope * Math.min(dt, REACH)
+      const kept = slope * FADE ** Math.max(0, dt - REACH)
+      const a = 1 - (1 - ALPHA) ** dt
+      const b = 1 - (1 - BETA) ** dt
+      const next: number = forecast + a * (value - forecast)
+      slope = kept + b * ((next - level) / dt - kept)
+      level = next
+    }
+    prev = t
+    out.push({ day, value: Number(value.toFixed(2)), trend: Number(level.toFixed(2)), slope })
   }
   return out
 }
 
+const ALPHA = 0.1
+const BETA = 0.05
+const REACH = 14
+const FADE = 0.9
+
 export function weightDays(readings: Measurement[]): WeightDay[] {
   return trendDays(readings, m => (m.type === 'weight' ? (m.value as WeightValue).kg : null))
-    .map(d => ({ day: d.day, kg: d.value, trend: d.trend }))
+    .map(d => ({ day: d.day, kg: d.value, trend: d.trend, slope: d.slope }))
 }
 
 // ---------- Body composition ----------
@@ -126,15 +152,12 @@ export function visceralLevel(rating: number): Level {
   return rating < 10 ? 'healthy' : rating < 15 ? 'high' : 'very-high'
 }
 
-/** Kilograms per week the trend moved over the last [days] days (negative: losing). Null with too little data. */
-export function weeklyRate(days: WeightDay[], span = 28): number | null {
-  if (days.length < 2) return null
-  const last = days[days.length - 1]
-  const start = new Date(last.day + 'T00:00:00Z').getTime() - span * 86400_000
-  const first = days.find(d => new Date(d.day + 'T00:00:00Z').getTime() >= start) ?? days[0]
-  const weeks = (new Date(last.day + 'T00:00:00Z').getTime() - new Date(first.day + 'T00:00:00Z').getTime()) / (7 * 86400_000)
-  if (weeks < 1) return null
-  return Number(((last.trend - first.trend) / weeks).toFixed(2))
+/** Kilograms per week the trend moves now (negative: losing). Null with fewer than two weeks of readings. */
+export function weeklyRate(days: WeightDay[]): number | null {
+  if (days.length < 3) return null
+  const span = (Date.parse(days[days.length - 1].day) - Date.parse(days[0].day)) / 86400_000
+  if (span < 14) return null
+  return Number((days[days.length - 1].slope * 7).toFixed(2))
 }
 
 /** Body-mass index; null without a height. */

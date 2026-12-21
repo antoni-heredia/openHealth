@@ -129,3 +129,33 @@ test('openGym weigh-ins: typed ones, Health Connect ones under their own id, the
   assert.equal(openGymUrl('https://192.168.1.10'), null)
   assert.equal(openGymUrl('https://user:pw@gym.example.com'), null)
 })
+
+test('visceral fat as Zepp Life gives it for the same weigh-in', () => {
+  // Zepp: 105.1 kg, 180 cm, a man of 31 → 13
+  const v = visceralFat({ kg: 105.1, heightCm: 180, age: 31, sex: 'm' })
+  assert.ok(v >= 12.5 && v <= 14.5, String(v))
+})
+
+test('a Zepp Life BODY export', async () => {
+  const { parseZeppBody } = await import('./zepp.ts')
+  const csv = [
+    'time,weight,height,bmi,fatRate,bodyWaterRate,boneMass,metabolism,muscleRate,visceralFat',
+    '2021-03-07 12:47:52+0000,126.6,180.0,39.0,38.8,43.6,3.9,2411.0,73.4,15.0',
+    '2021-03-07 13:50:56+0000,126.6,180.0,39.0,38.8,43.6,3.9,2411.0,73.4,15.0',
+    '2021-06-20 09:06:35+0000,128.8,180.0,39.7,null,null,null,null,null,null',
+    '2026-12-21 08:54:25+0000,105.1,180.0,32.4,33.43014,47.53088,3.5698855,2036.0,66.395035,13.0',
+    '2026-12-21 07:30:39+0000,78.45,156.0,32.2,null,null,null,null,null,null',
+    '2021-06-25 13:17:00+0000,0.21,180.0,0.1,null,null,null,null,null,null',
+    'garbage,,',
+  ].join('\n')
+  const r = parseZeppBody(csv, 'Europe/Madrid')
+  assert.equal(r.length, 3)
+  assert.deepEqual(r[0].value, { kg: 126.6, fatPct: 38.8, waterPct: 43.6, boneKg: 3.9, muscleKg: 73.4, visceralFat: 15, bmrKcal: 2411 })
+  assert.deepEqual(r[1].value, { kg: 128.8 })
+  assert.equal(r[2].at, Date.UTC(2026, 11, 21, 8, 54, 25))
+  assert.equal(r[2].sourceRef, 'zepp-' + Date.UTC(2026, 11, 21, 8, 54, 25))
+  assert.throws(() => parseZeppBody('a,b\n1,2', 'UTC'))
+  // Someone else's profile: only with their height
+  const theirs = parseZeppBody(csv, 'UTC', 156)
+  assert.deepEqual(theirs.map(m => (m.value as { kg: number }).kg), [78.45])
+})

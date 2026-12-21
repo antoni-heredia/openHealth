@@ -91,39 +91,34 @@ export function ScaleSheet({ onClose, onSaved }: { onClose: () => void; onSaved:
 
 
 
+/** The Pressure button reads only the latest; You → Devices reads the monitor's whole memory. */
 type Which = 'latest' | 'all'
 
 /** The readings of [user] (or everyone's on a one-person monitor), newest first. */
 const ofUser = (r: MonitorResult, user: number | null) =>
   r.readings.filter(m => user === null || m.userId === null || m.userId === user).sort((a, b) => b.at - a.at)
 
-export function MonitorSheet({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
-  const [which, setWhich] = useState<Which>(phoneSettings().monitorAll ? 'all' : 'latest')
-  const [reading, setReading] = useState(false)
+export function MonitorSheet({ which = 'latest', onClose, onSaved }: { which?: Which; onClose: () => void; onSaved: () => void }) {
   const [phase, setPhase] = useState<MonitorEvent['phase']>('searching')
   const [count, setCount] = useState(0)
   const [problem, setProblem] = useState<string | null>(null)
   const [result, setResult] = useState<MonitorResult | null>(null)
-  const [savedAll, setSavedAll] = useState(false)
   const [note, setNote] = useState('')
   const [user, setUser] = useState<number | null>(phoneSettings().monitor?.user ?? null)
 
-  /** Saves the latest reading of the user, all of them, or the earlier ones (the latest is already saved). */
-  const save = async (r: MonitorResult, u: number | null, which: Which | 'earlier') => {
+  /** Saves the latest reading of the user, or all of them. */
+  const save = async (r: MonitorResult, u: number | null) => {
     const mine = ofUser(r, u).map(({ userId: _, ...m }) => m)
-    const all = which !== 'latest'
-    const list = which === 'all' ? mine : which === 'latest' ? mine.slice(0, 1) : mine.slice(1)
+    const list = which === 'all' ? mine : mine.slice(0, 1)
     try {
       const s = await saveReadings(list)
-      setSavedAll(all || mine.length <= 1)
       setNote(list.length ? saved(s.queued) : t('No readings of that user.'))
       onSaved()
     } catch { setNote(t('Could not save. Try again.')) }
   }
 
   const start = async () => {
-    setPhoneSettings({ monitorAll: which === 'all' })
-    setReading(true); setProblem(null); setResult(null); setCount(0); setPhase('searching'); setNote(''); setSavedAll(false)
+    setProblem(null); setResult(null); setCount(0); setPhase('searching'); setNote('')
     const missing = await bluetoothReady().catch(() => 'none' as const)
     if (missing) { setProblem(BLUETOOTH_PROBLEMS[missing]); return }
     try {
@@ -131,7 +126,7 @@ export function MonitorSheet({ onClose, onSaved }: { onClose: () => void; onSave
       setResult(r)
       // A monitor for two people: ask whose readings these are, once
       if (r.users.length > 1 && user === null) return
-      await save(r, user, which)
+      await save(r, user)
     } catch (e) {
       const code = (e as { code?: string; message?: string })?.code ?? (e as Error)?.message ?? ''
       setProblem(MONITOR_PROBLEMS[code] ?? (code === 'cancelled' ? null : 'Something went wrong. Try again.'))
@@ -142,24 +137,17 @@ export function MonitorSheet({ onClose, onSaved }: { onClose: () => void; onSave
     setUser(u)
     const m = phoneSettings().monitor
     if (m) setPhoneSettings({ monitor: { ...m, user: u } })
-    if (result) save(result, u, which)
+    if (result) save(result, u)
   }
 
   const mine = result ? ofUser(result, user) : []
-  const shown = savedAll ? mine.slice(0, 6) : mine.slice(0, 1)
-  const older = mine.length - 1
+  useEffect(() => { start() }, [])
+
+  const shown = which === 'all' ? mine.slice(0, 6) : mine.slice(0, 1)
   return (
     <Sheet label={t('Blood-pressure monitor')} onClose={onClose}>
-      {!reading ? (
-        <>
-          <div className="small muted" style={{ textAlign: 'center' }}>{t('The monitor sends every reading it keeps. Which should be saved?')}</div>
-          <Segmented value={which} onChange={setWhich} options={[{ value: 'latest', label: t('Only the latest') }, { value: 'all', label: t('All of them') }]} />
-          <div className="note" style={{ textAlign: 'center' }}>{which === 'latest'
-            ? t('The most recent reading is saved; you can still save the earlier ones afterwards.')
-            : t('Every reading in its memory is saved (none twice, even if read again).')}</div>
-          <button className="btn" onClick={start}><Icon.pressure />{t('Read the monitor')}</button>
-        </>
-      ) : problem ? (
+      {which === 'all' && !result && !problem && <div className="small muted" style={{ textAlign: 'center' }}>{t('Reading the whole memory of the monitor: every reading in it is saved, none twice.')}</div>}
+      {problem ? (
         <>
           <div className="error" style={{ textAlign: 'center' }}>{t(problem)}</div>
           <button className="btn" onClick={start}>{t('Try again')}</button>
@@ -191,10 +179,7 @@ export function MonitorSheet({ onClose, onSaved }: { onClose: () => void; onSave
               })}
             </div>
           )}
-          {note && <div className="small muted" style={{ textAlign: 'center' }}>{note}{savedAll && mine.length > shown.length ? ` · ${t('{n} readings', { n: mine.length })}` : ''}</div>}
-          {!savedAll && older > 0 && (
-            <button className="btn secondary" onClick={() => save(result, user, 'earlier')}>{t('Save the {n} earlier ones too', { n: older })}</button>
-          )}
+          {note && <div className="small muted" style={{ textAlign: 'center' }}>{note}{which === 'all' && mine.length > shown.length ? ` · ${t('{n} readings', { n: mine.length })}` : ''}</div>}
         </>
       )}
       <button className="linklike" onClick={onClose}>{result || problem ? t('Done') : t('Cancel')}</button>

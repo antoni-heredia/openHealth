@@ -99,7 +99,7 @@ export function Weight() {
                 { name: t('Trend'), color: 'var(--d-trend)', line: true, dots: false, digits: METRICS[shown].digits, points: days.map(d => ({ x: noon(d.day), y: conv(d.trend) })) },
               ]} />
             <div className="note" style={{ marginTop: 8 }}>
-              {t('{n} days with a reading.', { n: days.length })} {t('The line is the trend: each day moves it a tenth of the way, so water and a big dinner barely show.')}
+              {t('{n} days with a reading.', { n: days.length })} {t('The line is the trend: it follows where you are going and how fast, without trailing behind like an average, and water or a big dinner barely move it.')}
             </div>
           </Card>
           <CompositionCard list={list} profile={profile} imperial={imperial} picked={shown} onPick={k => { setMetric(k); window.scrollTo({ top: 0, behavior: 'smooth' }) }} />

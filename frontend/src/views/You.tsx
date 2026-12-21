@@ -19,6 +19,7 @@ import { clock } from '../../../core/format.ts'
 import { linkTo } from '../router.ts'
 import { dequeue, forgetToken, Health, isNative, mode, pairingQr, phoneSettings, queued, server, setMode, setPhoneSettings } from '../lib/native.ts'
 import { healthSync } from '../lib/devices.ts'
+import { MonitorSheet } from './Devices.tsx'
 import { copyAll, type CopyProgress } from '../lib/sync.ts'
 
 /** A number typed in a row, kept when it is in range (one decimal at most). */
@@ -150,6 +151,7 @@ function ThisPhone({ say }: { say: (s: string) => void }) {
   const [p, setP] = useState(phoneSettings())
   const [health, setHealth] = useState<{ available: 'yes' | 'update' | 'no'; granted: boolean; history?: boolean } | null>(null)
   const [busy, setBusy] = useState(false)
+  const [history, setHistory] = useState(false)
   useEffect(() => { Health.status().then(setHealth).catch(() => setHealth({ available: 'no', granted: false })) }, [])
   const set = (patch: Parameters<typeof setPhoneSettings>[0]) => { setPhoneSettings(patch); setP(phoneSettings()) }
   const sync = async (full = false) => {
@@ -201,7 +203,10 @@ function ThisPhone({ say }: { say: (s: string) => void }) {
       <Group title={t('Devices')} foot={t('The Xiaomi scale needs no pairing: step on it with the app open. The monitor is remembered the first time it is read.')}>
         <Row plain icon={<Icon.pressure />} color="var(--d-sys)" title={t('Blood-pressure monitor')} sub={p.monitor ? p.monitor.name : t('None yet')}
           right={p.monitor ? <button className="icon-btn small plain" aria-label={t('Forget')} onClick={() => set({ monitor: null })}><Icon.trash /></button> : undefined} />
+        <Row icon={<Icon.download />} color="var(--indigo)" title={t('Read the monitor’s whole memory')} sub={t('The Pressure button saves only the latest reading.')}
+          chevron={false} onClick={() => setHistory(true)} />
       </Group>
+      {history && <MonitorSheet which="all" onClose={() => setHistory(false)} onSaved={() => {}} />}
       <ServerGroup say={say} />
     </>
   )
@@ -306,6 +311,28 @@ function ConnectedApps({ say }: { say: (s: string) => void }) {
   )
 }
 
+/** Another app's export into openHealth: Zepp Life's BODY csv (weigh-ins with composition), nothing twice. */
+function Imports({ say }: { say: (s: string) => void }) {
+  const [busy, setBusy] = useState(false)
+  const pick = async (f: File | undefined) => {
+    if (!f) return
+    setBusy(true)
+    try {
+      const r = await api.importZepp(await f.text(), Intl.DateTimeFormat().resolvedOptions().timeZone)
+      say(t('{n} new weigh-ins, {m} completed with their composition', { n: r.created, m: r.merged }))
+    } catch { say(t('That is not the BODY file of a Zepp Life export')) } finally { setBusy(false) }
+  }
+  return (
+    <Group title={t('Import')} foot={t('Zepp Life: Profile → Settings → Export data. In the zip (its password is its name), the file in BODY. Weigh-ins already here are completed, not repeated.')}>
+      <label className="row tap" style={{ cursor: 'pointer' }}>
+        <span className="icon-sq" style={{ background: 'var(--orange)' }}><Icon.download /></span>
+        <span className="main"><div className="title">{busy ? t('Importing…') : t('Zepp Life weigh-ins')}</div></span>
+        <input type="file" accept=".csv,text/csv" style={{ display: 'none' }} disabled={busy} onChange={e => { pick(e.target.files?.[0]); e.target.value = '' }} />
+      </label>
+    </Group>
+  )
+}
+
 export function You() {
   const { user, profile, setProfile, signOut, imperial } = useSession()
   const [toast, say] = useToast()
@@ -341,6 +368,7 @@ export function You() {
         </>
       )}
       {(!isNative || mode() === 'server') && <ConnectedApps say={say} />}
+      {(!isNative || mode() === 'server') && <Imports say={say} />}
       {isNative ? <ThisPhone say={say} /> : <><Passkeys say={say} /><PhoneApp /></>}
       {!isNative && user.role === 'admin' && <Invites />}
       {!isNative && user.role === 'admin' && <People />}

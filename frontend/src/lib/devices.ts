@@ -139,7 +139,14 @@ export async function healthSync({ full = false } = {}): Promise<number> {
   const s = phoneSettings()
   if (!s.health) return 0
   const since = full || !s.healthHistory ? 0 : s.healthSince || Date.now() - 30 * DAY
-  const r = await Health.read({ since })
+  const raw = await Health.read({ since })
+  // openGym writes its weigh-ins to Health Connect (each of its builds on the phone, too): they come from openGym's own
+  // link (You → Connected apps), once, instead of once per copy
+  const fromOpenGym = (x: { origin: string }) => x.origin.startsWith('ch.duartesantos.opengym')
+  const r = {
+    weight: raw.weight.filter(x => !fromOpenGym(x)), fat: raw.fat.filter(x => !fromOpenGym(x)), bp: raw.bp.filter(x => !fromOpenGym(x)),
+    restingHr: raw.restingHr.filter(x => !fromOpenGym(x)), spo2: raw.spo2.filter(x => !fromOpenGym(x)),
+  }
   const device = (x: { device: string | null; origin: string }) => x.device ?? x.origin
   const list: Queued[] = []
   const add = (m: Omit<Queued, 'id' | 'source' | 'tz'>) => {

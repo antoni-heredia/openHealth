@@ -42,14 +42,26 @@ test('the home average leaves out the first day of a week of readings', () => {
   assert.equal(bpAverage(list, T0 + 10 * DAY), null)
 })
 
-test('the weight trend lets a tenth of each day through', () => {
-  const days = weightDays([m('weight', T0, { kg: 80 }), m('weight', T0 + DAY, { kg: 81 }), m('weight', T0 + DAY + 3600_000, { kg: 82 })])
-  assert.deepEqual(days.map(d => [d.kg, d.trend]), [[80, 80], [81.5, 80.15]])
-  // Four weeks losing 0.5 kg a week
-  const steady = weightDays(Array.from({ length: 29 }, (_, i) => m('weight', T0 + i * DAY, { kg: 80 - (0.5 * i) / 7 })))
-  const rate = weeklyRate(steady)!
-  assert.ok(rate < -0.3 && rate > -0.5, String(rate))
-  assert.equal(weeklyRate(steady.slice(0, 3)), null)
+test('the weight trend follows a steady loss without lagging behind it', () => {
+  // 0.5 kg a week for 20 weeks, every day, with ±0.6 kg of water and dinners
+  const noise = (i: number) => 0.6 * Math.sin(i * 2.3) * Math.cos(i * 0.7)
+  const daily = weightDays(Array.from({ length: 140 }, (_, i) => m('weight', T0 + i * DAY, { kg: 90 - (0.5 * i) / 7 + noise(i) })))
+  const truth = 90 - (0.5 * 139) / 7
+  assert.ok(Math.abs(daily.at(-1)!.trend - truth) < 0.3, `daily ${daily.at(-1)!.trend} vs ${truth}`)
+  const rate = weeklyRate(daily)!
+  assert.ok(rate < -0.4 && rate > -0.6, String(rate))
+  // The same loss weighed only every 5 days: no lag either
+  const sparse = weightDays(Array.from({ length: 28 }, (_, i) => m('weight', T0 + i * 5 * DAY, { kg: 90 - (0.5 * i * 5) / 7 })))
+  assert.ok(Math.abs(sparse.at(-1)!.trend - (90 - (0.5 * 135) / 7)) < 0.3, `sparse ${sparse.at(-1)!.trend}`)
+  // A year without weighing, then a reading: the trend goes to it, it does not shoot past
+  const gap = weightDays([m('weight', T0, { kg: 100 }), m('weight', T0 + 7 * DAY, { kg: 99 }), m('weight', T0 + 14 * DAY, { kg: 98 }), m('weight', T0 + 380 * DAY, { kg: 90 })])
+  assert.ok(Math.abs(gap.at(-1)!.trend - 90) < 0.5, `gap ${gap.at(-1)!.trend}`)
+  // Noise around a flat weight stays flat
+  const flat = weightDays(Array.from({ length: 60 }, (_, i) => m('weight', T0 + i * DAY, { kg: 80 + noise(i) })))
+  assert.ok(Math.abs(flat.at(-1)!.trend - 80) < 0.4 && Math.abs(weeklyRate(flat)!) < 0.15, `flat ${flat.at(-1)!.trend} ${weeklyRate(flat)}`)
+  assert.equal(weeklyRate(flat.slice(0, 5)), null)
+  // Two weigh-ins the same day count as their mean
+  assert.equal(weightDays([m('weight', T0, { kg: 80 }), m('weight', T0 + 3600_000, { kg: 81 })])[0].kg, 80.5)
 })
 
 test('BMI and age', () => {
@@ -87,9 +99,10 @@ test('the summary', () => {
     m('bp', T0 + 9 * DAY, { sys: 142, dia: 88 }), m('resting_hr', T0 + 2 * DAY, { bpm: 52 }),
   ], { units: 'metric', birthDate: null, sex: null, heightCm: 180, goalWeightKg: 78, updatedAt: 0 }, now)
   assert.equal(s.weight?.latest.value.kg, 81)
-  assert.equal(s.weight?.trend, 81.9)
-  assert.equal(s.weight?.bmi, 25.3)
-  assert.equal(s.weight?.toGoal, 3.9)
+  // Nine days apart: the level goes most of the way to the newer one
+  assert.equal(s.weight?.trend, 81.39)
+  assert.equal(s.weight?.bmi, 25.1)
+  assert.equal(s.weight?.toGoal, 3.4)
   assert.equal(s.bp?.category, 'grade-1')
   assert.equal(s.bp?.week?.n, 1)
   assert.equal(s.restingHr?.latest.value.bpm, 52)
@@ -113,5 +126,6 @@ test('body composition: the parts of the weight, the ranges, the trend of fat', 
   assert.equal(visceralLevel(15), 'very-high')
   const fat = trendDays([m('weight', T0, { kg: 80, fatPct: 25 }), m('weight', T0 + DAY, { kg: 80 }), m('weight', T0 + 2 * DAY, { kg: 80, fatPct: 24 })],
     r => (r.value as { fatPct?: number }).fatPct)
-  assert.deepEqual(fat.map(d => [d.value, d.trend]), [[25, 25], [24, 24.9]])
+  assert.deepEqual(fat.map(d => d.value), [25, 24])
+  assert.ok(fat[1].trend < 25 && fat[1].trend > 24)
 })
