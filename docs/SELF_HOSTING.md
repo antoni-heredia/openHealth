@@ -32,6 +32,26 @@ its own (everything stays on the phone) or with this server: on the web, You →
 QR code and a code valid for 10 minutes; in the app, Scan the QR code (or type the address and the code). Whatever the
 phone kept on its own goes to the server then. Build it with `scripts/android.sh build` (needs Docker only).
 
+**Getting it and keeping it up to date.** Each release on GitHub carries the APK as `openHealth.apk`, so
+<https://github.com/antoni-heredia/openHealth/releases/latest/download/openHealth.apk> is always the latest (the web
+shows it as a QR code in You → Android app, and the sign-in screen links it). Android asks once to allow installs from
+the browser. From then on the app updates itself, as openGym does (`frontend/src/lib/update.ts`): once a session it
+asks GitHub for the latest release; when it is newer than the one installed, Today shows it with an Update button. The
+APK is downloaded natively, checked against its SHA-256 and handed to Android's installer (Android asks the first time
+to let openHealth install apps). Android only takes an update signed with the same key as the app installed.
+
+**Making a release** (the maintainer):
+
+```sh
+scripts/android.sh keystore     # once: the release key, in ~/.local/share/openhealth-android (back it up!)
+# raise "version" in frontend/package.json (it is the versionName; 1.2.3 → versionCode 10203), commit and push
+NOTES="What changed" scripts/android.sh release
+```
+
+`release` refuses to build from uncommitted or unpushed work, or a version already released. Losing the key means
+no phone can update any more: each would have to uninstall and install again. A build without the key there is signed
+with the debug key, and a phone with one of those can't take a release over it (uninstall it first).
+
 ## Someone lost every passkey
 
 An admin makes a recovery code in You → People, or on the server:

@@ -52,6 +52,8 @@
     </application>
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The app updating itself from its GitHub releases (update/UpdatePlugin.kt), as openGym does -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- The scale and the blood-pressure monitor: scan (never used for location) and connect -->
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />

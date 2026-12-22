@@ -16,6 +16,7 @@ import { AddSheet } from './Add.tsx'
 import { DeviceButtons } from './Devices.tsx'
 import { isNative } from '../lib/native.ts'
 import { typedIn } from '../lib/devices.ts'
+import { UpdateCard } from '../components/AppUpdate.tsx'
 
 const DAY = 86400_000
 
@@ -42,6 +43,7 @@ export function Today() {
     <Screen title={user.displayName ? t('Hello, {name}', { name: user.displayName }) : t('Hello')} subtitle={today.charAt(0).toUpperCase() + today.slice(1)}>
       {!s && !summary.error && <Spinner />}
       {summary.error && <Card><div className="error">{t('Could not load. Try again.')}</div></Card>}
+      {isNative && <UpdateCard />}
       {isNative && <DeviceButtons onSaved={summary.reload} />}
       {nothing && (
         <Empty icon={<Icon.health />} title={t('Nothing here yet')} text={isNative ? t('Step on the scale or read the monitor with the buttons above, or type a reading in with +.') : t('Weigh yourself or take your blood pressure, and type it in with +.')}

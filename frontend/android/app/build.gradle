@@ -1,6 +1,17 @@
 apply plugin: 'com.android.application'
 apply plugin: 'org.jetbrains.kotlin.android'
 
+// The version is frontend/package.json's: "1.2.3" → versionName 1.2.3, versionCode 10203 (each release a higher one,
+// or Android does not take it as an update)
+def appVersion = new groovy.json.JsonSlurper().parse(file('../../package.json')).version
+def (vMajor, vMinor, vPatch) = appVersion.tokenize('.').collect { it as int }
+
+// The release key: outside the repository (scripts/android.sh keystore makes it). Every update must be signed with
+// the same one, or Android refuses it: back it up.
+def signingFile = file(System.getenv('OH_SIGNING') ?: '/data/release-signing.properties')
+def signing = new Properties()
+if (signingFile.exists()) signingFile.withInputStream { signing.load(it) }
+
 android {
     namespace = "com.toniheredia.openhealth"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -8,8 +19,8 @@ android {
         applicationId "com.toniheredia.openhealth"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode vMajor * 10000 + vMinor * 100 + vPatch
+        versionName appVersion
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -23,8 +34,19 @@ android {
     }
     kotlin { jvmToolchain(21) }
     testOptions { unitTests.returnDefaultValues = true }
+    signingConfigs {
+        release {
+            if (signing.storeFile) {
+                storeFile file(signing.storeFile)
+                storePassword signing.storePassword
+                keyAlias signing.keyAlias
+                keyPassword signing.keyPassword
+            }
+        }
+    }
     buildTypes {
         release {
+            signingConfig signing.storeFile ? signingConfigs.release : null
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

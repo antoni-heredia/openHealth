@@ -9,6 +9,7 @@ import { Icon } from '../components/icons.tsx'
 import { Segmented } from '../components/ui.tsx'
 import { SIGNIN_ERRORS } from '../lib/errors.ts'
 import { LangPicker } from '../components/LangPicker.tsx'
+import { APK_URL } from '../lib/update.ts'
 
 const message = (e: unknown) => {
   if (e instanceof ApiError) {
@@ -153,6 +154,7 @@ export function SignIn({ onUser }: { onUser: (u: User) => void }) {
       )}
       {error && <div className="error" role="alert">{error}</div>}
       <div style={{ marginTop: 24 }}><LangPicker /></div>
+      <a className="linklike small" style={{ marginTop: 8 }} href={APK_URL}><Icon.download />{t('Android app')}</a>
     </div>
   )
 }

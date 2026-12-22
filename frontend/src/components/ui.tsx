@@ -52,7 +52,7 @@ export const Group = ({ title, foot, children }: { title?: ReactNode; foot?: Rea
 
 export function Row({ icon, color, title, sub, value, onClick, href, chevron, right, plain }: {
   icon?: ReactNode; color?: string; title: ReactNode; sub?: ReactNode; value?: ReactNode
-  onClick?: () => void; href?: ReturnType<typeof import('../router.ts').linkTo>; chevron?: boolean; right?: ReactNode; plain?: boolean
+  onClick?: () => void; href?: { href: string; onClick?: ReturnType<typeof import('../router.ts').linkTo>['onClick'] }; chevron?: boolean; right?: ReactNode; plain?: boolean
 }) {
   const body = (
     <>

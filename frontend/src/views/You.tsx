@@ -23,6 +23,7 @@ import { dequeue, forgetToken, Health, isNative, mode, pairingQr, phoneSettings,
 import { healthSync } from '../lib/devices.ts'
 import { MonitorSheet } from './Devices.tsx'
 import { copyAll, type CopyProgress } from '../lib/sync.ts'
+import { AndroidAppGroup, AppVersionGroup } from '../components/AppUpdate.tsx'
 
 /** A number typed in a row, kept when it is in range (one decimal at most). */
 function NumberRow({ label, sub, value, min, max, onSave, icon, color }: {
@@ -390,7 +391,7 @@ export function You() {
       )}
       {(!isNative || mode() === 'server') && <ConnectedApps say={say} />}
       {(!isNative || mode() === 'server') && <Imports say={say} />}
-      {isNative ? <ThisPhone say={say} /> : <><Passkeys say={say} /><PhoneApp /></>}
+      {isNative ? <><ThisPhone say={say} /><AppVersionGroup /></> : <><Passkeys say={say} /><PhoneApp /><AndroidAppGroup /></>}
       {!isNative && user.role === 'admin' && <Invites />}
       {!isNative && user.role === 'admin' && <People />}
       {!isNative && user.role === 'admin' && <ActivityLog />}

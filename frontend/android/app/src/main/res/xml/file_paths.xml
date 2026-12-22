@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Only the app's cache: where a share card is written before it goes to the share sheet -->
+<!-- Only the app's cache: a share card before it goes to the share sheet, and an update before the installer -->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="share" path="share/" />
+    <cache-path name="update" path="update/" />
 </paths>
