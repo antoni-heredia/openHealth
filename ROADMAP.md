@@ -21,8 +21,8 @@ Where openHealth is going, in order. Version numbers are milestones, not dates.
 ## v0.2: The phone reads the devices
 
 - [x] Android app (Capacitor), paired with a code or a QR like openRunning's; works without a server too
-- [x] Updates itself from the GitHub releases, as openGym (`scripts/android.sh release`; download QR on the web)
       (standalone mode, the same `core/`), connecting copies everything up, disconnecting brings it back
+- [x] Updates itself from the GitHub releases, as openGym (`scripts/android.sh release`; download QR on the web)
 - [x] Blood-pressure monitors with the standard Bluetooth service (0x1810, e.g. Medisana): the stored readings on
       connect, the clock set (Current Time 0x2A2B), pairing when the monitor asks, the user picked on two-user monitors
 - [x] Xiaomi body-composition scales (Mi Body Composition Scale 2 and 1): weight and impedance from their
