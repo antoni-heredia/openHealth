@@ -1281,7 +1281,7 @@ paths:
       tags: [activity]
       summary: Today and the last 7 days, in the person's zone
       parameters:
-        - { name: tz, in: query, schema: { type: string }, description: IANA zone, UTC when left out }
+        - { name: tz, in: query, schema: { type: string }, description: 'IANA zone, UTC when left out' }
       responses:
         '400': { $ref: '#/components/responses/Invalid' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -1465,7 +1465,7 @@ components:
         id: { type: string, format: uuid }
         sport: { $ref: '#/components/schemas/Sport' }
         start: { type: integer, description: Epoch ms }
-        end: { type: integer, description: Epoch ms, at most a week after start }
+        end: { type: integer, description: 'Epoch ms, at most a week after start' }
         tz: { type: [string, 'null'] }
         title: { type: string, maxLength: 120 }
         kcal: { type: [number, 'null'], description: Active energy }
