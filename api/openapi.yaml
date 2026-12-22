@@ -1246,6 +1246,7 @@ paths:
       parameters:
         - { name: from, in: query, schema: { type: string, format: date } }
         - { name: to, in: query, schema: { type: string, format: date } }
+        - { name: tz, in: query, schema: { type: string }, description: 'With it, each day comes with its energy (core/energy.ts)' }
       responses:
         '400': { $ref: '#/components/responses/Invalid' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -1298,13 +1299,18 @@ paths:
                       sessions: { type: array, items: { $ref: '#/components/schemas/Session' } }
                       steps: { type: [integer, 'null'] }
                       activeKcal: { type: [integer, 'null'] }
+                      totalKcal: { type: [integer, 'null'] }
+                      totalEstimated: { type: boolean }
                   week:
                     type: object
                     properties:
                       sessions: { type: integer }
                       minutes: { type: integer }
                       kcal: { type: integer }
-                      steps: { type: [integer, 'null'], description: A day on average }
+                      steps: { type: [integer, 'null'], description: A day on average (the finished days) }
+                      activeKcal: { type: [integer, 'null'] }
+                      totalKcal: { type: [integer, 'null'] }
+                      totalEstimated: { type: boolean }
                       bySport:
                         type: array
                         items:
@@ -1313,6 +1319,12 @@ paths:
                             sport: { $ref: '#/components/schemas/Sport' }
                             sessions: { type: integer }
                             minutes: { type: integer }
+                  bmr:
+                    type: [object, 'null']
+                    properties:
+                      kcal: { type: integer }
+                      source: { enum: [scale, formula] }
+                  activityLevel: { enum: [sedentary, light, active, heavy, null] }
 
 components:
   securitySchemes:
@@ -1403,6 +1415,7 @@ components:
         heightCm: { type: [number, 'null'], minimum: 40, maximum: 250 }
         goalWeightKg: { type: [number, 'null'] }
         compositionMethod: { enum: [xiaomi, wu2015, sun2003], description: 'How body composition comes from the impedance (docs/HEALTH.md)' }
+        activityLevel: { enum: [sedentary, light, active, heavy, null], description: 'A day without exercise, for the energy estimate (docs/HEALTH.md#energy)' }
         recomputed: { type: integer, readOnly: true, description: 'On a PUT: how many weigh-ins were worked out again' }
         updatedAt: { type: integer, readOnly: true }
 
@@ -1469,6 +1482,7 @@ components:
         tz: { type: [string, 'null'] }
         title: { type: string, maxLength: 120 }
         kcal: { type: [number, 'null'], description: Active energy }
+        totalKcal: { type: [number, 'null'], description: 'Active and basal, when an app saved it' }
         distanceM: { type: [number, 'null'] }
         elevGainM: { type: [number, 'null'] }
         hrAvg: { type: [number, 'null'] }
@@ -1501,6 +1515,9 @@ components:
         day: { type: string, format: date }
         steps: { type: [integer, 'null'] }
         activeKcal: { type: [integer, 'null'] }
+        totalKcal: { type: [integer, 'null'], description: 'Basal and active; with tz, the estimate when no app saved it' }
+        totalEstimated: { type: boolean, description: "With tz: the total is openHealth's estimate" }
+        bmrKcal: { type: [integer, 'null'], description: 'With tz: the basal metabolism that day' }
         updatedAt: { type: integer }
 
     Measurement:

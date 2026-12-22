@@ -3,6 +3,8 @@
 // way back to that app. The same session arriving both ways is kept once (sessionDecision). Shared by the server and
 // the phone's standalone mode, as core/measurements.ts. docs/DATA_MODEL.md#sessions.
 
+import type { ActivityLevel, Bmr, DayEnergy } from './energy.ts'
+
 export const SPORTS = ['strength', 'run', 'walk', 'hike', 'ride', 'swim', 'ski', 'snowboard', 'yoga', 'hiit', 'row', 'other'] as const
 export type Sport = (typeof SPORTS)[number]
 
@@ -21,6 +23,8 @@ export interface SessionInput {
   tz?: string | null
   title?: string
   kcal?: number | null
+  /** Active and basal over its time, when an app saved it (a watch). */
+  totalKcal?: number | null
   distanceM?: number | null
   elevGainM?: number | null
   hrAvg?: number | null
@@ -42,8 +46,8 @@ const APP_REF = /^(opengym|openrunning|openslope):[\w.-]{1,80}$/
 const EARLIEST = Date.UTC(1990, 0, 1)
 const WEEK = 7 * 86400_000
 
-const NUMBERS: Record<'kcal' | 'distanceM' | 'elevGainM' | 'hrAvg' | 'hrMax', [number, number, number]> = {
-  kcal: [0, 20_000, 1], distanceM: [0, 1_000_000, 1], elevGainM: [0, 30_000, 1], hrAvg: [20, 250, 1], hrMax: [20, 250, 1],
+const NUMBERS: Record<'kcal' | 'totalKcal' | 'distanceM' | 'elevGainM' | 'hrAvg' | 'hrMax', [number, number, number]> = {
+  kcal: [0, 20_000, 1], totalKcal: [0, 30_000, 1], distanceM: [0, 1_000_000, 1], elevGainM: [0, 30_000, 1], hrAvg: [20, 250, 1], hrMax: [20, 250, 1],
 }
 
 type Checked = Omit<Session, 'createdAt' | 'updatedAt' | 'id'> & { id: string | null }
@@ -90,7 +94,7 @@ export function checkSession(body: unknown, now = Date.now()): { ok: true; s: Ch
       id: (b.id as string | undefined)?.toLowerCase() ?? null,
       sport: b.sport, start, end: b.end as number, tz: (b.tz as string | null | undefined) ?? null,
       title: String(b.title ?? '').trim().slice(0, 120),
-      kcal: nums.kcal, distanceM: nums.distanceM, elevGainM: nums.elevGainM, hrAvg: nums.hrAvg, hrMax: nums.hrMax,
+      kcal: nums.kcal, totalKcal: nums.totalKcal, distanceM: nums.distanceM, elevGainM: nums.elevGainM, hrAvg: nums.hrAvg, hrMax: nums.hrMax,
       details, source, sourceRef: (b.sourceRef as string | null | undefined) ?? null,
       origin: (b.origin as string | null | undefined) ?? null, appRef: (b.appRef as string | null | undefined) ?? null,
     },
@@ -171,7 +175,7 @@ export function sessionDecision(
 
 // ---------- Days: steps and active energy ----------
 
-export interface DailyActivity { day: string; steps: number | null; activeKcal: number | null; updatedAt?: number }
+export interface DailyActivity { day: string; steps: number | null; activeKcal: number | null; totalKcal?: number | null; updatedAt?: number }
 
 export function checkDaily(b: unknown): { ok: true; d: DailyActivity } | { ok: false; problem: string } {
   if (typeof b !== 'object' || b === null) return { ok: false, problem: 'a day must be an object' }
@@ -180,20 +184,28 @@ export function checkDaily(b: unknown): { ok: true; d: DailyActivity } | { ok: f
   const n = (v: unknown, max: number) => (v === undefined || v === null ? null : typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max ? Math.round(v) : NaN)
   const steps = n(x.steps, 200_000)
   const activeKcal = n(x.activeKcal, 20_000)
-  if (Number.isNaN(steps) || Number.isNaN(activeKcal)) return { ok: false, problem: 'steps from 0 to 200000, activeKcal from 0 to 20000' }
-  return { ok: true, d: { day: x.day, steps, activeKcal } }
+  const totalKcal = n(x.totalKcal, 30_000)
+  if (Number.isNaN(steps) || Number.isNaN(activeKcal) || Number.isNaN(totalKcal)) return { ok: false, problem: 'steps from 0 to 200000, activeKcal from 0 to 20000, totalKcal from 0 to 30000' }
+  return { ok: true, d: { day: x.day, steps, activeKcal, totalKcal } }
 }
 
 // ---------- What Today and the Activity screen show ----------
 
 export interface ActivitySummary {
-  today: { sessions: Session[]; steps: number | null; activeKcal: number | null }
-  /** The last 7 days, today included. */
-  week: { sessions: number; minutes: number; kcal: number; steps: number | null; bySport: { sport: Sport; sessions: number; minutes: number }[] }
+  today: { sessions: Session[]; steps: number | null; activeKcal: number | null; totalKcal: number | null; totalEstimated: boolean }
+  /** The last 7 days, today included; the averages a day over the finished ones (today is not over). */
+  week: {
+    sessions: number; minutes: number; kcal: number; steps: number | null; activeKcal: number | null; totalKcal: number | null; totalEstimated: boolean
+    bySport: { sport: Sport; sessions: number; minutes: number }[]
+  }
+  /** What the estimates start from: the basal metabolism now and the day without exercise. */
+  bmr: Bmr | null
+  activityLevel: ActivityLevel | null
 }
 
-/** [today]: YYYY-MM-DD where the person is. [sessions] and [days]: the last week or more. */
-export function activitySummary(sessions: Session[], days: DailyActivity[], today: string, dayOf: (at: number, tz: string | null) => string): ActivitySummary {
+/** [today]: YYYY-MM-DD where the person is. [sessions]: the last week or more; [days]: energyDays of it. */
+export function activitySummary(sessions: Session[], days: DayEnergy[], today: string, dayOf: (at: number, tz: string | null) => string,
+  basis: { bmr: Bmr | null; activityLevel: ActivityLevel | null } = { bmr: null, activityLevel: null }): ActivitySummary {
   const from = shiftDay(today, -6)
   const inWeek = sessions.filter(s => { const d = dayOf(s.start, s.tz); return d >= from && d <= today })
   const minutes = (s: Session) => Math.round((s.end - s.start) / 60_000)
@@ -203,17 +215,27 @@ export function activitySummary(sessions: Session[], days: DailyActivity[], toda
     e.sessions++; e.minutes += minutes(s)
     by.set(s.sport, e)
   }
-  const weekDays = days.filter(d => d.day >= from && d.day <= today && d.steps !== null)
+  const done = days.filter(d => d.day >= from && d.day < today)
+  const mean = (k: 'steps' | 'activeKcal' | 'totalKcal') => {
+    const v = done.map(d => d[k]).filter((x): x is number => x !== null)
+    return v.length ? Math.round(v.reduce((a, x) => a + x, 0) / v.length) : null
+  }
   const t = days.find(d => d.day === today)
   return {
-    today: { sessions: inWeek.filter(s => dayOf(s.start, s.tz) === today).sort((a, b) => a.start - b.start), steps: t?.steps ?? null, activeKcal: t?.activeKcal ?? null },
+    today: {
+      sessions: inWeek.filter(s => dayOf(s.start, s.tz) === today).sort((a, b) => a.start - b.start),
+      steps: t?.steps ?? null, activeKcal: t?.activeKcal ?? null, totalKcal: t?.totalKcal ?? null, totalEstimated: t?.totalEstimated ?? false,
+    },
     week: {
       sessions: inWeek.length,
       minutes: inWeek.reduce((n, s) => n + minutes(s), 0),
       kcal: Math.round(inWeek.reduce((n, s) => n + (s.kcal ?? 0), 0)),
-      steps: weekDays.length ? Math.round(weekDays.reduce((n, d) => n + (d.steps ?? 0), 0) / weekDays.length) : null,
+      steps: mean('steps'), activeKcal: mean('activeKcal'), totalKcal: mean('totalKcal'),
+      totalEstimated: done.some(d => d.totalEstimated),
       bySport: [...by.values()].sort((a, b) => b.minutes - a.minutes),
     },
+    bmr: basis.bmr,
+    activityLevel: basis.activityLevel,
   }
 }
 

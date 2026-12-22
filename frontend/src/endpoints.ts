@@ -6,6 +6,7 @@ import type { Measurement, MeasurementInput, MeasurementType, Value } from '../.
 import type { Summary } from '../../core/summary.ts'
 import type { ProfileFields } from '../../core/profile.ts'
 import type { ActivitySummary, DailyActivity, Session, SessionInput, Sport } from '../../core/sessions.ts'
+import type { DayEnergy } from '../../core/energy.ts'
 
 export type { Measurement, MeasurementInput, MeasurementType, Summary, ActivitySummary, DailyActivity, Session, SessionInput, Sport }
 
@@ -110,6 +111,11 @@ export function makeApi(call: Call) {
     daily: (from?: string, to?: string) => {
       const s = new URLSearchParams([...(from ? [['from', from]] : []), ...(to ? [['to', to]] : [])])
       return call<{ days: DailyActivity[] }>('GET', `/api/v1/daily${s.size ? '?' + s : ''}`)
+    },
+    /** Each day with its energy: Health Connect's total, or the estimate (core/energy.ts). */
+    energy: (tz: string, from?: string, to?: string) => {
+      const s = new URLSearchParams([['tz', tz], ...(from ? [['from', from]] : []), ...(to ? [['to', to]] : [])])
+      return call<{ days: DayEnergy[] }>('GET', `/api/v1/daily?${s}`)
     },
     saveDaily: (days: DailyActivity[]) => call<{ saved: number }>('PUT', '/api/v1/daily', { days }),
     activity: (tz: string) => call<ActivitySummary>('GET', `/api/v1/activity?tz=${encodeURIComponent(tz)}`),

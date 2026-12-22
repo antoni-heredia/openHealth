@@ -182,7 +182,7 @@ async function healthActivity(raw: HcSession[] | undefined, since: number): Prom
     for (const x of raw) {
       const s: SessionInput = {
         sport: isSport(x.sport) ? x.sport : 'other', start: x.start, end: x.end, tz: tz(), title: (x.title || '').slice(0, 120),
-        kcal: x.kcal ?? null, distanceM: x.distanceM || null, elevGainM: x.elevGainM || null, hrAvg: x.hrAvg ?? null, hrMax: x.hrMax ?? null,
+        kcal: x.kcal ?? null, totalKcal: x.totalKcal ?? null, distanceM: x.distanceM || null, elevGainM: x.elevGainM || null, hrAvg: x.hrAvg ?? null, hrMax: x.hrMax ?? null,
         source: 'healthconnect', sourceRef: x.id, origin: x.origin, appRef: appRefOf(x.origin, x.clientRecordId),
       }
       if (checkSession(s, now).ok) list.push(s)

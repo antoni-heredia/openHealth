@@ -24,6 +24,8 @@ import { healthSync } from '../lib/devices.ts'
 import { MonitorSheet } from './Devices.tsx'
 import { copyAll, type CopyProgress } from '../lib/sync.ts'
 import { AndroidAppGroup, AppVersionGroup } from '../components/AppUpdate.tsx'
+import { DAY_LEVEL_NAMES, DAY_LEVEL_NOTES } from '../lib/activityText.tsx'
+import { ACTIVITY_LEVELS } from '../../../core/energy.ts'
 
 /** A number typed in a row, kept when it is in range (one decimal at most). */
 function NumberRow({ label, sub, value, min, max, onSave, icon, color }: {
@@ -358,6 +360,18 @@ function CompositionMethod({ profile, onSave }: { profile: Profile; onSave: (p: 
   )
 }
 
+/** A day without exercise, for the total energy when no app saves it (core/energy.ts). */
+function DayLevel({ profile, onSave }: { profile: Profile; onSave: (p: Partial<Profile>) => void }) {
+  return (
+    <Group title={t('Your day, without exercise')} foot={t('For the total energy when no app (a watch) saves it: basal metabolism × your day, plus your sessions. The workouts are counted apart, so leave them out here.')}>
+      {ACTIVITY_LEVELS.map(l => (
+        <Row key={l} plain icon={<Tick on={(profile.activityLevel ?? null) === l} />} color="transparent" title={t(DAY_LEVEL_NAMES[l])}
+          sub={t(DAY_LEVEL_NOTES[l])} onClick={() => profile.activityLevel !== l && onSave({ activityLevel: l })} chevron={false} />
+      ))}
+    </Group>
+  )
+}
+
 export function You() {
   const { user, profile, setProfile, signOut, imperial } = useSession()
   const [toast, say] = useToast()
@@ -387,6 +401,7 @@ export function You() {
             </div>
           </Group>
           <CompositionMethod profile={profile} onSave={save} />
+          <DayLevel profile={profile} onSave={save} />
           <Group title={t('Language')}>
             <div style={{ padding: 12 }}><LangPicker /></div>
           </Group>

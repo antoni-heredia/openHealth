@@ -12,6 +12,7 @@ import { checkMeasurement, isType, TYPES, type Measurement } from '../../../core
 import { summarise } from '../../../core/summary.ts'
 import { activitySummary, checkDaily, checkSession, isSport, sessionDecision, shiftDay, SPORTS, type DailyActivity, type Session } from '../../../core/sessions.ts'
 import { dayOf, validZone } from '../../../core/measurements.ts'
+import { bmrOn, energyFor } from '../../../core/energy.ts'
 
 /** Who uses a phone on its own: nobody to name. */
 export const LOCAL_USER: User = { id: 'local', handle: '', displayName: '', role: 'member' }
@@ -263,7 +264,11 @@ export function createLocal(kv: Kv) {
       const from = q.get('from') ?? '1990-01-01'
       const to = q.get('to') ?? '9999-12-31'
       const days = (await kv.all<DailyActivity>('daily')).filter(d => d.day >= from && d.day <= to).sort((a, b) => a.day.localeCompare(b.day))
-      return { days }
+      const tz = q.get('tz')
+      if (!tz) return { days }
+      if (!validZone(tz)) throw fail(400, 'invalid', 'tz must be an IANA time zone')
+      const weighIns = (await live()).filter(m => m.type === 'weight').map(view)
+      return { days: energyFor(days, (await liveSessions()).map(sessionView), weighIns, await fields(), tz, Date.now(), { from, to }) }
     },
 
     'GET /api/v1/activity': async (_p, q) => {
@@ -272,8 +277,12 @@ export function createLocal(kv: Kv) {
       const now = Date.now()
       const today = dayOf(now, tz)
       const sessions = (await liveSessions()).filter(s => s.start >= now - 9 * DAY).map(sessionView)
-      const days = (await kv.all<DailyActivity>('daily')).filter(d => d.day >= shiftDay(today, -7) && d.day <= today)
-      return activitySummary(sessions, days, today, (at, z) => dayOf(at, z || tz))
+      const range = { from: shiftDay(today, -7), to: today }
+      const stored = (await kv.all<DailyActivity>('daily')).filter(d => d.day >= range.from && d.day <= range.to)
+      const weighIns = (await live()).filter(m => m.type === 'weight').map(view).sort((a, b) => a.at - b.at)
+      const p = await fields()
+      const days = energyFor(stored, sessions, weighIns, p, tz, now, range)
+      return activitySummary(sessions, days, today, (at, z) => dayOf(at, z || tz), { bmr: bmrOn(now, weighIns, p), activityLevel: p.activityLevel })
     },
 
     'GET /api/v1/summary': async () => {

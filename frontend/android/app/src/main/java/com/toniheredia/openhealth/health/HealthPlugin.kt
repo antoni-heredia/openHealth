@@ -14,6 +14,7 @@ import androidx.health.connect.client.records.ElevationGainedRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.StepsRecord
+import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
 import androidx.health.connect.client.records.BodyFatRecord
 import androidx.health.connect.client.records.OxygenSaturationRecord
 import androidx.health.connect.client.records.Record
@@ -74,6 +75,7 @@ class HealthPlugin : Plugin() {
             HealthPermission.getReadPermission(ExerciseSessionRecord::class),
             HealthPermission.getReadPermission(StepsRecord::class),
             HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class),
+            HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class),
             HealthPermission.getReadPermission(DistanceRecord::class),
             HealthPermission.getReadPermission(ElevationGainedRecord::class),
             HealthPermission.getReadPermission(HeartRateRecord::class),
@@ -218,6 +220,7 @@ class HealthPlugin : Plugin() {
         if (HealthPermission.getReadPermission(ExerciseSessionRecord::class) !in got) return null
         val metrics = buildSet<AggregateMetric<*>> {
             if (HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class) in got) add(ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL)
+            if (HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class) in got) add(TotalCaloriesBurnedRecord.ENERGY_TOTAL)
             if (HealthPermission.getReadPermission(DistanceRecord::class) in got) add(DistanceRecord.DISTANCE_TOTAL)
             if (HealthPermission.getReadPermission(ElevationGainedRecord::class) in got) add(ElevationGainedRecord.ELEVATION_GAINED_TOTAL)
             if (HealthPermission.getReadPermission(HeartRateRecord::class) in got) { add(HeartRateRecord.BPM_AVG); add(HeartRateRecord.BPM_MAX) }
@@ -230,6 +233,7 @@ class HealthPlugin : Plugin() {
             if (metrics.isNotEmpty()) runCatching {
                 val a = client().aggregate(AggregateRequest(metrics, TimeRangeFilter.between(s.startTime, s.endTime)))
                 a[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.let { o.put("kcal", it.inKilocalories) }
+                a[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.let { o.put("totalKcal", it.inKilocalories) }
                 a[DistanceRecord.DISTANCE_TOTAL]?.let { o.put("distanceM", it.inMeters) }
                 a[ElevationGainedRecord.ELEVATION_GAINED_TOTAL]?.let { o.put("elevGainM", it.inMeters) }
                 a[HeartRateRecord.BPM_AVG]?.let { o.put("hrAvg", it) }
@@ -239,7 +243,7 @@ class HealthPlugin : Plugin() {
         }
     }
 
-    /** { from, to } (YYYY-MM-DD, here): each day's steps and active energy → { days: [{ day, steps, activeKcal }] }. */
+    /** { from, to } (YYYY-MM-DD, here): each day's steps, active and total energy → { days: [{ day, steps, activeKcal, totalKcal }] }. */
     @PluginMethod
     fun daily(call: PluginCall) {
         if (!available()) return call.reject("Health Connect is not available")
@@ -251,6 +255,7 @@ class HealthPlugin : Plugin() {
                 val metrics = buildSet<AggregateMetric<*>> {
                     if (HealthPermission.getReadPermission(StepsRecord::class) in got) add(StepsRecord.COUNT_TOTAL)
                     if (HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class) in got) add(ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL)
+                    if (HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class) in got) add(TotalCaloriesBurnedRecord.ENERGY_TOTAL)
                 }
                 val days = JSArray()
                 // A few months a request: each day is a bucket
@@ -262,8 +267,10 @@ class HealthPlugin : Plugin() {
                     for (g in groups) {
                         val steps = g.result[StepsRecord.COUNT_TOTAL]
                         val kcal = g.result[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.inKilocalories
-                        if (steps == null && kcal == null) continue
-                        days.put(JSObject().put("day", g.startTime.toLocalDate().toString()).put("steps", steps ?: JSONObject.NULL).put("activeKcal", kcal ?: JSONObject.NULL))
+                        val total = g.result[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.inKilocalories
+                        if (steps == null && kcal == null && total == null) continue
+                        days.put(JSObject().put("day", g.startTime.toLocalDate().toString()).put("steps", steps ?: JSONObject.NULL)
+                            .put("activeKcal", kcal ?: JSONObject.NULL).put("totalKcal", total ?: JSONObject.NULL))
                     }
                     start = end
                 }

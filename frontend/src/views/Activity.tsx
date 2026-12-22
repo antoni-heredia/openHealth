@@ -11,6 +11,7 @@ import { useRange } from './History.tsx'
 import { whenText } from '../lib/describe.ts'
 import { distanceText, durationText, paceText, SPORT_COLORS, SPORT_ICONS, SPORT_NAMES } from '../lib/activityText.tsx'
 import { originName, SPORTS } from '../../../core/sessions.ts'
+import { ACTIVITY_FACTORS, DEFAULT_LEVEL } from '../../../core/energy.ts'
 import { isNative } from '../lib/native.ts'
 import { linkTo } from '../router.ts'
 
@@ -42,6 +43,7 @@ export function SessionSheet({ s, onClose, onDeleted }: { s: Session; onClose: (
   if (pace) lines.push([t('Pace'), pace])
   if (s.elevGainM) lines.push([t('Climb'), `${Math.round(s.elevGainM)} m`])
   if (s.kcal) lines.push([t('Active energy'), `${Math.round(s.kcal)} kcal`])
+  if (s.totalKcal) lines.push([t('Total energy'), `${Math.round(s.totalKcal)} kcal`])
   if (s.hrAvg) lines.push([t('Heart rate'), `${Math.round(s.hrAvg)} ${t('bpm')}${s.hrMax ? ` · ${t('max {n}', { n: Math.round(s.hrMax) })}` : ''}`])
   const d = s.details as Record<string, unknown>
   if (typeof d.volumeKg === 'number') lines.push([t('Volume'), `${num(d.volumeKg)} kg`])
@@ -98,7 +100,7 @@ export function Activity() {
   const [undo, setUndo] = useState<string[] | null>(null)
   const week = useData(() => api.activity(tz()))
   const list = useData(() => api.sessions({ from, to, limit: 1000 }), [from, to])
-  const days = useData(() => api.daily(from !== undefined ? localDay(from) : undefined, localDay(to)), [from, to])
+  const days = useData(() => api.energy(tz(), from !== undefined ? localDay(from) : undefined, localDay(to)), [from, to])
   useEffect(() => {
     if (!undo) return
     const id = setTimeout(() => setUndo(null), 8000)
@@ -110,6 +112,7 @@ export function Activity() {
   const present = SPORTS.filter(x => all.some(s => s.sport === x))
   const sessions = sport === 'all' ? all : all.filter(s => s.sport === sport)
   const steps = (days.data?.days ?? []).filter(d => d.steps !== null)
+  const energy = (days.data?.days ?? []).filter(d => d.totalKcal !== null || d.activeKcal !== null)
   const w = week.data?.week
   const nothing = list.data && days.data && !all.length && !steps.length
 
@@ -134,11 +137,35 @@ export function Activity() {
             <Tile label={t('Time')} value={durationText(w.minutes * 60_000)} />
             {w.steps !== null ? <Tile label={t('Steps a day')} value={num(w.steps)} /> : <Tile label={t('Active energy')} value={num(w.kcal)} unit="kcal" />}
           </div>
+          {(w.activeKcal !== null || w.totalKcal !== null) && (
+            <div className="row2" style={{ marginTop: 8 }}>
+              <Tile label={t('Active a day')} value={w.activeKcal !== null ? num(w.activeKcal) : '—'} unit="kcal" />
+              <Tile label={t('Total a day')} value={w.totalKcal !== null ? (w.totalEstimated ? '≈ ' : '') + num(w.totalKcal) : '—'} unit="kcal" />
+            </div>
+          )}
           {w.bySport.length > 0 && (
             <div className="sport-split">
               {w.bySport.map(b => (
                 <span key={b.sport} className="small"><i style={{ background: SPORT_COLORS[b.sport] }} />{t(SPORT_NAMES[b.sport])} <span className="muted num">{durationText(b.minutes * 60_000)}</span></span>
               ))}
+            </div>
+          )}
+        </Card>
+      )}
+      {energy.length > 1 && (
+        <Card>
+          <div className="card-head"><span className="kicker" style={{ color: 'var(--orange)' }}>{t('Energy')}</span>
+            <span className="small muted num">kcal</span></div>
+          <TrendChart height={150} from={from} to={to} unit="kcal" series={[
+            { name: t('Total'), color: 'var(--orange)', dots: true, line: true, digits: 0, points: energy.filter(d => d.totalKcal !== null).map(d => ({ x: new Date(d.day + 'T12:00:00').getTime(), y: d.totalKcal! })) },
+            { name: t('Active'), color: 'var(--red)', dots: true, line: true, digits: 0, points: energy.filter(d => d.activeKcal !== null).map(d => ({ x: new Date(d.day + 'T12:00:00').getTime(), y: d.activeKcal! })) },
+          ]} />
+          {energy.some(d => d.totalEstimated) && week.data?.bmr && (
+            <div className="small muted" style={{ marginTop: 8 }}>
+              {t('≈ estimated: basal {bmr} kcal ({source}) × {factor} for your day, plus the sessions. Change your day in You.', {
+                bmr: num(week.data.bmr.kcal), source: week.data.bmr.source === 'scale' ? t('the scale') : t('a formula'),
+                factor: num(ACTIVITY_FACTORS[week.data.activityLevel ?? DEFAULT_LEVEL], 2),
+              })}
             </div>
           )}
         </Card>
@@ -181,7 +208,7 @@ export function ActivityToday() {
   const a = useData(() => api.activity(tz()))
   const [open, setOpen] = useState<Session | null>(null)
   const d = a.data
-  if (!d || (!d.week.sessions && d.today.steps === null)) return null
+  if (!d || (!d.week.sessions && d.today.steps === null && d.today.totalKcal === null)) return null
   return (
     <Card className="appear">
       <div className="card-head">
@@ -189,7 +216,14 @@ export function ActivityToday() {
         <a className="linklike" style={{ fontSize: 14 }} {...linkTo('/activity')}>{t('See all')}</a>
       </div>
       {d.today.steps !== null && (
-        <div className="reading"><span className="big">{num(d.today.steps)}</span><span className="unit">{t('steps')}{d.today.activeKcal ? ` · ${num(d.today.activeKcal)} kcal` : ''}</span></div>
+        <div className="reading"><span className="big">{num(d.today.steps)}</span><span className="unit">{t('steps')}</span></div>
+      )}
+      {(d.today.activeKcal !== null || d.today.totalKcal !== null) && (
+        <div className="small" style={{ marginTop: 2 }}>
+          {d.today.activeKcal !== null && <><span className="num" style={{ fontWeight: 600 }}>{num(d.today.activeKcal)}</span> <span className="muted">{t('kcal active')}</span></>}
+          {d.today.activeKcal !== null && d.today.totalKcal !== null && <span className="muted"> · </span>}
+          {d.today.totalKcal !== null && <><span className="num" style={{ fontWeight: 600 }}>{d.today.totalEstimated ? '≈ ' : ''}{num(d.today.totalKcal)}</span> <span className="muted">{t('kcal in all so far')}</span></>}
+        </div>
       )}
       {d.today.sessions.length > 0 && (
         <div className="group" style={{ marginTop: 8 }}>{d.today.sessions.map(s => <SessionRow key={s.id} s={s} onOpen={() => setOpen(s)} />)}</div>

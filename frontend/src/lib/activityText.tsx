@@ -2,6 +2,7 @@
 // text maps, so frontend/src/locales.test.ts can check the names are translated.
 
 import type { Session, Sport } from '../../../core/sessions.ts'
+import type { ActivityLevel } from '../../../core/energy.ts'
 import type { ReactElement } from 'react'
 import { num } from '../i18n.ts'
 import { Icon } from '../components/icons.tsx'
@@ -36,4 +37,15 @@ export function paceText(s: Pick<Session, 'sport' | 'start' | 'end' | 'distanceM
   const secPerKm = (s.end - s.start) / 1000 / (s.distanceM / 1000)
   if (secPerKm < 120 || secPerKm > 1800) return null
   return `${Math.floor(secPerKm / 60)}:${String(Math.round(secPerKm % 60)).padStart(2, '0')} /km`
+}
+
+/** A day without exercise (core/energy.ts ACTIVITY_LEVELS): what it is, and an example. */
+export const DAY_LEVEL_NAMES: Record<ActivityLevel, string> = {
+  sedentary: 'Sitting most of the day', light: 'On your feet now and then', active: 'On your feet most of the day', heavy: 'Hard physical work',
+}
+export const DAY_LEVEL_NOTES: Record<ActivityLevel, string> = {
+  sedentary: 'Office, studying, driving; little walking.',
+  light: 'Some standing and walking: teaching, a shop, the housework.',
+  active: 'Standing and walking nearly all day: waiting tables, nursing, a warehouse.',
+  heavy: 'Building, farming, carrying loads.',
 }

@@ -6,7 +6,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const SCHEMA_VERSION = 4
+const SCHEMA_VERSION = 5
 
 export function openDb(dataDir, { file = 'openhealth.db' } = {}) {
   fs.mkdirSync(dataDir, { recursive: true })

@@ -79,7 +79,7 @@ export interface HcRead {
 /** A training session in Health Connect, with what it adds up over its time from every app. */
 export interface HcSession {
   id: string; start: number; end: number; type: number; sport: string; title: string; origin: string; clientRecordId: string | null
-  offsetS: number | null; kcal?: number; distanceM?: number; elevGainM?: number; hrAvg?: number; hrMax?: number
+  offsetS: number | null; kcal?: number; totalKcal?: number; distanceM?: number; elevGainM?: number; hrAvg?: number; hrMax?: number
 }
 
 interface HealthPlugin {
@@ -87,7 +87,7 @@ interface HealthPlugin {
   status(): Promise<{ available: 'yes' | 'update' | 'no'; granted: boolean; history: boolean; activity?: boolean }>
   requestAccess(): Promise<{ granted: boolean; history?: boolean; activity?: boolean }>
   /** Each day's steps and active energy, YYYY-MM-DD here. */
-  daily(o: { from: string; to: string }): Promise<{ days: { day: string; steps: number | null; activeKcal: number | null }[] }>
+  daily(o: { from: string; to: string }): Promise<{ days: { day: string; steps: number | null; activeKcal: number | null; totalKcal: number | null }[] }>
   read(o: { since: number }): Promise<HcRead>
   write(o: { measurements: { id: string; type: string; at: number; value: unknown; manual: boolean; device?: string | null }[] }): Promise<{ saved: number }>
   openSettings(): Promise<void>

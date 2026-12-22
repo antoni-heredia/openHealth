@@ -5,14 +5,14 @@ import { HttpError, json, readJson } from './http.js'
 import { checkProfilePatch, COMPOSITION_FIELDS, profileView } from '../core/profile.ts'
 import { withComposition } from '../core/composition.ts'
 
-const COLUMNS = { units: 'units', birthDate: 'birth_date', sex: 'sex', heightCm: 'height_cm', goalWeightKg: 'goal_weight_kg', compositionMethod: 'composition_method' }
+const COLUMNS = { units: 'units', birthDate: 'birth_date', sex: 'sex', heightCm: 'height_cm', goalWeightKg: 'goal_weight_kg', compositionMethod: 'composition_method', activityLevel: 'activity_level' }
 
 /** A profiles row as core/profile.ts's fields. */
 export function fieldsOf(row) {
   if (!row) return null
   return {
     units: row.units, birthDate: row.birth_date, sex: row.sex, heightCm: row.height_cm, goalWeightKg: row.goal_weight_kg,
-    compositionMethod: row.composition_method ?? 'xiaomi', updatedAt: row.updated_at,
+    compositionMethod: row.composition_method ?? 'xiaomi', activityLevel: row.activity_level ?? null, updatedAt: row.updated_at,
   }
 }
 

@@ -54,6 +54,8 @@ Where openHealth is going, in order. Version numbers are milestones, not dates.
 - [x] openGym's weigh-ins: a read-only `ogt_` token (Body weight at See), read on linking and every 6 hours
 - [x] Sessions from Health Connect (any app: openGym, openRunning, a watch) with kcal, distance, climb and heart rate,
       and each day's steps and active energy; the Activity tab and a card on Today. One session however it arrives
+- [x] Active and total energy a day: Health Connect's total, or basal × the day without exercise (asked in You) + the
+      sessions (docs/HEALTH.md#energy)
 - [ ] openGym's sessions through its link (Workouts at See): volume, sets, the routine
 - [ ] openSlope: an integration endpoint like openRunning's (`os_` token, the ski days with runs and vertical)
 - [ ] openRunning: its integration endpoint (`openrunning.activities.v1`, built in openRunning, with `kcal` as an

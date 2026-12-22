@@ -94,6 +94,29 @@ Zepp's numbers, give or take the last decimal.
 **Trends**: every measure (fat, muscle, water, visceral fat, bone) gets the same trend as the weight, and its change is
 shown against the reading about four weeks earlier.
 
+## Energy
+
+The Activity screen shows each day's **active** and **total** kilocalories (`core/energy.ts`). Health Connect's own
+numbers come first: an app that saves the total (a watch: basal + active, every app added up without counting twice)
+is shown as it is. When none saved it, openHealth estimates it, marked ≈:
+
+**total = basal metabolism × the day without exercise + the day's sessions**
+
+- **Basal metabolism**: the scale's, worked out from the fat-free mass by the chosen composition method (Katch–McArdle
+  for Wu and Sun), from a weigh-in in the 90 days before; otherwise Mifflin–St Jeor (1990) with the latest weight then,
+  the height, the age and the sex: 10·kg + 6.25·cm − 5·age + 5 (men) or − 161 (women).
+- **The day without exercise** (You → Your day, without exercise), as a physical activity level of FAO/WHO/UNU, *Human
+  energy requirements* (2004), whose ranges are sedentary 1.40–1.69, active 1.70–1.99 and vigorous 2.00–2.40; the low end
+  of each is taken, as the ranges already hold some leisure activity, and the exercise is added apart: sitting most of
+  the day 1.40 (the default), on your feet now and then 1.55, most of the day 1.70, hard physical work 1.90. These
+  levels include the thermic effect of food.
+- **The sessions**: their active kcal (as Health Connect added them up over each session). The steps are not added: a
+  day's ordinary walking is what the level already counts, and adding Health Connect's active energy too would count it
+  twice.
+
+Today's estimate is so far: the share of the day gone of the basal part, as Health Connect's total is. The week's
+averages are over the finished days. The active energy shown is Health Connect's, or the sessions' when it has none.
+
 ## Devices
 
 - **Blood-pressure monitors** with the standard Bluetooth Blood Pressure service (0x1810): each Blood Pressure

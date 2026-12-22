@@ -96,6 +96,8 @@ CREATE TABLE profiles (
   goal_weight_kg REAL,
   composition_method TEXT NOT NULL DEFAULT 'xiaomi'  -- how composition comes from the impedance (core/body.ts)
                  CHECK (composition_method IN ('xiaomi', 'wu2015', 'sun2003')),
+  activity_level TEXT                               -- a day without exercise (core/energy.ts), for the energy estimate
+                 CHECK (activity_level IN ('sedentary', 'light', 'active', 'heavy')),
   updated_at     INTEGER NOT NULL
 );
 
@@ -150,6 +152,7 @@ CREATE TABLE sessions (
   tz          TEXT,
   title       TEXT NOT NULL DEFAULT '',
   kcal        REAL,                               -- active energy
+  total_kcal  REAL,                               -- active + basal, when an app saved it (a watch)
   distance_m  REAL,
   elev_gain_m REAL,
   hr_avg      REAL,
@@ -173,6 +176,7 @@ CREATE TABLE daily_activity (
   day         TEXT NOT NULL,                      -- YYYY-MM-DD where the person was
   steps       INTEGER,
   active_kcal INTEGER,
+  total_kcal  INTEGER,                            -- basal + active, when an app saved it (otherwise core/energy.ts estimates it)
   updated_at  INTEGER NOT NULL,
   PRIMARY KEY (user_id, day)
 );

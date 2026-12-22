@@ -42,7 +42,7 @@ test('one session however many ways it arrives', () => {
 })
 
 test('a day of steps', () => {
-  assert.deepEqual(checkDaily({ day: '2026-12-22', steps: 9123.4, activeKcal: 455 }), { ok: true, d: { day: '2026-12-22', steps: 9123, activeKcal: 455 } })
+  assert.deepEqual(checkDaily({ day: '2026-12-22', steps: 9123.4, activeKcal: 455 }), { ok: true, d: { day: '2026-12-22', steps: 9123, activeKcal: 455, totalKcal: null } })
   assert.equal(checkDaily({ day: '22/12/2026' }).ok, false)
   assert.equal(checkDaily({ day: '2026-12-22', steps: -1 }).ok, false)
   assert.equal(shiftDay('2026-03-01', -1), '2026-02-28')
@@ -51,17 +51,19 @@ test('a day of steps', () => {
 
 test('the week: a session late in the evening counts on its own day where it was', () => {
   const s = (start: number, sport: Session['sport'], kcal: number | null): Session => ({
-    id: String(start), sport, start, end: start + 45 * 60_000, tz: 'Europe/Madrid', title: '', kcal, distanceM: null, elevGainM: null,
+    id: String(start), sport, start, end: start + 45 * 60_000, tz: 'Europe/Madrid', title: '', kcal, totalKcal: null, distanceM: null, elevGainM: null,
     hrAvg: null, hrMax: null, details: {}, source: 'healthconnect', sourceRef: String(start), origin: null, appRef: null, createdAt: 0, updatedAt: 0,
   })
   // 23:30 in Madrid on the 21st is the 21st, though it is already the 22nd nowhere but UTC+2 and beyond
   const late = Date.UTC(2026, 11, 21, 22, 30)
   const a = activitySummary([s(late, 'run', 400), s(Date.UTC(2026, 11, 22, 8), 'strength', null), s(Date.UTC(2026, 11, 10, 8), 'ride', 900)],
-    [{ day: '2026-12-22', steps: 4000, activeKcal: 200 }, { day: '2026-12-21', steps: 10000, activeKcal: 600 }], '2026-12-22', (at, tz) => dayOf(at, tz))
+    [{ day: '2026-12-22', steps: 4000, activeKcal: 200, totalKcal: null, totalEstimated: false, bmrKcal: null }, { day: '2026-12-21', steps: 10000, activeKcal: 600, totalKcal: 2500, totalEstimated: false, bmrKcal: null }], '2026-12-22', (at, tz) => dayOf(at, tz))
   assert.equal(a.today.sessions.length, 1)
   assert.equal(a.today.sessions[0].sport, 'strength')
   assert.equal(a.week.sessions, 2)
   assert.equal(a.week.minutes, 90)
   assert.equal(a.week.kcal, 400)
-  assert.equal(a.week.steps, 7000)
+  // Averages over the finished days: today is not over
+  assert.equal(a.week.steps, 10000)
+  assert.equal(a.week.totalKcal, 2500)
 })

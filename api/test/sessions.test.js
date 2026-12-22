@@ -105,9 +105,44 @@ test('days and the week, in the person\'s zone', async () => {
   assert.equal(a.week.sessions, 2)
   assert.equal(a.week.minutes, 120)
   assert.equal(a.week.kcal, 800)
-  assert.equal(a.week.steps, 10550)
+  // A day on average over the finished days: today is not over
+  assert.equal(a.week.steps, 12000)
+  assert.equal(a.week.activeKcal, 600)
   assert.deepEqual(a.week.bySport.map(x => x.sport).sort(), ['run', 'strength'])
   assert.equal((await as('/api/v1/activity?tz=Mars/Base')).status, 400)
+})
+
+test('energy: Health Connect\'s total, or basal × the day without exercise + the sessions', async () => {
+  const as = t.signedIn('hugo')
+  const dayAgo = n => new Date(Date.now() - n * 86400_000).toISOString().slice(0, 10)
+  const [d3, d2, d1] = [dayAgo(3), dayAgo(2), dayAgo(1)]
+  assert.equal((await as('/api/v1/profile', { method: 'PUT', body: { activityLevel: 'lazy' } })).status, 400)
+  await as('/api/v1/profile', { method: 'PUT', body: { sex: 'm', heightCm: 180, birthDate: '1986-05-10', activityLevel: 'light' } })
+  await as('/api/v1/measurements', { method: 'POST', body: { type: 'weight', at: Date.parse(d3 + 'T08:00:00Z'), value: { kg: 80 } } })
+  await as('/api/v1/daily', { method: 'PUT', body: { days: [{ day: d2, steps: 9000, activeKcal: 650, totalKcal: 2600 }, { day: d1, steps: 7000, activeKcal: 500 }] } })
+  const start = Date.parse(d1 + 'T10:00:00Z')
+  await post(as, [hc('gym', { sport: 'strength', start, end: start + H, kcal: 300 })])
+  const days = (await as(`/api/v1/daily?from=${d2}&to=${d1}&tz=UTC`)).body.days
+  const by = Object.fromEntries(days.map(d => [d.day, d]))
+  // Health Connect said it: as it is
+  assert.equal(by[d2].totalKcal, 2600)
+  assert.equal(by[d2].totalEstimated, false)
+  // Not said: Mifflin–St Jeor (10·80 + 6.25·180 − 5·age + 5) × 1.55 (light) + the gym's 300
+  const age = new Date(d1).getUTCFullYear() - 1986 - (d1.slice(5) < '05-10' ? 1 : 0)
+  const bmr = 10 * 80 + 6.25 * 180 - 5 * age + 5
+  assert.equal(by[d1].bmrKcal, Math.round(bmr))
+  assert.equal(by[d1].totalKcal, Math.round(Math.round(bmr) * 1.55 + 300))
+  assert.equal(by[d1].totalEstimated, true)
+  assert.equal(by[d1].activeKcal, 500)
+  // Without the zone: only what was stored
+  assert.equal((await as(`/api/v1/daily?from=${d2}&to=${d1}`)).body.days[0].totalEstimated, undefined)
+  // A weigh-in with the scale\'s basal metabolism takes over from the formula
+  await as('/api/v1/measurements', { method: 'POST', body: { type: 'weight', at: Date.parse(d3 + 'T09:00:00Z'), value: { kg: 80, bmrKcal: 1800 } } })
+  const a = (await as('/api/v1/activity?tz=UTC')).body
+  assert.deepEqual(a.bmr, { kcal: 1800, source: 'scale' })
+  assert.equal(a.activityLevel, 'light')
+  assert.equal(a.week.totalKcal, Math.round((2600 + Math.round(1800 * 1.55 + 300)) / 2))
+  assert.equal(a.week.totalEstimated, true)
 })
 
 test('nobody sees another person\'s sessions', async () => {

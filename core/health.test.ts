@@ -97,7 +97,7 @@ test('the summary', () => {
   const s = summarise([
     m('weight', T0, { kg: 82 }), m('weight', T0 + 9 * DAY, { kg: 81 }),
     m('bp', T0 + 9 * DAY, { sys: 142, dia: 88 }), m('resting_hr', T0 + 2 * DAY, { bpm: 52 }),
-  ], { units: 'metric', birthDate: null, sex: null, heightCm: 180, goalWeightKg: 78, compositionMethod: 'xiaomi', updatedAt: 0 }, now)
+  ], { units: 'metric', birthDate: null, sex: null, heightCm: 180, goalWeightKg: 78, compositionMethod: 'xiaomi', activityLevel: null, updatedAt: 0 }, now)
   assert.equal(s.weight?.latest.value.kg, 81)
   // Nine days apart: the level goes most of the way to the newer one
   assert.equal(s.weight?.trend, 81.39)

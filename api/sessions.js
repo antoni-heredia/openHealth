@@ -5,11 +5,12 @@ import crypto from 'node:crypto'
 import { HttpError, json, readJson } from './http.js'
 import { activitySummary, checkDaily, checkSession, isSport, shiftDay, sessionDecision, SPORTS } from '../core/sessions.ts'
 import { dayOf, validZone } from '../core/measurements.ts'
+import { bmrOn, energyFor } from '../core/energy.ts'
 
 const MAX_BATCH = 500
 const DAY = 86400_000
 
-export function createSessions({ db, auth }) {
+export function createSessions({ db, auth, profile }) {
   const q = {
     byId: db.prepare('SELECT * FROM sessions WHERE id = ?'),
     mine: db.prepare('SELECT * FROM sessions WHERE id = ? AND user_id = ? AND deleted_at IS NULL'),
@@ -17,25 +18,29 @@ export function createSessions({ db, auth }) {
     byApp: db.prepare('SELECT * FROM sessions WHERE user_id = ? AND app_ref = ? AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 1'),
     near: db.prepare(`SELECT * FROM sessions WHERE user_id = ? AND deleted_at IS NULL AND origin IS ? AND sport = ? AND start_at BETWEEN ? AND ?
       ORDER BY abs(start_at - ?) LIMIT 1`),
-    insert: db.prepare(`INSERT INTO sessions (id, user_id, sport, start_at, end_at, tz, title, kcal, distance_m, elev_gain_m, hr_avg, hr_max,
-      details, source, source_ref, origin, app_ref, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
-    update: db.prepare(`UPDATE sessions SET sport = ?, start_at = ?, end_at = ?, tz = ?, title = ?, kcal = ?, distance_m = ?, elev_gain_m = ?,
+    insert: db.prepare(`INSERT INTO sessions (id, user_id, sport, start_at, end_at, tz, title, kcal, total_kcal, distance_m, elev_gain_m, hr_avg, hr_max,
+      details, source, source_ref, origin, app_ref, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+    update: db.prepare(`UPDATE sessions SET sport = ?, start_at = ?, end_at = ?, tz = ?, title = ?, kcal = ?, total_kcal = ?, distance_m = ?, elev_gain_m = ?,
       hr_avg = ?, hr_max = ?, details = ?, origin = ?, app_ref = ?, updated_at = ? WHERE id = ?`),
     remove: db.prepare('UPDATE sessions SET deleted_at = ?, updated_at = ? WHERE id = ? AND user_id = ? AND deleted_at IS NULL'),
     restore: db.prepare('UPDATE sessions SET deleted_at = NULL, updated_at = ? WHERE id = ? AND user_id = ? AND deleted_at IS NOT NULL'),
     inWindow: db.prepare(`SELECT id, source_ref FROM sessions WHERE user_id = ? AND source = ? AND deleted_at IS NULL AND start_at BETWEEN ? AND ?`),
-    putDay: db.prepare(`INSERT INTO daily_activity (user_id, day, steps, active_kcal, updated_at) VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT (user_id, day) DO UPDATE SET steps = excluded.steps, active_kcal = excluded.active_kcal, updated_at = excluded.updated_at`),
+    putDay: db.prepare(`INSERT INTO daily_activity (user_id, day, steps, active_kcal, total_kcal, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT (user_id, day) DO UPDATE SET steps = excluded.steps, active_kcal = excluded.active_kcal, total_kcal = excluded.total_kcal,
+      updated_at = excluded.updated_at`),
+    inRange: db.prepare('SELECT * FROM sessions WHERE user_id = ? AND deleted_at IS NULL AND start_at BETWEEN ? AND ?'),
+    weighIns: db.prepare("SELECT type, at, value FROM measurements WHERE user_id = ? AND type = 'weight' AND deleted_at IS NULL ORDER BY at"),
     days: db.prepare('SELECT * FROM daily_activity WHERE user_id = ? AND day BETWEEN ? AND ? ORDER BY day'),
     recent: db.prepare('SELECT * FROM sessions WHERE user_id = ? AND deleted_at IS NULL AND start_at >= ? ORDER BY start_at'),
   }
 
   const view = r => ({
-    id: r.id, sport: r.sport, start: r.start_at, end: r.end_at, tz: r.tz, title: r.title, kcal: r.kcal, distanceM: r.distance_m,
+    id: r.id, sport: r.sport, start: r.start_at, end: r.end_at, tz: r.tz, title: r.title, kcal: r.kcal, totalKcal: r.total_kcal, distanceM: r.distance_m,
     elevGainM: r.elev_gain_m, hrAvg: r.hr_avg, hrMax: r.hr_max, details: JSON.parse(r.details), source: r.source, sourceRef: r.source_ref,
     origin: r.origin, appRef: r.app_ref, createdAt: r.created_at, updatedAt: r.updated_at,
   })
-  const dayView = r => ({ day: r.day, steps: r.steps, activeKcal: r.active_kcal, updatedAt: r.updated_at })
+  const dayView = r => ({ day: r.day, steps: r.steps, activeKcal: r.active_kcal, totalKcal: r.total_kcal, updatedAt: r.updated_at })
+  const weighIns = userId => q.weighIns.all(userId).map(r => ({ type: r.type, at: r.at, value: JSON.parse(r.value) }))
   const kept = r => r && { ...view(r), deletedAt: r.deleted_at }
 
   /** One checked session: inserted, updated, or left (core/sessions.ts sessionDecision). Answers [row, created]. */
@@ -55,14 +60,14 @@ export function createSessions({ db, auth }) {
     if (d.action === 'exists' || d.action === 'skip') return [q.byId.get(d.id), false]
     if (d.action === 'update') {
       const r = q.byId.get(d.id)
-      const before = JSON.stringify([r.sport, r.start_at, r.end_at, r.tz, r.title, r.kcal, r.distance_m, r.elev_gain_m, r.hr_avg, r.hr_max, r.details, r.origin, r.app_ref])
-      const after = [s.sport, s.start, s.end, s.tz, s.title, s.kcal, s.distanceM, s.elevGainM, s.hrAvg, s.hrMax, JSON.stringify(s.details), s.origin, s.appRef]
+      const before = JSON.stringify([r.sport, r.start_at, r.end_at, r.tz, r.title, r.kcal, r.total_kcal, r.distance_m, r.elev_gain_m, r.hr_avg, r.hr_max, r.details, r.origin, r.app_ref])
+      const after = [s.sport, s.start, s.end, s.tz, s.title, s.kcal, s.totalKcal, s.distanceM, s.elevGainM, s.hrAvg, s.hrMax, JSON.stringify(s.details), s.origin, s.appRef]
       if (JSON.stringify(after) !== before) q.update.run(...after, now, d.id)
       return [q.byId.get(d.id), false]
     }
     if (d.supersede) q.remove.run(now, now, d.supersede, userId)
     const id = s.id ?? crypto.randomUUID()
-    q.insert.run(id, userId, s.sport, s.start, s.end, s.tz, s.title, s.kcal, s.distanceM, s.elevGainM, s.hrAvg, s.hrMax,
+    q.insert.run(id, userId, s.sport, s.start, s.end, s.tz, s.title, s.kcal, s.totalKcal, s.distanceM, s.elevGainM, s.hrAvg, s.hrMax,
       JSON.stringify(s.details), s.source, s.sourceRef, s.origin, s.appRef, now, now)
     return [q.byId.get(id), true]
   }
@@ -157,7 +162,7 @@ export function createSessions({ db, auth }) {
       json(res, 200, { restored })
     },
 
-    // { days: [{ day, steps, activeKcal }] }: what Health Connect added up, the latest wins
+    // { days: [{ day, steps, activeKcal, totalKcal }] }: what Health Connect added up, the latest wins
     'PUT /api/v1/daily': async (req, res) => {
       const user = auth.requireUser(req)
       const body = await readJson(req, 1024 * 1024)
@@ -168,17 +173,23 @@ export function createSessions({ db, auth }) {
         return r.d
       })
       const now = Date.now()
-      db.tx(() => days.forEach(d => q.putDay.run(user.id, d.day, d.steps, d.activeKcal, now)))
+      db.tx(() => days.forEach(d => q.putDay.run(user.id, d.day, d.steps, d.activeKcal, d.totalKcal, now)))
       json(res, 200, { saved: days.length })
     },
 
-    // ?from=YYYY-MM-DD&to=YYYY-MM-DD
+    // ?from=YYYY-MM-DD&to=YYYY-MM-DD&tz=<zone>: what was stored, and with a zone each day's energy (core/energy.ts)
     'GET /api/v1/daily': async (req, res, _p, url) => {
       const user = auth.requireUser(req)
       const from = url.searchParams.get('from') ?? '1990-01-01'
       const to = url.searchParams.get('to') ?? '9999-12-31'
       if (![from, to].every(d => /^\d{4}-\d{2}-\d{2}$/.test(d))) throw new HttpError(400, 'invalid', 'from and to are YYYY-MM-DD')
-      json(res, 200, { days: q.days.all(user.id, from, to).map(dayView) })
+      const tz = url.searchParams.get('tz')
+      const stored = q.days.all(user.id, from, to).map(dayView)
+      if (!tz) return json(res, 200, { days: stored })
+      if (!validZone(tz)) throw new HttpError(400, 'invalid', 'tz must be an IANA time zone')
+      const span = [Date.parse(from + 'T00:00:00Z') - DAY, Math.min(Date.parse(to + 'T23:59:59Z') + DAY, 8.64e15)]
+      const sessions = q.inRange.all(user.id, ...span).map(view)
+      json(res, 200, { days: energyFor(stored, sessions, weighIns(user.id), profile.fields(user.id), tz, Date.now(), { from, to }) })
     },
 
     // Today and the last 7 days (core/sessions.ts activitySummary), in the person's zone: ?tz=Europe/Madrid
@@ -189,8 +200,11 @@ export function createSessions({ db, auth }) {
       const now = Date.now()
       const today = dayOf(now, tz)
       const sessions = q.recent.all(user.id, now - 9 * DAY).map(view)
-      const days = q.days.all(user.id, shiftDay(today, -7), today).map(dayView)
-      json(res, 200, activitySummary(sessions, days, today, (at, z) => dayOf(at, z || tz)))
+      const p = profile.fields(user.id)
+      const w = weighIns(user.id)
+      const range = { from: shiftDay(today, -7), to: today }
+      const days = energyFor(q.days.all(user.id, range.from, range.to).map(dayView), sessions, w, p, tz, now, range)
+      json(res, 200, activitySummary(sessions, days, today, (at, z) => dayOf(at, z || tz), { bmr: bmrOn(now, w, p), activityLevel: p.activityLevel }))
     },
   }
   return { routes, saveMany, view }
