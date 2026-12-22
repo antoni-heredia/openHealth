@@ -1,4 +1,4 @@
-// The signed-in app: four tabs and the screens behind them. Signed out: the sign-in screen.
+// The signed-in app: five tabs and the screens behind them. Signed out: the sign-in screen.
 
 import { useEffect, useMemo, useState } from 'react'
 import { api, type Profile, type User } from './api.ts'
@@ -11,6 +11,7 @@ import { SignIn } from './views/SignIn.tsx'
 import { Today } from './views/Today.tsx'
 import { Pressure, Weight } from './views/History.tsx'
 import { You } from './views/You.tsx'
+import { Activity } from './views/Activity.tsx'
 import { Pair, Welcome } from './views/Pair.tsx'
 import { forgetToken, isNative, mode } from './lib/native.ts'
 import { flushQueue, healthSync } from './lib/devices.ts'
@@ -19,6 +20,7 @@ const TABS = [
   { path: '/', label: 'Today', icon: Icon.health },
   { path: '/weight', label: 'Weight', icon: Icon.scale },
   { path: '/pressure', label: 'Pressure', icon: Icon.pressure },
+  { path: '/activity', label: 'Activity', icon: Icon.activity },
   { path: '/you', label: 'You', icon: Icon.user },
 ]
 
@@ -42,6 +44,7 @@ function Routes() {
   if (path === '/') return <Today />
   if (path === '/weight') return <Weight />
   if (path === '/pressure') return <Pressure />
+  if (path === '/activity') return <Activity />
   if (path === '/you') return <You />
   if (path === '/you/connect') return <Connect />
   return <Redirect to="/" />

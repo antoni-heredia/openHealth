@@ -28,7 +28,7 @@ type Range = '30' | '90' | '365' | 'all' | 'dates'
 const INK: Record<Metric, Ink> = { kg: 'weight', fatPct: 'fat', muscleKg: 'muscle', waterPct: 'water', visceralFat: 'visceral', boneKg: 'bone' }
 
 /** "22 Sep – 21 Dec 2026": the range a card shows. */
-function rangeText(from: number, to: number) {
+export function rangeText(from: number, to: number) {
   const f = (ms: number, y: boolean) => new Date(ms).toLocaleDateString(lang, { day: 'numeric', month: 'short', ...(y ? { year: 'numeric' } : {}) })
   return `${f(from, new Date(from).getFullYear() !== new Date(to).getFullYear())} – ${f(to, true)}`
 }
@@ -49,7 +49,7 @@ const endOf = (d: string) => new Date(d + 'T23:59:59.999').getTime()
  * The range a screen shows: the last month, three, a year, everything, or dates of your own (kept per screen, on this
  * device). Answers from (undefined: from the start), to, its name for a share card, and the chips to change it.
  */
-function useRange(screen: string, dflt: Range) {
+export function useRange(screen: string, dflt: Range) {
   const key = `oh.range.${screen}`
   const kept = (() => { try { return JSON.parse(localStorage.getItem(key) || 'null') } catch { return null } })()
   const [range, setRangeState] = useState<Range>(kept?.range ?? dflt)

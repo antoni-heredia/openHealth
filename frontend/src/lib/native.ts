@@ -72,11 +72,22 @@ export interface HcRead {
   bp: (HcRecord & { sys: number; dia: number })[]
   restingHr: (HcRecord & { bpm: number })[]
   spo2: (HcRecord & { pct: number })[]
+  /** Missing without the permission (an empty list would mean none are left). */
+  sessions?: HcSession[]
+}
+
+/** A training session in Health Connect, with what it adds up over its time from every app. */
+export interface HcSession {
+  id: string; start: number; end: number; type: number; sport: string; title: string; origin: string; clientRecordId: string | null
+  offsetS: number | null; kcal?: number; distanceM?: number; elevGainM?: number; hrAvg?: number; hrMax?: number
 }
 
 interface HealthPlugin {
-  status(): Promise<{ available: 'yes' | 'update' | 'no'; granted: boolean; history: boolean }>
-  requestAccess(): Promise<{ granted: boolean; history?: boolean }>
+  /** activity: sessions, steps and active energy may be read (optional permissions). */
+  status(): Promise<{ available: 'yes' | 'update' | 'no'; granted: boolean; history: boolean; activity?: boolean }>
+  requestAccess(): Promise<{ granted: boolean; history?: boolean; activity?: boolean }>
+  /** Each day's steps and active energy, YYYY-MM-DD here. */
+  daily(o: { from: string; to: string }): Promise<{ days: { day: string; steps: number | null; activeKcal: number | null }[] }>
   read(o: { since: number }): Promise<HcRead>
   write(o: { measurements: { id: string; type: string; at: number; value: unknown; manual: boolean; device?: string | null }[] }): Promise<{ saved: number }>
   openSettings(): Promise<void>

@@ -9,6 +9,7 @@ import { HttpError, json, router } from './http.js'
 import { createAuth } from './auth.js'
 import { createProfile } from './profile.js'
 import { createMeasurements } from './measurements.js'
+import { createSessions } from './sessions.js'
 import { createLinks } from './links.js'
 import { createImports } from './imports.js'
 import { createRecovery } from './recovery.js'
@@ -26,6 +27,7 @@ export function createApp(config = loadConfig(), { db = openDb(config.dataDir), 
   const passkeys = createPasskeys({ db, config, auth })
   const passwords = createPasswords({ db, config, auth })
   const measurements = createMeasurements({ db, auth, profile })
+  const sessions = createSessions({ db, auth })
   const imports = createImports({ db, auth })
   const links = createLinks({ db, auth, measurements, ...(fetch ? { fetch } : {}) })
 
@@ -39,6 +41,7 @@ export function createApp(config = loadConfig(), { db = openDb(config.dataDir), 
     ...passwords.routes,
     ...profile.routes,
     ...measurements.routes,
+    ...sessions.routes,
     ...links.routes,
     ...imports.routes,
   }

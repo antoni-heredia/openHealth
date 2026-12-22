@@ -7,7 +7,13 @@ import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.HealthConnectFeatures
 import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.permission.HealthPermission
+import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
 import androidx.health.connect.client.records.BloodPressureRecord
+import androidx.health.connect.client.records.DistanceRecord
+import androidx.health.connect.client.records.ElevationGainedRecord
+import androidx.health.connect.client.records.ExerciseSessionRecord
+import androidx.health.connect.client.records.HeartRateRecord
+import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.BodyFatRecord
 import androidx.health.connect.client.records.OxygenSaturationRecord
 import androidx.health.connect.client.records.Record
@@ -15,6 +21,9 @@ import androidx.health.connect.client.records.RestingHeartRateRecord
 import androidx.health.connect.client.records.WeightRecord
 import androidx.health.connect.client.records.metadata.Device
 import androidx.health.connect.client.records.metadata.Metadata
+import androidx.health.connect.client.aggregate.AggregateMetric
+import androidx.health.connect.client.request.AggregateGroupByPeriodRequest
+import androidx.health.connect.client.request.AggregateRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import androidx.health.connect.client.units.Mass
@@ -33,6 +42,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.time.Instant
+import java.time.LocalDate
+import java.time.Period
 import java.time.ZoneId
 import kotlin.reflect.KClass
 
@@ -40,7 +51,9 @@ import kotlin.reflect.KClass
  * Health Connect, Android's health store. In: the body readings other apps saved (a scale's app, a watch, openScale).
  * Out: what openHealth read from the scale and the monitor, so other apps (openGym, openNutrition) see it. Every record
  * written carries the reading's id ("openhealth-<id>-<kind>"): writing it again changes nothing. Records this app wrote
- * are never read back in.
+ * are never read back in. Also in: training sessions (any app's: openGym, openRunning, a watch) and each day's steps
+ * and active energy, as Health Connect adds them up from every app without counting twice. Those need their own
+ * permissions (ACTIVITY), asked for with the others but optional: the body readings work without them.
  */
 @CapacitorPlugin(name = "Health")
 class HealthPlugin : Plugin() {
@@ -55,6 +68,33 @@ class HealthPlugin : Plugin() {
             HealthPermission.getReadPermission(RestingHeartRateRecord::class),
             HealthPermission.getReadPermission(OxygenSaturationRecord::class),
         )
+
+        /** Sessions, steps and active energy (v0.3): asked for too, but the app works without them. */
+        val ACTIVITY = setOf(
+            HealthPermission.getReadPermission(ExerciseSessionRecord::class),
+            HealthPermission.getReadPermission(StepsRecord::class),
+            HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class),
+            HealthPermission.getReadPermission(DistanceRecord::class),
+            HealthPermission.getReadPermission(ElevationGainedRecord::class),
+            HealthPermission.getReadPermission(HeartRateRecord::class),
+        )
+
+        /** Health Connect's kind of exercise as core/sessions.ts's sports. */
+        fun sportOf(type: Int): String = when (type) {
+            ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING, ExerciseSessionRecord.EXERCISE_TYPE_WEIGHTLIFTING,
+            ExerciseSessionRecord.EXERCISE_TYPE_CALISTHENICS -> "strength"
+            ExerciseSessionRecord.EXERCISE_TYPE_RUNNING, ExerciseSessionRecord.EXERCISE_TYPE_RUNNING_TREADMILL -> "run"
+            ExerciseSessionRecord.EXERCISE_TYPE_WALKING -> "walk"
+            ExerciseSessionRecord.EXERCISE_TYPE_HIKING -> "hike"
+            ExerciseSessionRecord.EXERCISE_TYPE_BIKING, ExerciseSessionRecord.EXERCISE_TYPE_BIKING_STATIONARY -> "ride"
+            ExerciseSessionRecord.EXERCISE_TYPE_SWIMMING_POOL, ExerciseSessionRecord.EXERCISE_TYPE_SWIMMING_OPEN_WATER -> "swim"
+            ExerciseSessionRecord.EXERCISE_TYPE_SKIING -> "ski"
+            ExerciseSessionRecord.EXERCISE_TYPE_SNOWBOARDING -> "snowboard"
+            ExerciseSessionRecord.EXERCISE_TYPE_YOGA, ExerciseSessionRecord.EXERCISE_TYPE_PILATES, ExerciseSessionRecord.EXERCISE_TYPE_STRETCHING -> "yoga"
+            ExerciseSessionRecord.EXERCISE_TYPE_HIGH_INTENSITY_INTERVAL_TRAINING, ExerciseSessionRecord.EXERCISE_TYPE_BOOT_CAMP -> "hiit"
+            ExerciseSessionRecord.EXERCISE_TYPE_ROWING, ExerciseSessionRecord.EXERCISE_TYPE_ROWING_MACHINE -> "row"
+            else -> "other"
+        }
 
         /** Records older than 30 days before access was given need this one too (asked for when the phone has it). */
         const val HISTORY = HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY
@@ -95,9 +135,9 @@ class HealthPlugin : Plugin() {
         client().features.getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_HISTORY) == HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
     }.getOrDefault(false)
 
-    private fun asked() = if (historyAvailable()) PERMISSIONS + HISTORY else PERMISSIONS
+    private fun asked() = PERMISSIONS + ACTIVITY + (if (historyAvailable()) setOf(HISTORY) else emptySet())
 
-    /** { available: 'yes' | 'update' | 'no', granted, history: whether records older than 30 days can be read } */
+    /** { available: 'yes' | 'update' | 'no', granted, history: whether records older than 30 days can be read, activity } */
     @PluginMethod
     fun status(call: PluginCall) {
         val available = when (HealthConnectClient.getSdkStatus(context)) {
@@ -105,10 +145,10 @@ class HealthPlugin : Plugin() {
             HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED -> "update"
             else -> "no"
         }
-        if (available != "yes") return call.resolve(JSObject().put("available", available).put("granted", false).put("history", false))
+        if (available != "yes") return call.resolve(JSObject().put("available", available).put("granted", false).put("history", false).put("activity", false))
         scope.launch {
             val got = runCatching { client().permissionController.getGrantedPermissions() }.getOrDefault(emptySet())
-            call.resolve(JSObject().put("available", available).put("granted", got.containsAll(PERMISSIONS)).put("history", HISTORY in got))
+            call.resolve(JSObject().put("available", available).put("granted", got.containsAll(PERMISSIONS)).put("history", HISTORY in got).put("activity", got.containsAll(ACTIVITY)))
         }
     }
 
@@ -122,7 +162,7 @@ class HealthPlugin : Plugin() {
     @ActivityCallback
     private fun accessResult(call: PluginCall, result: ActivityResult) {
         val got = PermissionController.createRequestPermissionResultContract().parseResult(result.resultCode, result.data)
-        call.resolve(JSObject().put("granted", got.containsAll(PERMISSIONS)).put("history", HISTORY in got))
+        call.resolve(JSObject().put("granted", got.containsAll(PERMISSIONS)).put("history", HISTORY in got).put("activity", got.containsAll(ACTIVITY)))
     }
 
     private suspend fun <T : Record> readAll(type: KClass<T>, since: Instant): List<T> {
@@ -140,7 +180,7 @@ class HealthPlugin : Plugin() {
     private fun base(r: Record, at: Instant) = JSObject().put("id", r.metadata.id).put("at", at.toEpochMilli())
         .put("origin", r.metadata.dataOrigin.packageName).put("device", r.metadata.device?.model ?: JSONObject.NULL)
 
-    /** { since }: what other apps saved from then on → { weight, fat, bp, restingHr, spo2 }, each a list. */
+    /** { since }: what other apps saved from then on → { weight, fat, bp, restingHr, spo2, sessions }, each a list (sessions only with its permission). */
     @PluginMethod
     fun read(call: PluginCall) {
         if (!available()) return call.reject("Health Connect is not available")
@@ -155,7 +195,79 @@ class HealthPlugin : Plugin() {
                 }))
                 out.put("restingHr", JSArray(readAll(RestingHeartRateRecord::class, since).map { base(it, it.time).put("bpm", it.beatsPerMinute) }))
                 out.put("spo2", JSArray(readAll(OxygenSaturationRecord::class, since).map { base(it, it.time).put("pct", it.percentage.value) }))
+                // Left out without its permission: an empty list would say they were all deleted
+                sessions(since)?.let { out.put("sessions", JSArray(it)) }
                 call.resolve(out)
+            } catch (e: SecurityException) {
+                call.reject("permission", "permission", e)
+            } catch (e: Exception) {
+                call.reject(e.message ?: "could not read", e)
+            }
+        }
+    }
+
+    private suspend fun granted() = runCatching { client().permissionController.getGrantedPermissions() }.getOrDefault(emptySet())
+
+    /**
+     * Every session from then on, with what Health Connect adds up over its time from every app (a watch's heart rate
+     * and distance for openGym's workout): active energy, distance, climb, heart rate. A metric without its
+     * permission is left out; no session permission, null.
+     */
+    private suspend fun sessions(since: Instant): List<JSObject>? {
+        val got = granted()
+        if (HealthPermission.getReadPermission(ExerciseSessionRecord::class) !in got) return null
+        val metrics = buildSet<AggregateMetric<*>> {
+            if (HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class) in got) add(ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL)
+            if (HealthPermission.getReadPermission(DistanceRecord::class) in got) add(DistanceRecord.DISTANCE_TOTAL)
+            if (HealthPermission.getReadPermission(ElevationGainedRecord::class) in got) add(ElevationGainedRecord.ELEVATION_GAINED_TOTAL)
+            if (HealthPermission.getReadPermission(HeartRateRecord::class) in got) { add(HeartRateRecord.BPM_AVG); add(HeartRateRecord.BPM_MAX) }
+        }
+        return readAll(ExerciseSessionRecord::class, since).map { s ->
+            val o = JSObject().put("id", s.metadata.id).put("start", s.startTime.toEpochMilli()).put("end", s.endTime.toEpochMilli())
+                .put("type", s.exerciseType).put("sport", sportOf(s.exerciseType)).put("title", s.title ?: "")
+                .put("origin", s.metadata.dataOrigin.packageName).put("clientRecordId", s.metadata.clientRecordId ?: JSONObject.NULL)
+                .put("offsetS", s.startZoneOffset?.totalSeconds ?: JSONObject.NULL)
+            if (metrics.isNotEmpty()) runCatching {
+                val a = client().aggregate(AggregateRequest(metrics, TimeRangeFilter.between(s.startTime, s.endTime)))
+                a[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.let { o.put("kcal", it.inKilocalories) }
+                a[DistanceRecord.DISTANCE_TOTAL]?.let { o.put("distanceM", it.inMeters) }
+                a[ElevationGainedRecord.ELEVATION_GAINED_TOTAL]?.let { o.put("elevGainM", it.inMeters) }
+                a[HeartRateRecord.BPM_AVG]?.let { o.put("hrAvg", it) }
+                a[HeartRateRecord.BPM_MAX]?.let { o.put("hrMax", it) }
+            }
+            o
+        }
+    }
+
+    /** { from, to } (YYYY-MM-DD, here): each day's steps and active energy → { days: [{ day, steps, activeKcal }] }. */
+    @PluginMethod
+    fun daily(call: PluginCall) {
+        if (!available()) return call.reject("Health Connect is not available")
+        val from = runCatching { LocalDate.parse(call.getString("from")) }.getOrNull() ?: return call.reject("from missing")
+        val to = runCatching { LocalDate.parse(call.getString("to")) }.getOrNull() ?: return call.reject("to missing")
+        scope.launch {
+            try {
+                val got = granted()
+                val metrics = buildSet<AggregateMetric<*>> {
+                    if (HealthPermission.getReadPermission(StepsRecord::class) in got) add(StepsRecord.COUNT_TOTAL)
+                    if (HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class) in got) add(ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL)
+                }
+                val days = JSArray()
+                // A few months a request: each day is a bucket
+                var start = from
+                while (metrics.isNotEmpty() && !start.isAfter(to)) {
+                    val end = minOf(start.plusDays(90), to.plusDays(1))
+                    val groups = client().aggregateGroupByPeriod(AggregateGroupByPeriodRequest(metrics,
+                        TimeRangeFilter.between(start.atStartOfDay(), end.atStartOfDay()), Period.ofDays(1)))
+                    for (g in groups) {
+                        val steps = g.result[StepsRecord.COUNT_TOTAL]
+                        val kcal = g.result[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.inKilocalories
+                        if (steps == null && kcal == null) continue
+                        days.put(JSObject().put("day", g.startTime.toLocalDate().toString()).put("steps", steps ?: JSONObject.NULL).put("activeKcal", kcal ?: JSONObject.NULL))
+                    }
+                    start = end
+                }
+                call.resolve(JSObject().put("days", days))
             } catch (e: SecurityException) {
                 call.reject("permission", "permission", e)
             } catch (e: Exception) {

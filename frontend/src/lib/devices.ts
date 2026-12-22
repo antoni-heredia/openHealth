@@ -4,11 +4,12 @@
 
 import type { PluginListenerHandle } from '@capacitor/core'
 import { ApiError, localApi, serverApi, type Profile } from '../api.ts'
-import { checkMeasurement, type BpValue, type WeightValue } from '../../../core/measurements.ts'
+import { checkMeasurement, dayOf, type BpValue, type WeightValue } from '../../../core/measurements.ts'
+import { appRefOf, checkDaily, checkSession, isSport, type SessionInput } from '../../../core/sessions.ts'
 import { currentTimeBytes, deviceTimeToMs, hexBytes, bytesHex, parseBloodPressure, type BpReading } from '../../../core/gatt.ts'
 import { MI_NAMES, MiWeighInTracker, miSourceRef, parseMiAdvert, type MiWeighIn } from '../../../core/xiaomi.ts'
 import { withComposition } from '../../../core/composition.ts'
-import { Ble, dequeue, enqueue, Health, mode, phoneSettings, queued, setPhoneSettings, type MonitorEvent, type Queued } from './native.ts'
+import { Ble, dequeue, enqueue, Health, mode, phoneSettings, queued, setPhoneSettings, type HcSession, type MonitorEvent, type Queued } from './native.ts'
 
 const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone
 
@@ -160,8 +161,47 @@ export async function healthSync({ full = false } = {}): Promise<number> {
     if (mode() === 'local') created += (await localApi.addMeasurements(part)).created
     else created += (await serverApi.addMeasurements(part)).created
   }
+  created += await healthActivity(raw.sessions, since)
   // A day of margin: records saved late by their app are read again (and skipped if already here)
   setPhoneSettings({ healthSince: Date.now() - DAY, healthHistory: true })
+  return created
+}
+
+const apiHere = () => (mode() === 'local' ? localApi : serverApi)
+
+/**
+ * Health Connect's training sessions (any app's: openGym, openRunning, a watch) and each day's steps and active
+ * energy. Sessions that were there from [since] on and are not any more were deleted there: they go here too. Answers
+ * how many sessions were new.
+ */
+async function healthActivity(raw: HcSession[] | undefined, since: number): Promise<number> {
+  let created = 0
+  const now = Date.now()
+  if (raw) {
+    const list: SessionInput[] = []
+    for (const x of raw) {
+      const s: SessionInput = {
+        sport: isSport(x.sport) ? x.sport : 'other', start: x.start, end: x.end, tz: tz(), title: (x.title || '').slice(0, 120),
+        kcal: x.kcal ?? null, distanceM: x.distanceM || null, elevGainM: x.elevGainM || null, hrAvg: x.hrAvg ?? null, hrMax: x.hrMax ?? null,
+        source: 'healthconnect', sourceRef: x.id, origin: x.origin, appRef: appRefOf(x.origin, x.clientRecordId),
+      }
+      if (checkSession(s, now).ok) list.push(s)
+    }
+    list.sort((a, b) => a.start - b.start)
+    // In batches, each with its own stretch of time, so what one batch lacks is not taken for deleted in another
+    let from = since
+    for (let i = 0; i === 0 || i < list.length; i += 500) {
+      const part = list.slice(i, i + 500)
+      const last = i + 500 >= list.length
+      const to = last ? now : part[part.length - 1].start
+      created += (await apiHere().addSessions(part, { source: 'healthconnect', from, to })).created
+      from = to + 1
+    }
+  }
+  // The days: the stretch read, or the whole history the first time
+  const read = await Health.daily({ from: dayOf(since || Date.UTC(2010, 0, 1), tz()), to: dayOf(now, tz()) }).catch(() => null)
+  const days = (read?.days ?? []).map(d => checkDaily(d)).flatMap(r => (r.ok ? [r.d] : []))
+  for (let i = 0; i < days.length; i += 2000) await apiHere().saveDaily(days.slice(i, i + 2000))
   return created
 }
 

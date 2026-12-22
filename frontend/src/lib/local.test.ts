@@ -46,6 +46,35 @@ describe('the phone on its own', () => {
   })
 })
 
+describe('sessions on the phone, as on the server', () => {
+  test('once each, Health Connect\'s copy and the app\'s, deletions there, the week', async () => {
+    const api = phone()
+    const now = Date.now()
+    const hc = (ref: string, start: number, over: object = {}) => ({ sport: 'run' as const, start, end: start + HOUR, source: 'healthconnect' as const, sourceRef: ref, origin: 'com.fitbit.FitbitMobile', kcal: 300, ...over })
+    expect((await api.addSessions([hc('a', now - 2 * HOUR), hc('b', now - 30 * HOUR)])).created).toBe(2)
+    expect((await api.addSessions([hc('a', now - 2 * HOUR, { title: 'Long run' })])).created).toBe(0)
+    expect((await api.sessions()).sessions.map(s => s.title)).toEqual(['Long run', ''])
+    // An app that wrote the same one twice
+    expect((await api.addSessions([hc('a2', now - 2 * HOUR + 30_000)])).created).toBe(0)
+    // openGym's copy in Health Connect, then the same workout from openGym's own link
+    const og = { sport: 'strength' as const, start: now - 50 * HOUR, end: now - 49 * HOUR, origin: 'ch.duartesantos.opengym', appRef: 'opengym:w-9' }
+    await api.addSessions([{ ...og, source: 'healthconnect', sourceRef: 'hc-9' }])
+    await api.addSessions([{ ...og, source: 'opengym', sourceRef: 'w-9', origin: null }])
+    expect((await api.sessions({ sport: 'strength' })).sessions.map(s => s.source)).toEqual(['opengym'])
+    // b went away in Health Connect
+    expect((await api.addSessions([hc('a', now - 2 * HOUR, { title: 'Long run' })], { source: 'healthconnect', from: now - 40 * HOUR, to: now })).pruned).toBe(1)
+    const gone = await api.deleteSessions([(await api.sessions({ sport: 'run' })).sessions[0].id])
+    expect(gone.deleted).toHaveLength(1)
+    expect((await api.restoreSessions(gone.deleted)).restored).toBe(1)
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'UTC' }).format(now)
+    await api.saveDaily([{ day: today, steps: 8000, activeKcal: 400 }])
+    const a = await api.activity('UTC')
+    expect(a.today.steps).toBe(8000)
+    expect(a.week.sessions).toBe(2) // the run, and the workout two days ago
+    await expect(api.addSessions([hc('z', now, { sport: 'quidditch' })])).rejects.toBeInstanceOf(ApiError)
+  })
+})
+
 describe('moving between the phone and a server', () => {
   let t: any
   let server: Api
@@ -75,10 +104,22 @@ describe('moving between the phone and a server', () => {
     const there = (await server.measurements({ limit: 1000 })).measurements.map(m => m.id).sort()
     expect(there).toEqual(mine)
 
+    // Sessions and days go too, with their ids, once
+    await p.addSessions([{ sport: 'ride', start: now - 5 * HOUR, end: now - 4 * HOUR, source: 'healthconnect', sourceRef: 'hc-r', kcal: 500 }])
+    await p.saveDaily([{ day: '2026-12-01', steps: 9000, activeKcal: 300 }])
+    await copyAll(p, server)
+    await copyAll(p, server)
+    const s = (await server.sessions()).sessions
+    expect(s).toHaveLength(1)
+    expect(s[0].id).toBe((await p.sessions()).sessions[0].id)
+    expect((await server.daily('2026-12-01', '2026-12-01')).days[0].steps).toBe(9000)
+
     // Back to a fresh phone (disconnecting)
     const q = phone()
     expect((await copyAll(server, q)).readings).toBe(620)
     expect((await q.profile()).sex).toBe('m')
+    expect((await q.sessions()).sessions).toHaveLength(1)
+    expect((await q.daily()).days).toHaveLength(1)
   })
 
   test('the profile: empty fields filled, set ones only when newer', () => {

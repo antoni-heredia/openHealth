@@ -41,6 +41,32 @@ One reading of the body.
 | `resting_hr` | `bpm` |
 | `spo2` | `pct` |
 
+## sessions
+
+Training sessions (`core/sessions.ts`): gym, runs, rides, ski days, a watch's workouts. openHealth is not their owner:
+it keeps a summary — sport, start and end, title, active kcal, distance, climb, heart rate (average and maximum) and
+`details`, a small JSON of what only the session's own app knows (a workout's volume and sets, a ski day's runs and
+vertical). Sports: `strength`, `run`, `walk`, `hike`, `ride`, `swim`, `ski`, `snowboard`, `yoga`, `hiit`, `row`, `other`.
+
+Where one came from: `source` (`healthconnect`, or the app's own link: `opengym`, `openrunning`, `openslope`) and
+`source_ref` (its id there; the pair is unique), `origin` (the Android package that wrote it to Health Connect) and
+`app_ref`, the session in the app that owns it (`opengym:w-<id>`, `openrunning:<uuid>`, `openslope:<uuid>`, read from the
+Health Connect record's `clientRecordId`). The same session arriving twice is kept once (`sessionDecision`):
+
+- the same source and id: updated (edited in its app), unless it was deleted here — a deleted one never comes back;
+- the same `app_ref`: the app's own link wins over Health Connect's copy, which is marked deleted when the link's arrives;
+- the same app, the same sport, starting within 2 minutes: an app that wrote it twice, skipped.
+
+The phone reads Health Connect from the last read on (or everything, the first time and on `Import the whole
+history`); a Health Connect session that started in that stretch and is not there any more was deleted there, and goes
+here too (`prune`). Over each session Health Connect adds up kcal, distance, climb and heart rate from every app (a
+watch's heart rate for a workout logged in openGym), without counting a source twice.
+
+## daily_activity
+
+Each day's `steps` and `active_kcal` (YYYY-MM-DD where the person was), as Health Connect adds them up from every app.
+The latest read wins.
+
 ## links
 
 The sister apps openHealth reads, one row per person and app: `url` (https, a public name) and `token`, the other app's

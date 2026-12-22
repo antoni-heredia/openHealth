@@ -137,13 +137,53 @@ CREATE TRIGGER measurements_upd AFTER UPDATE ON measurements BEGIN
   INSERT INTO changes (user_id, measurement_id, at) VALUES (NEW.user_id, NEW.id, NEW.updated_at);
 END;
 
+-- ---------- Sessions and days ----------
+
+-- A training session (core/sessions.ts): gym, a run, a ski day, a watch's workout. A summary of it, from Health Connect
+-- or from the app that owns it (app_ref says which session there: the same one arriving both ways is kept once).
+CREATE TABLE sessions (
+  id          TEXT PRIMARY KEY,
+  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  sport       TEXT NOT NULL,                      -- strength, run, walk, hike, ride, swim, ski, snowboard, yoga, hiit, row, other
+  start_at    INTEGER NOT NULL,
+  end_at      INTEGER NOT NULL,
+  tz          TEXT,
+  title       TEXT NOT NULL DEFAULT '',
+  kcal        REAL,                               -- active energy
+  distance_m  REAL,
+  elev_gain_m REAL,
+  hr_avg      REAL,
+  hr_max      REAL,
+  details     TEXT NOT NULL DEFAULT '{}',         -- JSON, what only its app knows (a workout's volume, a ski day's runs)
+  source      TEXT NOT NULL CHECK (source IN ('healthconnect', 'opengym', 'openrunning', 'openslope', 'manual')),
+  source_ref  TEXT,                               -- the source's id: Health Connect's record id, the app's own
+  origin      TEXT,                               -- the Android package that wrote it to Health Connect
+  app_ref     TEXT,                               -- opengym:w-<id>, openrunning:<uuid>, openslope:<uuid>
+  created_at  INTEGER NOT NULL,
+  updated_at  INTEGER NOT NULL,
+  deleted_at  INTEGER                             -- tombstone: deleted here, or superseded by its app's own copy
+);
+CREATE UNIQUE INDEX sessions_source ON sessions (user_id, source, source_ref) WHERE source_ref IS NOT NULL;
+CREATE INDEX sessions_user ON sessions (user_id, start_at DESC) WHERE deleted_at IS NULL;
+CREATE INDEX sessions_app ON sessions (user_id, app_ref) WHERE app_ref IS NOT NULL;
+
+-- A day's steps and active energy, as Health Connect adds them up (every app, without counting twice).
+CREATE TABLE daily_activity (
+  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  day         TEXT NOT NULL,                      -- YYYY-MM-DD where the person was
+  steps       INTEGER,
+  active_kcal INTEGER,
+  updated_at  INTEGER NOT NULL,
+  PRIMARY KEY (user_id, day)
+);
+
 -- ---------- Links to the sister apps ----------
 
 -- The address and the scoped, read-only token openHealth reads another app with (openGym's ogt_ token). The token
 -- never leaves the server: not in an answer, not in a log.
 CREATE TABLE links (
   user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  app          TEXT NOT NULL CHECK (app IN ('opengym', 'openrunning', 'opennutrition')),
+  app          TEXT NOT NULL CHECK (app IN ('opengym', 'openrunning', 'openslope', 'opennutrition')),
   url          TEXT NOT NULL,
   token        TEXT NOT NULL,
   created_at   INTEGER NOT NULL,

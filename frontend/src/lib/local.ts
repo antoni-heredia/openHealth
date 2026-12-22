@@ -10,6 +10,8 @@ import { withComposition } from '../../../core/composition.ts'
 import type { WeightValue } from '../../../core/measurements.ts'
 import { checkMeasurement, isType, TYPES, type Measurement } from '../../../core/measurements.ts'
 import { summarise } from '../../../core/summary.ts'
+import { activitySummary, checkDaily, checkSession, isSport, sessionDecision, shiftDay, SPORTS, type DailyActivity, type Session } from '../../../core/sessions.ts'
+import { dayOf, validZone } from '../../../core/measurements.ts'
 
 /** Who uses a phone on its own: nobody to name. */
 export const LOCAL_USER: User = { id: 'local', handle: '', displayName: '', role: 'member' }
@@ -18,6 +20,9 @@ export const LOCAL_USER: User = { id: 'local', handle: '', displayName: '', role
 type Stored = Measurement & { deletedAt: number | null }
 
 type Handler = (p: Params, q: URLSearchParams, body: any) => Promise<unknown>
+
+/** A session as the phone keeps it: the server's view plus its tombstone. */
+type StoredSession = Session & { deletedAt: number | null }
 
 const fail = (status: number, code: string, message: string, field?: string) => new ApiError(status, code, message, field)
 const notFound = () => fail(404, 'not-found', 'no such reading')
@@ -44,6 +49,58 @@ export function createLocal(kv: Kv) {
     const s: Stored = { ...m, id: m.id ?? crypto.randomUUID(), createdAt: now, updatedAt: now, deletedAt: null }
     await kv.put('measurements', s.id, s)
     return [s, true]
+  }
+
+  const sessionView = ({ deletedAt: _, ...s }: StoredSession): Session => s
+  const liveSessions = async () => (await kv.all<StoredSession>('sessions')).filter(s => !s.deletedAt)
+
+  /** As api/sessions.js saveMany(): one session however many ways it arrives (core/sessions.ts sessionDecision). */
+  async function saveSessions(list: unknown[], now: number, prune: { source: string; from: number; to: number } | null) {
+    const checked = list.map((b, i) => {
+      const r = checkSession(b, now)
+      if (!r.ok) throw fail(400, 'invalid', `session ${i}: ${r.problem}`, r.field)
+      return r.s
+    })
+    const all = new Map((await kv.all<StoredSession>('sessions')).map(s => [s.id, s]))
+    const put = async (s: StoredSession) => { all.set(s.id, s); await kv.put('sessions', s.id, s) }
+    const out: [StoredSession, boolean][] = []
+    for (const s of checked) {
+      if (s.id && all.has(s.id)) { out.push([all.get(s.id)!, false]); continue }
+      const rows = [...all.values()]
+      const same = s.sourceRef ? rows.find(x => x.source === s.source && x.sourceRef === s.sourceRef) : null
+      const sameApp = s.appRef ? rows.filter(x => x.appRef === s.appRef && !x.deletedAt).sort((a, b) => b.updatedAt - a.updatedAt)[0] : null
+      const near = s.appRef ? null : rows.filter(x => !x.deletedAt && x.origin === s.origin && x.sport === s.sport && Math.abs(x.start - s.start) <= 120_000)
+        .sort((a, b) => Math.abs(a.start - s.start) - Math.abs(b.start - s.start))[0]
+      const d = sessionDecision(s, { same, sameApp, near })
+      if (d.action === 'exists' || d.action === 'skip') { out.push([all.get(d.id)!, false]); continue }
+      if (d.action === 'update') {
+        const r = all.get(d.id)!
+        const { id: _, ...fields } = s
+        const next = { ...r, ...fields, id: r.id }
+        if (JSON.stringify(sessionView(next)) !== JSON.stringify(sessionView(r))) await put({ ...next, updatedAt: now })
+        out.push([all.get(d.id)!, false])
+        continue
+      }
+      if (d.supersede) await put({ ...all.get(d.supersede)!, deletedAt: now, updatedAt: now })
+      const row: StoredSession = { ...s, id: s.id ?? crypto.randomUUID(), createdAt: now, updatedAt: now, deletedAt: null }
+      await put(row)
+      out.push([row, true])
+    }
+    let pruned = 0
+    if (prune) {
+      const sent = new Set(checked.filter(s => s.source === prune.source).map(s => s.sourceRef))
+      for (const r of [...all.values()]) {
+        if (r.source === prune.source && !r.deletedAt && r.start >= prune.from && r.start <= prune.to && !sent.has(r.sourceRef)) {
+          await put({ ...r, deletedAt: now, updatedAt: now }); pruned++
+        }
+      }
+    }
+    return { out, pruned }
+  }
+
+  const idList = (body: any): string[] => {
+    if (!Array.isArray(body?.ids) || !body.ids.length || body.ids.length > 5000) throw fail(400, 'invalid', 'from 1 to 5000 ids')
+    return [...new Set<string>(body.ids)]
   }
 
   const routes: Record<string, Handler> = {
@@ -144,6 +201,81 @@ export function createLocal(kv: Kv) {
       return { restored }
     },
 
+    'GET /api/v1/sessions': async (_p, q) => {
+      const sport = q.get('sport')
+      if (sport && !isSport(sport)) throw fail(400, 'invalid', `sport must be one of ${SPORTS.join(', ')}`)
+      const n = (k: string) => (q.has(k) ? Number(q.get(k)) : null)
+      const [from, to, before] = [n('from'), n('to'), n('before')]
+      const limit = Math.min(1000, Math.max(1, n('limit') ?? 200))
+      const list = (await liveSessions())
+        .filter(s => (!sport || s.sport === sport) && (from === null || s.start >= from) && (to === null || s.start <= to) && (before === null || s.start < before))
+        .sort((a, b) => b.start - a.start)
+      return { sessions: list.slice(0, limit).map(sessionView), more: list.length > limit }
+    },
+
+    'POST /api/v1/sessions': async (_p, _q, body) => {
+      if (!Array.isArray(body?.sessions) || body.sessions.length > 500) throw fail(400, 'invalid', 'up to 500 sessions')
+      const p = body.prune
+      if (p != null && (p.source !== 'healthconnect' || !Number.isFinite(p.from) || !Number.isFinite(p.to) || p.from > p.to)) {
+        throw fail(400, 'invalid', 'prune is { source: healthconnect, from, to }')
+      }
+      const { out, pruned } = await saveSessions(body.sessions, Date.now(), p ?? null)
+      const created = out.filter(([, c]) => c).length
+      return { sessions: out.map(([s]) => sessionView(s)), created, existing: out.length - created, pruned }
+    },
+
+    'GET /api/v1/sessions/:id': async ({ id }) => {
+      const s = await kv.get<StoredSession>('sessions', id)
+      if (!s || s.deletedAt) throw fail(404, 'not-found', 'no such session')
+      return sessionView(s)
+    },
+
+    'POST /api/v1/sessions/delete': async (_p, _q, body) => {
+      const ids = new Set(idList(body))
+      const now = Date.now()
+      const list = (await liveSessions()).filter(s => ids.has(s.id))
+      for (const s of list) await kv.put('sessions', s.id, { ...s, deletedAt: now, updatedAt: now })
+      return { deleted: list.map(s => s.id) }
+    },
+
+    'POST /api/v1/sessions/restore': async (_p, _q, body) => {
+      let restored = 0
+      for (const id of idList(body)) {
+        const s = await kv.get<StoredSession>('sessions', id)
+        if (s?.deletedAt) { await kv.put('sessions', id, { ...s, deletedAt: null, updatedAt: Date.now() }); restored++ }
+      }
+      return { restored }
+    },
+
+    'PUT /api/v1/daily': async (_p, _q, body) => {
+      if (!Array.isArray(body?.days) || body.days.length > 2000) throw fail(400, 'invalid', 'up to 2000 days')
+      const days = body.days.map((b: unknown, i: number) => {
+        const r = checkDaily(b)
+        if (!r.ok) throw fail(400, 'invalid', `day ${i}: ${r.problem}`)
+        return r.d
+      })
+      const now = Date.now()
+      for (const d of days) await kv.put('daily', d.day, { ...d, updatedAt: now })
+      return { saved: days.length }
+    },
+
+    'GET /api/v1/daily': async (_p, q) => {
+      const from = q.get('from') ?? '1990-01-01'
+      const to = q.get('to') ?? '9999-12-31'
+      const days = (await kv.all<DailyActivity>('daily')).filter(d => d.day >= from && d.day <= to).sort((a, b) => a.day.localeCompare(b.day))
+      return { days }
+    },
+
+    'GET /api/v1/activity': async (_p, q) => {
+      const tz = q.get('tz') || 'UTC'
+      if (!validZone(tz)) throw fail(400, 'invalid', 'tz must be an IANA time zone')
+      const now = Date.now()
+      const today = dayOf(now, tz)
+      const sessions = (await liveSessions()).filter(s => s.start >= now - 9 * DAY).map(sessionView)
+      const days = (await kv.all<DailyActivity>('daily')).filter(d => d.day >= shiftDay(today, -7) && d.day <= today)
+      return activitySummary(sessions, days, today, (at, z) => dayOf(at, z || tz))
+    },
+
     'GET /api/v1/summary': async () => {
       const now = Date.now()
       return summarise((await live()).filter(m => m.at >= now - 90 * DAY).map(view), await fields(), now)
@@ -167,12 +299,12 @@ export function createLocal(kv: Kv) {
     routes: match.keys,
     /** Anything kept here that a server doesn't have yet. */
     async hasData() {
-      if ((await kv.keys('measurements')).length) return true
+      if ((await kv.keys('measurements')).length || (await kv.keys('sessions')).length || (await kv.keys('daily')).length) return true
       return !!(await kv.get<ProfileFields>('meta', 'profile'))?.updatedAt
     },
     /** Everything gone (it is on a server now). */
     async clear() {
-      for (const s of ['meta', 'measurements'] as const) await kv.clear(s)
+      for (const s of ['meta', 'measurements', 'sessions', 'daily'] as const) await kv.clear(s)
     },
   }
 }

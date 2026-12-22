@@ -2,7 +2,7 @@
 
 Where openHealth is going, in order. Version numbers are milestones, not dates.
 
-**Now: v0.2.** v0.1 is done; the phone app reads the devices and Health Connect. Next: the sister apps (v0.3).
+**Now: v0.3.** The phone reads the devices and Health Connect, sessions and steps too. Next: the links with the sister apps.
 
 ## v0.1: The readings, by hand
 
@@ -52,7 +52,10 @@ Where openHealth is going, in order. Version numbers are milestones, not dates.
 ## v0.3: The sister apps
 
 - [x] openGym's weigh-ins: a read-only `ogt_` token (Body weight at See), read on linking and every 6 hours
-- [ ] openGym's sessions on the calendar (Workouts at See)
+- [x] Sessions from Health Connect (any app: openGym, openRunning, a watch) with kcal, distance, climb and heart rate,
+      and each day's steps and active energy; the Activity tab and a card on Today. One session however it arrives
+- [ ] openGym's sessions through its link (Workouts at See): volume, sets, the routine
+- [ ] openSlope: an integration endpoint like openRunning's (`os_` token, the ski days with runs and vertical)
 - [ ] openRunning: its integration endpoint (`openrunning.activities.v1`, built in openRunning, with `kcal` as an
       additive field)
 - [ ] openNutrition: its `summary:read` link; energy balance (eaten − basal − active)

@@ -59,5 +59,8 @@ export const Icon = {
   pressure: () => <I><path d="M4.5 17a8.5 8.5 0 1 1 15 0" /><path d="M12 13l-3-4" /><path d="M8 20h8" /></I>,
   drop: () => <I><path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z" /></I>,
   pulse: () => <I><path d="M2 12h5l2-5 4 10 2-5h7" /></I>,
+  dumbbell: () => <I><path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11" /></I>,
+  bike: () => <I><circle cx="5.5" cy="16.5" r="3.5" /><circle cx="18.5" cy="16.5" r="3.5" /><path d="M5.5 16.5 9 9h6l3.5 7.5M9 9 12 16.5h-2M14 5h2.5l-1.5 4" /></I>,
+  snow: () => <I><path d="M12 2v20M4 7l16 10M20 7 4 17M9.5 3.5 12 6l2.5-2.5M9.5 20.5 12 18l2.5 2.5" /></I>,
   download: () => <I><path d="M12 3v12M7.5 10.5 12 15l4.5-4.5" /><path d="M5 19h14" /></I>,
 }

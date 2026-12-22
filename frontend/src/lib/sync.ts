@@ -2,7 +2,7 @@
 // on its own goes up when it is connected to a server, and the server's comes down when it is disconnected. Safe to
 // run again after a failure: readings keep their ids, so nothing is copied twice.
 
-import type { Api, Measurement, Profile } from '../endpoints.ts'
+import type { Api, Measurement, Profile, Session } from '../endpoints.ts'
 import { PROFILE_KEYS } from '../../../core/profile.ts'
 
 export interface CopyProgress { done: number; total: number }
@@ -14,6 +14,16 @@ async function allReadings(api: Api): Promise<Measurement[]> {
     out.push(...measurements)
     if (!more || !measurements.length) return out
     before = measurements[measurements.length - 1].at
+  }
+}
+
+async function allSessions(api: Api): Promise<Session[]> {
+  const out: Session[] = []
+  for (let before: number | undefined; ;) {
+    const { sessions, more } = await api.sessions({ before, limit: 1000 })
+    out.push(...sessions)
+    if (!more || !sessions.length) return out
+    before = sessions[sessions.length - 1].start
   }
 }
 
@@ -30,7 +40,7 @@ export function profilePatch(from: Profile, to: Profile): Partial<Profile> {
   return patch as Partial<Profile>
 }
 
-/** Everything in [from] that [to] lacks: the profile and every reading, in batches of 500. */
+/** Everything in [from] that [to] lacks: the profile, every reading and session, and the days, in batches of 500. */
 export async function copyAll(from: Api, to: Api, onProgress?: (p: CopyProgress) => void): Promise<{ readings: number }> {
   const [pf, pt] = await Promise.all([from.profile(), to.profile()])
   const patch = profilePatch(pf, pt)
@@ -48,5 +58,13 @@ export async function copyAll(from: Api, to: Api, onProgress?: (p: CopyProgress)
     done += part.length
     onProgress?.({ done, total: todo.length })
   }
+  // Sessions keep their ids too; one [to] has from the same source is the same session (core/sessions.ts)
+  const haveS = new Set((await allSessions(to)).map(s => s.id))
+  const sessions = (await allSessions(from)).filter(s => !haveS.has(s.id)).sort((a, b) => a.start - b.start)
+  for (let i = 0; i < sessions.length; i += 500) {
+    await to.addSessions(sessions.slice(i, i + 500).map(({ createdAt: _c, updatedAt: _u, ...s }) => s))
+  }
+  const { days } = await from.daily()
+  for (let i = 0; i < days.length; i += 2000) await to.saveDaily(days.slice(i, i + 2000).map(({ updatedAt: _, ...d }) => d))
   return { readings: done }
 }

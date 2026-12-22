@@ -17,6 +17,7 @@ import { DeviceButtons } from './Devices.tsx'
 import { isNative } from '../lib/native.ts'
 import { typedIn } from '../lib/devices.ts'
 import { UpdateCard } from '../components/AppUpdate.tsx'
+import { ActivityToday } from './Activity.tsx'
 
 const DAY = 86400_000
 
@@ -104,6 +105,7 @@ export function Today() {
           {s.spo2 && <Tile label={t('Oxygen saturation')} icon={<Icon.drop />} value={num((s.spo2.latest.value as { pct: number }).pct, 0)} unit="%" note={ageText(s.spo2.latest.at)} />}
         </div>
       )}
+      <ActivityToday />
       {s && !nothing && <div className="note" style={{ padding: '0 4px' }}>{t('openHealth is not a medical device: talk to your doctor about what the readings mean for you.')}</div>}
       <Fab onClick={() => setAdding(true)} />
       {adding && <AddSheet onClose={() => setAdding(false)} onSaved={(m: Measurement) => { setAdding(false); summary.reload(); if (isNative) typedIn(m) }} />}

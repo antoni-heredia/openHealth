@@ -35,6 +35,8 @@ tags:
     description: What the formulas need about the person.
   - name: measurements
     description: Weigh-ins, blood pressures, resting heart rates and oxygen saturation.
+  - name: activity
+    description: Training sessions (Health Connect and the sister apps) and each day's steps and active energy.
   - name: links
     description: The sister apps openHealth reads (openGym first), with their own scoped tokens.
   - name: admin
@@ -1131,6 +1133,187 @@ paths:
                 properties:
                   restored: { type: integer }
 
+  /api/v1/sessions:
+    get:
+      operationId: listSessions
+      tags: [activity]
+      summary: Sessions, newest first
+      parameters:
+        - { name: from, in: query, schema: { type: integer }, description: Starting at or after (epoch ms) }
+        - { name: to, in: query, schema: { type: integer }, description: Starting at or before (epoch ms) }
+        - { name: before, in: query, schema: { type: integer }, description: Starting before (paging) }
+        - { name: sport, in: query, schema: { $ref: '#/components/schemas/Sport' } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 1000, default: 200 } }
+      responses:
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200':
+          description: A page of sessions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sessions: { type: array, items: { $ref: '#/components/schemas/Session' } }
+                  more: { type: boolean }
+    post:
+      operationId: addSessions
+      tags: [activity]
+      summary: Sessions from Health Connect or an app, up to 500; the same session sent again (or arriving another way) is kept once
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sessions]
+              properties:
+                sessions: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/SessionInput' } }
+                prune:
+                  description: Health Connect's sessions starting in [from, to] that are not in the list were deleted there
+                  type: object
+                  required: [source, from, to]
+                  properties:
+                    source: { enum: [healthconnect] }
+                    from: { type: integer }
+                    to: { type: integer }
+      responses:
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200': { description: Nothing new, content: { application/json: { schema: { $ref: '#/components/schemas/SessionBatch' } } } }
+        '201': { description: Some were new, content: { application/json: { schema: { $ref: '#/components/schemas/SessionBatch' } } } }
+
+  /api/v1/sessions/{id}:
+    get:
+      operationId: getSession
+      tags: [activity]
+      summary: One session
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '200': { description: The session, content: { application/json: { schema: { $ref: '#/components/schemas/Session' } } } }
+
+  /api/v1/sessions/delete:
+    post:
+      operationId: deleteSessions
+      tags: [activity]
+      summary: Sessions deleted here (one from Health Connect does not come back)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids: { type: array, maxItems: 5000, items: { type: string } }
+      responses:
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200':
+          description: The ids deleted, for an undo
+          content:
+            application/json:
+              schema: { type: object, properties: { deleted: { type: array, items: { type: string } } } }
+
+  /api/v1/sessions/restore:
+    post:
+      operationId: restoreSessions
+      tags: [activity]
+      summary: Deleted sessions back (the undo of a deletion)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids: { type: array, maxItems: 5000, items: { type: string } }
+      responses:
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200':
+          description: How many came back
+          content:
+            application/json:
+              schema: { type: object, properties: { restored: { type: integer } } }
+
+  /api/v1/daily:
+    get:
+      operationId: listDaily
+      tags: [activity]
+      summary: Each day's steps and active energy
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+      responses:
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200':
+          description: The days, oldest first
+          content:
+            application/json:
+              schema: { type: object, properties: { days: { type: array, items: { $ref: '#/components/schemas/DailyActivity' } } } }
+    put:
+      operationId: saveDaily
+      tags: [activity]
+      summary: Days as Health Connect added them up (the latest wins)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [days]
+              properties:
+                days: { type: array, maxItems: 2000, items: { $ref: '#/components/schemas/DailyActivity' } }
+      responses:
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema: { type: object, properties: { saved: { type: integer } } }
+
+  /api/v1/activity:
+    get:
+      operationId: activitySummary
+      tags: [activity]
+      summary: Today and the last 7 days, in the person's zone
+      parameters:
+        - { name: tz, in: query, schema: { type: string }, description: IANA zone, UTC when left out }
+      responses:
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200':
+          description: The summary (core/sessions.ts activitySummary)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  today:
+                    type: object
+                    properties:
+                      sessions: { type: array, items: { $ref: '#/components/schemas/Session' } }
+                      steps: { type: [integer, 'null'] }
+                      activeKcal: { type: [integer, 'null'] }
+                  week:
+                    type: object
+                    properties:
+                      sessions: { type: integer }
+                      minutes: { type: integer }
+                      kcal: { type: integer }
+                      steps: { type: [integer, 'null'], description: A day on average }
+                      bySport:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            sport: { $ref: '#/components/schemas/Sport' }
+                            sessions: { type: integer }
+                            minutes: { type: integer }
+
 components:
   securitySchemes:
     session:
@@ -1274,6 +1457,52 @@ components:
         device: { type: [string, 'null'], maxLength: 80 }
         note: { type: string, maxLength: 500 }
 
+    Sport: { enum: [strength, run, walk, hike, ride, swim, ski, snowboard, yoga, hiit, row, other] }
+    SessionInput:
+      type: object
+      required: [sport, start, end, source]
+      properties:
+        id: { type: string, format: uuid }
+        sport: { $ref: '#/components/schemas/Sport' }
+        start: { type: integer, description: Epoch ms }
+        end: { type: integer, description: Epoch ms, at most a week after start }
+        tz: { type: [string, 'null'] }
+        title: { type: string, maxLength: 120 }
+        kcal: { type: [number, 'null'], description: Active energy }
+        distanceM: { type: [number, 'null'] }
+        elevGainM: { type: [number, 'null'] }
+        hrAvg: { type: [number, 'null'] }
+        hrMax: { type: [number, 'null'] }
+        details: { type: object, description: What only its own app knows (under 4 KB) }
+        source: { enum: [healthconnect, opengym, openrunning, openslope, manual] }
+        sourceRef: { type: [string, 'null'], description: The source's id; required unless manual }
+        origin: { type: [string, 'null'], description: The Android package that wrote it to Health Connect }
+        appRef: { type: [string, 'null'], description: 'The session in its own app: opengym:w-<id>, openrunning:<uuid>, openslope:<uuid>' }
+    Session:
+      allOf:
+        - { $ref: '#/components/schemas/SessionInput' }
+        - type: object
+          required: [id, createdAt, updatedAt]
+          properties:
+            id: { type: string }
+            createdAt: { type: integer }
+            updatedAt: { type: integer }
+    SessionBatch:
+      type: object
+      properties:
+        sessions: { type: array, items: { $ref: '#/components/schemas/Session' } }
+        created: { type: integer }
+        existing: { type: integer }
+        pruned: { type: integer }
+    DailyActivity:
+      type: object
+      required: [day]
+      properties:
+        day: { type: string, format: date }
+        steps: { type: [integer, 'null'] }
+        activeKcal: { type: [integer, 'null'] }
+        updatedAt: { type: integer }
+
     Measurement:
       allOf:
         - { $ref: '#/components/schemas/MeasurementInput' }
@@ -1296,7 +1525,7 @@ components:
     Link:
       type: object
       properties:
-        app: { enum: [opengym, openrunning, opennutrition] }
+        app: { enum: [opengym, openrunning, openslope, opennutrition] }
         url: { type: string }
         createdAt: { type: integer }
         lastSyncAt: { type: [integer, 'null'] }

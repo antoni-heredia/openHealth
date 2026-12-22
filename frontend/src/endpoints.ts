@@ -5,8 +5,9 @@ import type { Proof } from './lib/proof.ts'
 import type { Measurement, MeasurementInput, MeasurementType, Value } from '../../core/measurements.ts'
 import type { Summary } from '../../core/summary.ts'
 import type { ProfileFields } from '../../core/profile.ts'
+import type { ActivitySummary, DailyActivity, Session, SessionInput, Sport } from '../../core/sessions.ts'
 
-export type { Measurement, MeasurementInput, MeasurementType, Summary }
+export type { Measurement, MeasurementInput, MeasurementType, Summary, ActivitySummary, DailyActivity, Session, SessionInput, Sport }
 
 export interface User { id: string; handle: string; displayName: string; role: 'admin' | 'member'; owner?: boolean }
 
@@ -23,7 +24,7 @@ export interface AuditEntry { id: number; at: number; action: string; detail: st
 
 export type Profile = ProfileFields & { age: number | null }
 
-export interface Link { app: 'opengym' | 'openrunning' | 'opennutrition'; url: string; createdAt: number; lastSyncAt: number | null; lastError: string | null }
+export interface Link { app: 'opengym' | 'openrunning' | 'openslope' | 'opennutrition'; url: string; createdAt: number; lastSyncAt: number | null; lastError: string | null }
 
 export class ApiError extends Error {
   status: number
@@ -97,6 +98,21 @@ export function makeApi(call: Call) {
     deleteMeasurements: (what: { ids: string[] } | { type?: MeasurementType; from: number; to: number }) =>
       call<{ deleted: string[] }>('POST', '/api/v1/measurements/delete', what),
     restoreMeasurements: (ids: string[]) => call<{ restored: number }>('POST', '/api/v1/measurements/restore', { ids }),
+    sessions: (q: { sport?: Sport; from?: number; to?: number; before?: number; limit?: number } = {}) => {
+      const s = new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)]))
+      return call<{ sessions: Session[]; more: boolean }>('GET', `/api/v1/sessions${s.size ? '?' + s : ''}`)
+    },
+    session: (id: string) => call<Session>('GET', `/api/v1/sessions/${encodeURIComponent(id)}`),
+    addSessions: (list: SessionInput[], prune?: { source: 'healthconnect'; from: number; to: number }) =>
+      call<{ sessions: Session[]; created: number; existing: number; pruned: number }>('POST', '/api/v1/sessions', { sessions: list, ...(prune ? { prune } : {}) }),
+    deleteSessions: (ids: string[]) => call<{ deleted: string[] }>('POST', '/api/v1/sessions/delete', { ids }),
+    restoreSessions: (ids: string[]) => call<{ restored: number }>('POST', '/api/v1/sessions/restore', { ids }),
+    daily: (from?: string, to?: string) => {
+      const s = new URLSearchParams([...(from ? [['from', from]] : []), ...(to ? [['to', to]] : [])])
+      return call<{ days: DailyActivity[] }>('GET', `/api/v1/daily${s.size ? '?' + s : ''}`)
+    },
+    saveDaily: (days: DailyActivity[]) => call<{ saved: number }>('PUT', '/api/v1/daily', { days }),
+    activity: (tz: string) => call<ActivitySummary>('GET', `/api/v1/activity?tz=${encodeURIComponent(tz)}`),
     importZepp: (csv: string, tz: string) => call<{ found: number; created: number; merged: number; skipped: number }>('POST', '/api/v1/import/zepp', { csv, tz }),
     links: () => call<{ links: Link[] }>('GET', '/api/v1/links'),
     linkOpenGym: (url: string, token: string, tz: string) =>

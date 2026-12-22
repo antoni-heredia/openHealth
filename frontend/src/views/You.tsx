@@ -152,7 +152,7 @@ function PhoneApp() {
 /** The phone app's own settings: Health Connect, the monitor it reads, the server it works with (or none). */
 function ThisPhone({ say }: { say: (s: string) => void }) {
   const [p, setP] = useState(phoneSettings())
-  const [health, setHealth] = useState<{ available: 'yes' | 'update' | 'no'; granted: boolean; history?: boolean } | null>(null)
+  const [health, setHealth] = useState<{ available: 'yes' | 'update' | 'no'; granted: boolean; history?: boolean; activity?: boolean } | null>(null)
   const [busy, setBusy] = useState(false)
   const [history, setHistory] = useState(false)
   useEffect(() => { Health.status().then(setHealth).catch(() => setHealth({ available: 'no', granted: false })) }, [])
@@ -191,11 +191,19 @@ function ThisPhone({ say }: { say: (s: string) => void }) {
   )
   return (
     <>
-      <Group title="Health Connect" foot={t('In: weight, body fat, blood pressure, resting heart rate and oxygen saturation from other apps. Out: what the scale and the monitor read, so openGym and other apps see it.')}>
+      <Group title="Health Connect" foot={t('In: weight, body fat, blood pressure, resting heart rate and oxygen saturation from other apps, and the training sessions and steps. Out: what the scale and the monitor read, so openGym and other apps see it.')}>
         {health?.available === 'no' ? <Row plain icon={<Icon.health />} color="var(--label-3)" title={t('Not available on this phone')} />
           : health?.available === 'update' ? <Row icon={<Icon.health />} color="var(--orange)" title={t('Update Health Connect')} onClick={() => Health.openSettings()} />
           : <>
             <Row plain icon={<Icon.health />} color="var(--pink)" title={t('Use Health Connect')} right={toggle(p.health && !!health?.granted, healthOn)} />
+            {p.health && health?.granted && health.activity === false && (
+              <Row icon={<Icon.activity />} color="var(--green)" title={t('Allow activity')} sub={t('Sessions from openGym, openRunning, your watch and other apps, and your steps.')}
+                chevron={false} onClick={async () => {
+                  const r = await Health.requestAccess().catch(() => null)
+                  if (r) setHealth(h => h && { ...h, granted: r.granted, history: r.history, activity: r.activity })
+                  if (r?.activity) await sync(true)
+                }} />
+            )}
             {p.health && <Row icon={<Icon.repeat />} color="var(--blue)" title={busy ? t('Reading…') : t('Read it now')} chevron={false} onClick={busy ? undefined : () => sync()} />}
             {p.health && <Row icon={<Icon.download />} color="var(--indigo)" title={t('Import the whole history')}
               sub={health?.history === false ? t('Health Connect only lets in the 30 days before you gave access: allow "past data" in its settings for older ones.') : t('Every weigh-in and reading it holds, from any app. None is added twice.')}
