@@ -51,6 +51,8 @@ export function Pair({ onUser, onBack }: { onUser: (u: User) => void; onBack?: (
     const text = await scanQr()
     if (text === null) return
     const q = readPairingQr(text)
+    // The download QR (You → Android app) is the other one on that page: say which to scan
+    if (!q && /github\.com\/[^/]+\/openHealth\/releases/i.test(text)) { setError(t('That QR code downloads the app. To connect, tap Connect the phone app on the web and scan the code it shows.')); return }
     if (!q) { setError(t('That QR code is not from openHealth.')); return }
     setUrl(q.server); setCode(q.code); setHow('code')
     await pair({ server: q.server, code: q.code })

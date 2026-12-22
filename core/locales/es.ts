@@ -420,8 +420,9 @@ export const es: Record<string, string> = {
   "App": "App",
   "Version {version}": "Versión {version}",
   "Android app": "App para Android",
-  "Scan it with the phone to download the app. When opening the file, Android asks to allow installing apps from the browser: allow it. From then on the app updates itself.": "Escanéalo con el móvil para descargar la app. Al abrir el archivo, Android pide permiso para instalar apps desde el navegador: acéptalo. A partir de ahí la app se actualiza sola.",
   "QR code to download the app": "Código QR para descargar la app",
-  "Show the QR code": "Mostrar el código QR",
   "Download the app": "Descargar la app",
+  "That QR code downloads the app. To connect, tap Connect the phone app on the web and scan the code it shows.": "Ese código QR es para descargar la app. Para conectarla, pulsa Conectar la app del móvil en la web y escanea el código que sale.",
+  "To install it: scan this code with the phone camera (not with the app). When opening the file, Android asks to allow installing apps from the browser: allow it. From then on the app updates itself.": "Para instalarla: escanea este código con la cámara del móvil (no con la app). Al abrir el archivo, Android pide permiso para instalar apps desde el navegador: acéptalo. A partir de ahí la app se actualiza sola.",
+  "Show the QR code to download it": "Mostrar el código QR para descargarla",
 }

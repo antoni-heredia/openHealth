@@ -391,7 +391,7 @@ export function You() {
       )}
       {(!isNative || mode() === 'server') && <ConnectedApps say={say} />}
       {(!isNative || mode() === 'server') && <Imports say={say} />}
-      {isNative ? <><ThisPhone say={say} /><AppVersionGroup /></> : <><Passkeys say={say} /><PhoneApp /><AndroidAppGroup /></>}
+      {isNative ? <><ThisPhone say={say} /><AppVersionGroup /></> : <><Passkeys say={say} /><AndroidAppGroup /><PhoneApp /></>}
       {!isNative && user.role === 'admin' && <Invites />}
       {!isNative && user.role === 'admin' && <People />}
       {!isNative && user.role === 'admin' && <ActivityLog />}

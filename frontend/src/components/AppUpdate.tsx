@@ -68,11 +68,11 @@ export function AppVersionGroup() {
 export function AndroidAppGroup() {
   const [qr, setQr] = useState(false)
   return (
-    <Group title={t('Android app')} foot={t('Scan it with the phone to download the app. When opening the file, Android asks to allow installing apps from the browser: allow it. From then on the app updates itself.')}>
+    <Group title={t('Android app')} foot={t('To install it: scan this code with the phone camera (not with the app). When opening the file, Android asks to allow installing apps from the browser: allow it. From then on the app updates itself.')}>
       {qr ? (
         <div style={{ padding: '18px 16px', display: 'flex', justifyContent: 'center' }}><QrCode text={APK_URL} label={t('QR code to download the app')} /></div>
       ) : (
-        <Row icon={<Icon.image />} color="var(--acc)" title={t('Show the QR code')} chevron={false} onClick={() => setQr(true)} />
+        <Row icon={<Icon.image />} color="var(--acc)" title={t('Show the QR code to download it')} chevron={false} onClick={() => setQr(true)} />
       )}
       <Row icon={<Icon.download />} color="var(--indigo)" title={t('Download the app')} href={{ href: APK_URL }} />
     </Group>
