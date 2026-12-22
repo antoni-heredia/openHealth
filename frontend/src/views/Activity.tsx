@@ -14,6 +14,7 @@ import { originName, SPORTS } from '../../../core/sessions.ts'
 import { ACTIVITY_FACTORS, DEFAULT_LEVEL } from '../../../core/energy.ts'
 import { isNative } from '../lib/native.ts'
 import { linkTo } from '../router.ts'
+import { ActivityCalendar } from './ActivityCalendar.tsx'
 
 const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone
 const localDay = (ms: number) => new Intl.DateTimeFormat('en-CA', { timeZone: tz() }).format(ms)
@@ -152,6 +153,7 @@ export function Activity() {
           )}
         </Card>
       )}
+      <ActivityCalendar />
       {energy.length > 1 && (
         <Card>
           <div className="card-head"><span className="kicker" style={{ color: 'var(--orange)' }}>{t('Energy')}</span>

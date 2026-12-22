@@ -488,4 +488,10 @@ export const es: Record<string, string> = {
   "Total energy": "Energía total",
   "kcal active": "kcal activas",
   "kcal in all so far": "kcal en total hasta ahora",
+  "Previous month": "Mes anterior",
+  "Next month": "Mes siguiente",
+  "{n} days with training": "{n} días con entreno",
+  "Nothing this day": "Nada este día",
+  "≈ basal {bmr} kcal × your day, plus the sessions": "≈ basal {bmr} kcal × tu día, más las sesiones",
+  "Training": "Entreno",
 }

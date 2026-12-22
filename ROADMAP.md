@@ -56,6 +56,8 @@ Where openHealth is going, in order. Version numbers are milestones, not dates.
       and each day's steps and active energy; the Activity tab and a card on Today. One session however it arrives
 - [x] Active and total energy a day: Health Connect's total, or basal × the day without exercise (asked in You) + the
       sessions (docs/HEALTH.md#energy)
+- [x] The month on a calendar (a dot per sport, shaded by active energy); a day opens with its steps, energy, sessions,
+      weigh-in and blood pressure
 - [ ] openGym's sessions through its link (Workouts at See): volume, sets, the routine
 - [ ] openSlope: an integration endpoint like openRunning's (`os_` token, the ski days with runs and vertical)
 - [ ] openRunning: its integration endpoint (`openrunning.activities.v1`, built in openRunning, with `kcal` as an
