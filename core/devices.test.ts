@@ -130,60 +130,60 @@ test('openGym weigh-ins: typed ones, Health Connect ones under their own id, the
   assert.equal(openGymUrl('https://user:pw@gym.example.com'), null)
 })
 
-test('visceral fat as Zepp Life gives it for the same weigh-in', () => {
-  // Zepp: 105.1 kg, 180 cm, a man of 31 → 13
-  const v = visceralFat({ kg: 105.1, heightCm: 180, age: 31, sex: 'm' })
-  assert.ok(v >= 12.5 && v <= 14.5, String(v))
+test('visceral fat by Xiaomi\'s formula (the male branch with its + 63)', () => {
+  // 92.4 kg, 176 cm, a man of 40 → 14.2 (Zepp shows it cut to 14)
+  const v = visceralFat({ kg: 92.4, heightCm: 176, age: 40, sex: 'm' })
+  assert.ok(Math.abs(v - 14.21) < 0.01, String(v))
 })
 
 test('a Zepp Life BODY export', async () => {
   const { parseZeppBody } = await import('./zepp.ts')
   const csv = [
     'time,weight,height,bmi,fatRate,bodyWaterRate,boneMass,metabolism,muscleRate,visceralFat',
-    '2021-03-07 12:47:52+0000,126.6,180.0,39.0,38.8,43.6,3.9,2411.0,73.4,15.0',
-    '2021-03-07 13:50:56+0000,126.6,180.0,39.0,38.8,43.6,3.9,2411.0,73.4,15.0',
-    '2021-06-20 09:06:35+0000,128.8,180.0,39.7,null,null,null,null,null,null',
-    '2026-12-21 08:54:25+0000,105.1,180.0,32.4,33.43014,47.53088,3.5698855,2036.0,66.395035,13.0',
-    '2026-12-21 07:30:39+0000,78.45,156.0,32.2,null,null,null,null,null,null',
-    '2021-06-25 13:17:00+0000,0.21,180.0,0.1,null,null,null,null,null,null',
+    '2022-04-03 10:12:41+0000,96.2,176.0,31.1,32.5,48.2,3.3,1952.0,61.6,14.0',
+    '2022-04-03 11:05:18+0000,96.2,176.0,31.1,32.5,48.2,3.3,1952.0,61.6,14.0',
+    '2022-08-14 08:31:07+0000,97.5,176.0,31.5,null,null,null,null,null,null',
+    '2026-11-15 07:42:10+0000,92.4,176.0,29.8,30.94106,49.30808,3.2524386,1890.0,60.558022,14.0',
+    '2026-11-15 07:20:03+0000,61.2,162.0,23.3,null,null,null,null,null,null',
+    '2022-08-20 13:17:00+0000,0.21,176.0,0.1,null,null,null,null,null,null',
     'garbage,,',
   ].join('\n')
   const r = parseZeppBody(csv, 'Europe/Madrid')
   assert.equal(r.length, 3)
-  assert.deepEqual(r[0].value, { kg: 126.6, fatPct: 38.8, waterPct: 43.6, boneKg: 3.9, muscleKg: 73.4, visceralFat: 15, bmrKcal: 2411, method: 'zepp' })
+  assert.deepEqual(r[0].value, { kg: 96.2, fatPct: 32.5, waterPct: 48.2, boneKg: 3.3, muscleKg: 61.6, visceralFat: 14, bmrKcal: 1952, method: 'zepp' })
   // Knowing the person, the impedance comes back for the precise row
-  const withImp = parseZeppBody(csv, 'Europe/Madrid', 180, { birthDate: '1995-05-10', sex: 'm' })
+  const withImp = parseZeppBody(csv, 'Europe/Madrid', 176, { birthDate: '1986-05-10', sex: 'm' })
   assert.ok((withImp[2].value as { impedance?: number }).impedance! > 300, JSON.stringify(withImp[2].value))
-  assert.deepEqual(r[1].value, { kg: 128.8 })
-  assert.equal(r[2].at, Date.UTC(2026, 11, 21, 8, 54, 25))
-  assert.equal(r[2].sourceRef, 'zepp-' + Date.UTC(2026, 11, 21, 8, 54, 25))
+  assert.deepEqual(r[1].value, { kg: 97.5 })
+  assert.equal(r[2].at, Date.UTC(2026, 10, 15, 7, 42, 10))
+  assert.equal(r[2].sourceRef, 'zepp-' + Date.UTC(2026, 10, 15, 7, 42, 10))
   assert.throws(() => parseZeppBody('a,b\n1,2', 'UTC'))
   // Someone else's profile: only with their height
-  const theirs = parseZeppBody(csv, 'UTC', 156)
-  assert.deepEqual(theirs.map(m => (m.value as { kg: number }).kg), [78.45])
+  const theirs = parseZeppBody(csv, 'UTC', 162)
+  assert.deepEqual(theirs.map(m => (m.value as { kg: number }).kg), [61.2])
 })
 
 test('composition methods: Wu 2015 (foot-to-foot), Sun 2003 with Janssen muscle, Xiaomi', async () => {
   const { compositionBy, ffmWu2015, ffmSun2003, smmJanssen2000 } = await import('./body.ts')
-  const x = { kg: 105, impedance: 380, heightCm: 180, age: 31, sex: 'm' as const }
-  // By hand: 13.055 + 0.204·105 + 0.394·32400/380 − 0.136·31 + 8.125
-  assert.ok(Math.abs(ffmWu2015(x) - 71.98) < 0.05, String(ffmWu2015(x)))
-  // −10.678 + 0.262·105 + 0.652·32400/380 + 0.015·380
-  assert.ok(Math.abs(ffmSun2003(x) - 78.12) < 0.05, String(ffmSun2003(x)))
-  // 0.401·32400/380 + 3.825 − 0.071·31 + 5.102
-  assert.ok(Math.abs(smmJanssen2000(x) - 40.92) < 0.05, String(smmJanssen2000(x)))
+  const x = { kg: 92, impedance: 450, heightCm: 176, age: 40, sex: 'm' as const }
+  // By hand: 13.055 + 0.204·92 + 0.394·30976/450 − 0.136·40 + 8.125
+  assert.ok(Math.abs(ffmWu2015(x) - 61.63) < 0.05, String(ffmWu2015(x)))
+  // −10.678 + 0.262·92 + 0.652·30976/450 + 0.015·450
+  assert.ok(Math.abs(ffmSun2003(x) - 65.06) < 0.05, String(ffmSun2003(x)))
+  // 0.401·30976/450 + 3.825 − 0.071·40 + 5.102
+  assert.ok(Math.abs(smmJanssen2000(x) - 33.69) < 0.05, String(smmJanssen2000(x)))
   // Every method gives the five measures: its own fat and water, Xiaomi's bone and visceral fat, muscle from them
   const mi = compositionBy('xiaomi', x)!
   const wu = compositionBy('wu2015', x)!
   assert.deepEqual(Object.keys(wu).sort(), ['bmrKcal', 'boneKg', 'fatPct', 'muscleKg', 'visceralFat', 'waterPct'])
-  assert.equal(wu.fatPct, 31.4)
-  assert.equal(wu.waterPct, 50.2)
-  assert.equal(wu.bmrKcal, 1925)
+  assert.equal(wu.fatPct, 33)
+  assert.equal(wu.waterPct, 49)
+  assert.equal(wu.bmrKcal, 1701)
   assert.equal(wu.boneKg, mi.boneKg)
   assert.equal(wu.visceralFat, mi.visceralFat)
-  assert.ok(Math.abs(wu.muscleKg - (105 * (1 - 0.314) - mi.boneKg)) < 0.01)
+  assert.ok(Math.abs(wu.muscleKg - (92 * (1 - 0.33) - mi.boneKg)) < 0.01)
   const sun = compositionBy('sun2003', x)!
-  assert.equal(sun.fatPct, 25.6)
+  assert.equal(sun.fatPct, 29.3)
   assert.ok(sun.muscleKg > wu.muscleKg, 'less fat, more muscle')
   // A woman, Sun's own equation
   // A woman, Sun's own equation: −9.529 + 0.168·62 + 0.696·27225/520 + 0.016·520
@@ -193,13 +193,13 @@ test('composition methods: Wu 2015 (foot-to-foot), Sun 2003 with Janssen muscle,
 
 test('the impedance back from a Xiaomi composition (Zepp Life gives the composition only)', async () => {
   const { impedanceFromXiaomi, composition, fatPct } = await import('./body.ts')
-  const x = { kg: 105.1, heightCm: 180, age: 31, sex: 'm' as const }
-  const c = composition({ ...x, impedance: 394 })!
-  const exact = fatPct({ ...x, impedance: 394 })
-  assert.equal(impedanceFromXiaomi(x, exact, { waterPct: c.waterPct, boneKg: c.boneKg }), 394)
+  const x = { kg: 92.4, heightCm: 176, age: 40, sex: 'm' as const }
+  const c = composition({ ...x, impedance: 452 })!
+  const exact = fatPct({ ...x, impedance: 452 })
+  assert.equal(impedanceFromXiaomi(x, exact, { waterPct: c.waterPct, boneKg: c.boneKg }), 452)
   // With the fat to one decimal, as older exports give it: a few ohms off at most
   const r = impedanceFromXiaomi(x, c.fatPct, { waterPct: c.waterPct, boneKg: c.boneKg })!
-  assert.ok(Math.abs(r - 394) < 12, String(r))
+  assert.ok(Math.abs(r - 452) < 12, String(r))
   // Water that does not fit Xiaomi's formulas: not from them, no impedance
   assert.equal(impedanceFromXiaomi(x, exact, { waterPct: c.waterPct + 3 }), null)
   // Visceral fat cut to its whole number, as Mi Fit and Zepp

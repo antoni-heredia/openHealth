@@ -2,7 +2,7 @@
 // composition Zepp worked out on its servers:
 //
 //   time,weight,height,bmi,fatRate,bodyWaterRate,boneMass,metabolism,muscleRate,visceralFat
-//   2026-12-21 08:54:25+0000,105.1,180.0,32.4,33.43014,47.53088,3.5698855,2036.0,66.395035,13.0
+//   2026-11-15 07:42:10+0000,92.4,176.0,29.8,30.94106,49.30808,3.2524386,1890.0,60.558022,14.0
 //
 // Weight, bone and muscle in kg ("muscleRate" is kilograms, whatever its name), fat and water in %, metabolism in kcal a
 // day, "null" when the scale had no impedance. The app sometimes keeps the same weigh-in twice within the hour.

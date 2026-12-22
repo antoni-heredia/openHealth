@@ -68,14 +68,14 @@ Janssen from their abstracts and two summaries each; Sun 2003 from a 2020 review
 original table could not be read).
 
 **Weigh-ins from Zepp Life** come with Zepp's composition but no impedance. Zepp's composition is Xiaomi's formulas, so
-the impedance can be worked back from its fat % exactly (fat is linear in it) — and checked: on a real export of 224
-weigh-ins, water, bone and muscle worked out again from that impedance matched Zepp's to the second decimal in 95 % of
+the impedance can be worked back from its fat % exactly (fat is linear in it) — and checked: on a real export of a few
+hundred weigh-ins, water, bone and muscle worked out again from that impedance matched Zepp's to the second decimal in 95 % of
 them. The impedance is kept only when water and bone agree; then those weigh-ins are worked out again by the chosen
 method like the scale's (`core/body.ts` `impedanceFromXiaomi`). Mi Fit and Zepp cut visceral fat to its whole number; so
 does openHealth.
 
-Checked against Zepp Life for the same weigh-in (105.1 kg, a man of 31, 180 cm): fat 33.4 % (Zepp 33.4), water 47.7 %
-(47.5), bone 3.58 kg (3.57), muscle 66.6 kg (66.4), visceral fat 13 (13).
+Checked against Zepp Life on real weigh-ins: fat, water, bone, muscle and visceral fat from the same impedance land on
+Zepp's numbers, give or take the last decimal.
 
 **Reference ranges** (the coloured bars on the Weight screen, `core/health.ts`):
 
