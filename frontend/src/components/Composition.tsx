@@ -8,6 +8,7 @@ import type { Profile } from '../api.ts'
 import { weightIn, weightText } from '../lib/describe.ts'
 import { LEVEL_NAMES, METRIC_NAMES } from '../lib/compositionText.ts'
 import { BodyFill } from './BodyFill.tsx'
+import { DIRECTION_ARROWS, DIRECTION_NAMES, useChartNumbers } from '../lib/chartNumbers.ts'
 
 export type Metric = 'kg' | 'fatPct' | 'muscleKg' | 'waterPct' | 'visceralFat' | 'boneKg'
 
@@ -65,6 +66,8 @@ export function CompositionCard({ list, profile, imperial, onPick, picked, bare 
   /** Inside a sheet: no card of its own, no heading. */
   bare?: boolean
 }) {
+  // Without numbers (lib/chartNumbers.ts): the levels and the way each measure goes, not its figures
+  const [numbers] = useChartNumbers()
   const p = pair(list)
   if (!p) return null
   const v = p.latest.value as WeightValue
@@ -81,9 +84,9 @@ export function CompositionCard({ list, profile, imperial, onPick, picked, bare 
     if (a === undefined || c === undefined) return null
     const d = a - c
     const shown = k === 'muscleKg' || k === 'boneKg' ? weightIn(Math.abs(d), imperial) : Math.abs(d)
-    if (shown < (k === 'visceralFat' ? 0.5 : 0.05)) return <span className="delta">=</span>
+    if (shown < (k === 'visceralFat' ? 0.5 : 0.05)) return <span className="delta">{numbers ? '=' : `${DIRECTION_ARROWS.steady} ${t(DIRECTION_NAMES.steady)}`}</span>
     const good = METRICS[k].up === null ? null : (d > 0) === METRICS[k].up
-    return <span className={'delta ' + (good === null ? '' : good ? 'good' : 'bad')}>{d > 0 ? '▲' : '▼'} {num(shown, METRICS[k].digits)}</span>
+    return <span className={'delta ' + (good === null ? '' : good ? 'good' : 'bad')}>{numbers ? `${d > 0 ? '▲' : '▼'} ${num(shown, METRICS[k].digits)}` : `${d > 0 ? DIRECTION_ARROWS.up : DIRECTION_ARROWS.down} ${t(d > 0 ? DIRECTION_NAMES.up : DIRECTION_NAMES.down)}`}</span>
   }
 
   const part = (kg: number) => `${num((kg / v.kg) * 100, 0)} %`
@@ -101,12 +104,12 @@ export function CompositionCard({ list, profile, imperial, onPick, picked, bare 
         {split.boneKg > 0 && <span style={{ flex: split.boneKg, background: 'var(--d-bone)' }} />}
       </div>
       <div className="mass-legend">
-        <span><i style={{ background: 'var(--d-fat)' }} />{t('Fat')} <b>{weightText(split.fatKg, imperial)}</b> <span className="muted">{part(split.fatKg)}</span></span>
-        <span><i style={{ background: 'var(--d-muscle)' }} />{t('Lean mass')} <b>{weightText(split.restKg, imperial)}</b> <span className="muted">{part(split.restKg)}</span></span>
-        {split.boneKg > 0 && <span><i style={{ background: 'var(--d-bone)' }} />{t('Bone')} <b>{weightText(split.boneKg, imperial)}</b></span>}
+        <span><i style={{ background: 'var(--d-fat)' }} />{t('Fat')}{numbers && <> <b>{weightText(split.fatKg, imperial)}</b> <span className="muted">{part(split.fatKg)}</span></>}</span>
+        <span><i style={{ background: 'var(--d-muscle)' }} />{t('Lean mass')}{numbers && <> <b>{weightText(split.restKg, imperial)}</b> <span className="muted">{part(split.restKg)}</span></>}</span>
+        {split.boneKg > 0 && <span><i style={{ background: 'var(--d-bone)' }} />{t('Bone')}{numbers && <> <b>{weightText(split.boneKg, imperial)}</b></>}</span>}
       </div>
 
-      <BodyFill sex={profile?.sex} fills={[
+      <BodyFill sex={profile?.sex} numbers={numbers} fills={[
         // The weight: muscle from the feet, then bone, then fat (they add up to it)
         { key: 'weight', layers: [
           { label: t('Muscle'), pct: (split.restKg / v.kg) * 100, color: 'var(--d-muscle)' },
@@ -122,10 +125,10 @@ export function CompositionCard({ list, profile, imperial, onPick, picked, bare 
           return (
             <button key={k} className={'comp-tile' + (picked === k ? ' on' : '')} onClick={onPick ? () => onPick(k) : undefined} disabled={!onPick} style={{ '--c': METRICS[k].color } as React.CSSProperties}>
               <span className="label"><i />{t(METRICS[k].name)}</span>
-              <span className="big num">{metricText(k, value, imperial)}</span>
+              <span className="big num">{numbers ? metricText(k, value, imperial) : level ? t(LEVEL_NAMES[level]) : (change(k) ?? '—')}</span>
               <span className="foot">
-                {change(k)}
-                {level && <span className="lvl" style={{ color: LEVEL_COLOR[level] }}>{t(LEVEL_NAMES[level])}</span>}
+                {(numbers || level) && change(k)}
+                {level && numbers && <span className="lvl" style={{ color: LEVEL_COLOR[level] }}>{t(LEVEL_NAMES[level])}</span>}
               </span>
               {k === 'fatPct' && fr && (
                 <RangeBar value={value} max={Math.max(fr[2] + 10, value + 3)} zones={[[fr[0], 'low'], [fr[1], 'healthy'], [fr[2], 'high'], [99, 'very-high']]} />
@@ -137,7 +140,7 @@ export function CompositionCard({ list, profile, imperial, onPick, picked, bare 
       </div>
       {!bare && <div className="note" style={{ marginTop: 8 }}>
         {p.before ? t('Changes against {n} days before.', { n: days }) + ' ' : ''}
-        {fr ? t('Healthy body fat for your age and sex: {a}–{b} %.', { a: fr[0], b: fr[1] }) + ' ' : t('Add your date of birth and sex in You to see the healthy range.') + ' '}
+        {fr ? (numbers ? t('Healthy body fat for your age and sex: {a}–{b} %.', { a: fr[0], b: fr[1] }) + ' ' : '') : t('Add your date of birth and sex in You to see the healthy range.') + ' '}
         {t('Scale estimates: compare trends over weeks, at the same time of day.')}
       </div>}
     </div>

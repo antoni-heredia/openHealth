@@ -499,4 +499,7 @@ export const es: Record<string, string> = {
   "Charts": "Gráficas",
   "Charts without numbers": "Gráficas sin números",
   "Without numbers the charts keep their shape and dates: you see where things are going, not the figures. The eye on each chart changes it too.": "Sin números, las gráficas conservan su forma y sus fechas: ves hacia dónde va todo, no las cifras. El ojo de cada gráfica también lo cambia.",
+  "Going down": "Bajando",
+  "Steady": "Estable",
+  "Going up": "Subiendo",
 }

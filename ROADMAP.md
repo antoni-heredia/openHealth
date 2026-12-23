@@ -58,7 +58,8 @@ Where openHealth is going, in order. Version numbers are milestones, not dates.
       sessions (docs/HEALTH.md#energy)
 - [x] The month on a calendar (a dot per sport, shaded by active energy); a day opens with its steps, energy, sessions,
       weigh-in and blood pressure
-- [x] Charts without numbers (You, or the eye on each chart): the shape and dates, no values
+- [x] Without numbers (You, or the eye on each chart): the charts' shape and dates, the weight's way (down, steady, up),
+      the composition's levels and ways, no figures
 - [ ] openGym's sessions through its link (Workouts at See): volume, sets, the routine
 - [ ] openSlope: an integration endpoint like openRunning's (`os_` token, the ski days with runs and vertical)
 - [ ] openRunning: its integration endpoint (`openrunning.activities.v1`, built in openRunning, with `kcal` as an

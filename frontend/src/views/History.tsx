@@ -19,6 +19,7 @@ import { AddSheet } from './Add.tsx'
 import { Fab } from './Today.tsx'
 import { isNative } from '../lib/native.ts'
 import { typedIn } from '../lib/devices.ts'
+import { DIRECTION_ARROWS, DIRECTION_NAMES, direction, useChartNumbers } from '../lib/chartNumbers.ts'
 
 const DAY = 86400_000
 const WARM_UP = 60 * DAY
@@ -240,6 +241,10 @@ export function Weight() {
   const metrics = (Object.keys(METRICS) as Metric[]).filter(k => k === 'kg' || list.some(m => (m.value as unknown as Record<string, unknown>)[k] !== undefined))
   const [sharing, setSharing] = useState(false)
   const [toast, say] = useToast()
+  // Without numbers: which way the trend went over the range, steady within what counts as a real change for the measure
+  const [numbers] = useChartNumbers()
+  const STEADY: Record<Metric, number> = { kg: 0.3, fatPct: 0.3, muscleKg: 0.3, waterPct: 0.3, visceralFat: 0.5, boneKg: 0.05 }
+  const way = direction(last && first ? last.trend - first.trend : 0, STEADY[shown])
   const card = (): ChartCard | null => {
     if (!last || !first) return null
     const d = last.trend - first.trend
@@ -280,11 +285,17 @@ export function Weight() {
               </div>
             )}
             <div className="metric-head">
-              <span className="reading"><span className="big" style={{ fontSize: 30 }}>{metricText(shown, last.trend, imperial)}</span><span className="unit">{t('trend')}</span></span>
+              {numbers ? (
+                <span className="reading"><span className="big" style={{ fontSize: 30 }}>{metricText(shown, last.trend, imperial)}</span><span className="unit">{t('trend')}</span></span>
+              ) : (
+                <span className="reading"><span className="big" style={{ fontSize: 30 }}>{DIRECTION_ARROWS[way]} {t(DIRECTION_NAMES[way])}</span><span className="unit">{t('trend')}</span></span>
+              )}
               {shareButton(() => setSharing(true))}
-              <span className={'delta ' + (METRICS[shown].up === null || last.trend === first.trend ? '' : (last.trend > first.trend) === METRICS[shown].up ? 'good' : 'bad')}>
-                {last.trend - first.trend > 0 ? '▲' : last.trend < first.trend ? '▼' : ''} {metricText(shown, Math.abs(last.trend - first.trend), imperial)}
-              </span>
+              {numbers && (
+                <span className={'delta ' + (METRICS[shown].up === null || last.trend === first.trend ? '' : (last.trend > first.trend) === METRICS[shown].up ? 'good' : 'bad')}>
+                  {last.trend - first.trend > 0 ? '▲' : last.trend < first.trend ? '▼' : ''} {metricText(shown, Math.abs(last.trend - first.trend), imperial)}
+                </span>
+              )}
             </div>
             <TrendChart unit={unit} from={from} to={R.to} height={220} refs={refs}
               series={[

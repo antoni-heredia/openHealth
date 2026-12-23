@@ -18,6 +18,7 @@ import { isNative } from '../lib/native.ts'
 import { typedIn } from '../lib/devices.ts'
 import { UpdateCard } from '../components/AppUpdate.tsx'
 import { ActivityToday } from './Activity.tsx'
+import { DIRECTION_ARROWS, DIRECTION_NAMES, direction, useChartNumbers } from '../lib/chartNumbers.ts'
 
 const DAY = 86400_000
 
@@ -39,6 +40,9 @@ export function Today() {
   const bv = b?.latest.value as BpValue | undefined
   const since = Date.now() - 30 * DAY
   const recent = w?.days.filter(d => new Date(d.day + 'T12:00:00Z').getTime() >= since) ?? []
+  // Without numbers (lib/chartNumbers.ts): the weight's way, not its figures; steady within 0.1 kg a week
+  const [numbers] = useChartNumbers()
+  const way = direction(w?.weeklyRate ?? 0, 0.1)
 
   return (
     <Screen title={user.displayName ? t('Hello, {name}', { name: user.displayName }) : t('Hello')} subtitle={today.charAt(0).toUpperCase() + today.slice(1)}>
@@ -56,11 +60,17 @@ export function Today() {
             <span className="kicker" style={{ color: 'var(--d-weight)' }}>{t('Weight')}</span>
             <span className="small muted">{ageText(w.latest.at)}</span>
           </div>
-          <div className="reading"><span className="big">{num(weightIn(w.trend, imperial), 1)}</span><span className="unit">{weightUnit(imperial)} · {t('trend')}</span></div>
-          <div className="small muted" style={{ marginTop: 2 }}>
-            {t('Last weigh-in {w}', { w: weightText(wv.kg, imperial) })}
-            {w.weeklyRate !== null && ` · ${w.weeklyRate > 0 ? '+' : ''}${weightText(w.weeklyRate, imperial, 2)} ${t('a week')}`}
-          </div>
+          {numbers ? (
+            <>
+            <div className="reading"><span className="big">{num(weightIn(w.trend, imperial), 1)}</span><span className="unit">{weightUnit(imperial)} · {t('trend')}</span></div>
+            <div className="small muted" style={{ marginTop: 2 }}>
+              {t('Last weigh-in {w}', { w: weightText(wv.kg, imperial) })}
+              {w.weeklyRate !== null && ` · ${w.weeklyRate > 0 ? '+' : ''}${weightText(w.weeklyRate, imperial, 2)} ${t('a week')}`}
+            </div>
+            </>
+          ) : (
+            <div className="reading"><span className="big">{DIRECTION_ARROWS[way]} {t(DIRECTION_NAMES[way])}</span><span className="unit">{t('trend')}</span></div>
+          )}
           {recent.length > 1 && (
             <div style={{ marginTop: 10 }}>
               <TrendChart height={110} unit={weightUnit(imperial)} from={since} to={Date.now()} series={[
@@ -69,11 +79,11 @@ export function Today() {
               ]} />
             </div>
           )}
-          <div className="row3" style={{ marginTop: 10 }}>
+          {numbers && <div className="row3" style={{ marginTop: 10 }}>
             {w.bmi !== null && <Tile label={t('BMI')} value={num(w.bmi, 1)} />}
             {w.toGoal !== null && <Tile label={t('To your goal')} value={w.toGoal === 0 ? t('There') : weightText(Math.abs(w.toGoal), imperial)} note={w.toGoal < 0 ? t('below it') : undefined} />}
             {wv.fatPct !== undefined && <Tile label={t('Body fat')} value={num(wv.fatPct, 1)} unit="%" />}
-          </div>
+          </div>}
         </Card>
       )}
       {b && bv && (

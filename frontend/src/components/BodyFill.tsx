@@ -25,7 +25,7 @@ function useOutline(sex: 'male' | 'female') {
 /** One body: its layers from the feet up, and what it says under it. */
 export interface Fill { key: string; layers: { label: string; pct: number; color: string }[] }
 
-function Figure({ body, fill }: { body: Outline; fill: Fill }) {
+function Figure({ body, fill, numbers }: { body: Outline; fill: Fill; numbers: boolean }) {
   const id = useId().replace(/:/g, '')
   const g = useRef<SVGGElement>(null)
   // The body's own top and bottom (the view box has margins): the level is a share of the body, feet to head
@@ -45,7 +45,7 @@ function Figure({ body, fill }: { body: Outline; fill: Fill }) {
   })
   return (
     <figure className="body-fill">
-      <svg viewBox={`${b.x - 10} ${b.y - 10} ${b.w + 20} ${b.h + 20}`} role="img" aria-label={bands.map(l => `${l.label} ${num(l.pct, 1)} %`).join(', ')}>
+      <svg viewBox={`${b.x - 10} ${b.y - 10} ${b.w + 20} ${b.h + 20}`} role="img" aria-label={bands.map(l => numbers ? `${l.label} ${num(l.pct, 1)} %` : l.label).join(', ')}>
         <defs>
           <clipPath id={`c${id}`}>{body.paths.map((d, i) => <path key={i} d={d} />)}</clipPath>
         </defs>
@@ -59,15 +59,15 @@ function Figure({ body, fill }: { body: Outline; fill: Fill }) {
       </svg>
       <figcaption>
         {bands.slice().reverse().map(l => (
-          <span key={l.label} className="layer"><b className="num" style={{ color: l.color }}>{num(l.pct, l.pct < 10 ? 1 : 0)} %</b> {l.label}</span>
+          <span key={l.label} className="layer">{numbers ? <b className="num" style={{ color: l.color }}>{num(l.pct, l.pct < 10 ? 1 : 0)} %</b> : <i className="swatch" style={{ background: l.color }} />} {l.label}</span>
         ))}
       </figcaption>
     </figure>
   )
 }
 
-export function BodyFill({ sex, fills }: { sex: 'f' | 'm' | null | undefined; fills: Fill[] }) {
+export function BodyFill({ sex, fills, numbers = true }: { sex: 'f' | 'm' | null | undefined; fills: Fill[]; numbers?: boolean }) {
   const body = useOutline(sex === 'f' ? 'female' : 'male')
   if (!body) return <div className="body-fills" style={{ minHeight: 180 }} />
-  return <div className={'body-fills n' + fills.length}>{fills.map(f => <Figure key={f.key} body={body} fill={f} />)}</div>
+  return <div className={'body-fills n' + fills.length}>{fills.map(f => <Figure key={f.key} body={body} fill={f} numbers={numbers} />)}</div>
 }
