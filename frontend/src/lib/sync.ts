@@ -64,6 +64,11 @@ export async function copyAll(from: Api, to: Api, onProgress?: (p: CopyProgress)
   for (let i = 0; i < sessions.length; i += 500) {
     await to.addSessions(sessions.slice(i, i + 500).map(({ createdAt: _c, updatedAt: _u, ...s }) => s))
   }
+  // Lab reports, with their ids
+  const haveL = new Set((await to.labs()).reports.map(r => r.id))
+  for (const r of (await from.labs()).reports.filter(r => !haveL.has(r.id))) {
+    await to.addLab({ id: r.id, date: r.date, title: r.title, note: r.note, source: r.source, results: r.results })
+  }
   const { days } = await from.daily()
   for (let i = 0; i < days.length; i += 2000) await to.saveDaily(days.slice(i, i + 2000).map(({ updatedAt: _, ...d }) => d))
   return { readings: done }

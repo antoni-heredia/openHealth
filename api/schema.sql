@@ -181,6 +181,24 @@ CREATE TABLE daily_activity (
   PRIMARY KEY (user_id, day)
 );
 
+-- ---------- Lab tests ----------
+
+-- A lab report of a day (core/labs.ts): its results as JSON, each a marker with its value, unit and the lab's range. Read
+-- from the lab's PDF (which is dropped, never kept) and checked by the person, or typed in.
+CREATE TABLE lab_reports (
+  id         TEXT PRIMARY KEY,
+  user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  date       TEXT NOT NULL,                       -- YYYY-MM-DD of the sample
+  title      TEXT NOT NULL DEFAULT '',
+  note       TEXT NOT NULL DEFAULT '',
+  source     TEXT NOT NULL CHECK (source IN ('pdf', 'manual')),
+  results    TEXT NOT NULL,                       -- JSON: [{ marker, name, section, value, text, unit, refLow, refHigh, refNote, marked }]
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  deleted_at INTEGER
+);
+CREATE INDEX lab_reports_user ON lab_reports (user_id, date DESC) WHERE deleted_at IS NULL;
+
 -- ---------- Links to the sister apps ----------
 
 -- The address and the scoped, read-only token openHealth reads another app with (openGym's ogt_ token). The token

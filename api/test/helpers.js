@@ -20,11 +20,11 @@ export const fakeWebauthn = {
   verifyAuthenticationResponse: async ({ response }) => ({ verified: response?.ok !== false, authenticationInfo: { newCounter: 1 } }),
 }
 
-export async function start(over = {}, { fetch: otherApps } = {}) {
+export async function start(over = {}, { fetch: otherApps, pdfToText } = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'oh-test-'))
   const config = loadConfig({ ORIGIN: 'http://localhost:8110', DATA_DIR: dataDir, ...over })
   const db = openDb(dataDir, { file: ':memory:' })
-  const app = createApp(config, { db, webauthn: fakeWebauthn, ...(otherApps ? { fetch: otherApps } : {}) })
+  const app = createApp(config, { db, webauthn: fakeWebauthn, ...(otherApps ? { fetch: otherApps } : {}), ...(pdfToText ? { pdfToText } : {}) })
   const server = http.createServer(app.handle)
   await new Promise(r => server.listen(0, '127.0.0.1', r))
   const base = `http://127.0.0.1:${server.address().port}`
@@ -43,11 +43,12 @@ export async function start(over = {}, { fetch: otherApps } = {}) {
     return (p, init = {}) => call(p, { ...init, headers: { cookie, ...(init.headers || {}) } })
   }
 
-  async function call(p, { method = 'GET', body, headers = {} } = {}) {
+  // raw: a body sent as it is (a PDF), not as JSON
+  async function call(p, { method = 'GET', body, raw, headers = {} } = {}) {
     const res = await fetch(base + p, {
       method,
-      headers: { origin: config.origin, ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...headers },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: { origin: config.origin, ...(body !== undefined ? { 'content-type': 'application/json' } : raw ? { 'content-type': 'application/pdf' } : {}), ...headers },
+      body: raw ?? (body === undefined ? undefined : JSON.stringify(body)),
     })
     const text = await res.text()
     return { status: res.status, headers: res.headers, body: text ? JSON.parse(text) : null }

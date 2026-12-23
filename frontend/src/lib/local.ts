@@ -13,6 +13,7 @@ import { summarise } from '../../../core/summary.ts'
 import { activitySummary, checkDaily, checkSession, isSport, sessionDecision, shiftDay, SPORTS, type DailyActivity, type Session } from '../../../core/sessions.ts'
 import { dayOf, validZone } from '../../../core/measurements.ts'
 import { bmrOn, energyFor } from '../../../core/energy.ts'
+import { checkLabReport, type LabReport } from '../../../core/labs.ts'
 
 /** Who uses a phone on its own: nobody to name. */
 export const LOCAL_USER: User = { id: 'local', handle: '', displayName: '', role: 'member' }
@@ -285,6 +286,58 @@ export function createLocal(kv: Kv) {
       return activitySummary(sessions, days, today, (at, z) => dayOf(at, z || tz), { bmr: bmrOn(now, weighIns, p), activityLevel: p.activityLevel })
     },
 
+    // Lab tests, as api/labs.js. Reading a PDF needs the server (pdftotext): on the phone alone they are typed in
+    'GET /api/v1/labs': async () => {
+      const list = (await kv.all<LabReport & { deletedAt: number | null }>('labs')).filter(r => !r.deletedAt)
+      return { reports: list.sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt).map(({ deletedAt: _, ...r }) => r) }
+    },
+    'POST /api/v1/labs/read': async () => { throw fail(501, 'needs-server', 'reading a PDF needs a server') },
+    'POST /api/v1/labs': async (_p, _q, body) => {
+      const c = checkLabReport(body)
+      if (!c.ok) throw fail(400, 'invalid', c.problem)
+      if (c.r.id) {
+        const same = await kv.get<LabReport>('labs', c.r.id)
+        if (same) return same
+      }
+      const now = Date.now()
+      const r = { ...c.r, id: c.r.id ?? crypto.randomUUID(), createdAt: now, updatedAt: now, deletedAt: null }
+      await kv.put('labs', r.id, r)
+      const { deletedAt: _, ...view } = r
+      return view
+    },
+    'GET /api/v1/labs/:id': async ({ id }) => {
+      const r = await kv.get<LabReport & { deletedAt: number | null }>('labs', id)
+      if (!r || r.deletedAt) throw fail(404, 'not-found', 'no such report')
+      const { deletedAt: _, ...view } = r
+      return view
+    },
+    'PUT /api/v1/labs/:id': async ({ id }, _q, body) => {
+      const old = await kv.get<LabReport & { deletedAt: number | null }>('labs', id)
+      if (!old || old.deletedAt) throw fail(404, 'not-found', 'no such report')
+      const c = checkLabReport({ ...(body ?? {}), id: undefined })
+      if (!c.ok) throw fail(400, 'invalid', c.problem)
+      const next = { ...old, date: c.r.date, title: c.r.title, note: c.r.note, results: c.r.results, updatedAt: Date.now() }
+      await kv.put('labs', id, next)
+      const { deletedAt: _, ...view } = next
+      return view
+    },
+    'POST /api/v1/labs/delete': async (_p, _q, body) => {
+      const deleted: string[] = []
+      for (const id of idList(body)) {
+        const r = await kv.get<LabReport & { deletedAt: number | null }>('labs', id)
+        if (r && !r.deletedAt) { await kv.put('labs', id, { ...r, deletedAt: Date.now(), updatedAt: Date.now() }); deleted.push(id) }
+      }
+      return { deleted }
+    },
+    'POST /api/v1/labs/restore': async (_p, _q, body) => {
+      let restored = 0
+      for (const id of idList(body)) {
+        const r = await kv.get<LabReport & { deletedAt: number | null }>('labs', id)
+        if (r?.deletedAt) { await kv.put('labs', id, { ...r, deletedAt: null, updatedAt: Date.now() }); restored++ }
+      }
+      return { restored }
+    },
+
     'GET /api/v1/summary': async () => {
       const now = Date.now()
       return summarise((await live()).filter(m => m.at >= now - 90 * DAY).map(view), await fields(), now)
@@ -308,12 +361,12 @@ export function createLocal(kv: Kv) {
     routes: match.keys,
     /** Anything kept here that a server doesn't have yet. */
     async hasData() {
-      if ((await kv.keys('measurements')).length || (await kv.keys('sessions')).length || (await kv.keys('daily')).length) return true
+      if ((await kv.keys('measurements')).length || (await kv.keys('sessions')).length || (await kv.keys('daily')).length || (await kv.keys('labs')).length) return true
       return !!(await kv.get<ProfileFields>('meta', 'profile'))?.updatedAt
     },
     /** Everything gone (it is on a server now). */
     async clear() {
-      for (const s of ['meta', 'measurements', 'sessions', 'daily'] as const) await kv.clear(s)
+      for (const s of ['meta', 'measurements', 'sessions', 'daily', 'labs'] as const) await kv.clear(s)
     },
   }
 }

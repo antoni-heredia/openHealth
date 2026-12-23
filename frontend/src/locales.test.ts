@@ -10,6 +10,7 @@ import { BLUETOOTH_PROBLEMS, MONITOR_PROBLEMS, PHASES } from './lib/deviceText.t
 import { LEVEL_NAMES, METHOD_NAMES, METHOD_NOTES, METRIC_NAMES } from './lib/compositionText.ts'
 import { DAY_LEVEL_NAMES, DAY_LEVEL_NOTES, SPORT_NAMES } from './lib/activityText.tsx'
 import { DIRECTION_NAMES } from './lib/chartNumbers.ts'
+import { FLAG_NAMES, READ_ERRORS } from './lib/labText.ts'
 
 const here = path.dirname(new URL(import.meta.url).pathname)
 
@@ -32,7 +33,7 @@ function sourceKeys(): Set<string> {
 
 const mapKeys = [...Object.values(BP_NAMES), ...Object.values(RANGE_NAMES), ...Object.values(SOURCE_NAMES), ...Object.values(TYPE_NAMES), ...Object.values(SIGNIN_ERRORS), ...Object.values(LINK_ERRORS),
   ...Object.values(BLUETOOTH_PROBLEMS), ...Object.values(MONITOR_PROBLEMS), ...Object.values(PHASES), 'Something went wrong. Try again.',
-  ...Object.values(LEVEL_NAMES), ...Object.values(METRIC_NAMES), ...Object.values(METHOD_NAMES), ...Object.values(METHOD_NOTES), ...Object.values(SPORT_NAMES), ...Object.values(DAY_LEVEL_NAMES), ...Object.values(DAY_LEVEL_NOTES), ...Object.values(DIRECTION_NAMES)]
+  ...Object.values(LEVEL_NAMES), ...Object.values(METRIC_NAMES), ...Object.values(METHOD_NAMES), ...Object.values(METHOD_NOTES), ...Object.values(SPORT_NAMES), ...Object.values(DAY_LEVEL_NAMES), ...Object.values(DAY_LEVEL_NOTES), ...Object.values(DIRECTION_NAMES), ...Object.values(FLAG_NAMES), ...Object.values(READ_ERRORS)]
 
 describe('Spanish pack', () => {
   test('has every key the app uses', () => {

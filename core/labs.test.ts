@@ -1,0 +1,65 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import { checkLabReport, flagOf, markerOf, parseLabText, parseRange } from './labs.ts'
+
+// A made-up report in the layout a lab's PDF gives through pdftotext -layout (no real person's data)
+const text = fs.readFileSync(new URL('./fixtures/lab-report.txt', import.meta.url), 'utf8')
+
+test('a lab report\'s text: the date and the results, nothing about the person', () => {
+  const r = parseLabText(text)
+  assert.equal(r.date, '2026-02-03')
+  const by = Object.fromEntries(r.results.map(x => [x.marker, x]))
+  assert.deepEqual(Object.keys(by), ['rbc', 'hemoglobin', 'mcv', 'monocytes_pct', 'glucose', 'uric_acid', 'ast', 'triglycerides', 'hdl', 'urine_glucose', 'urine_ph', 'urine_sediment'])
+  // A name carried on to the next line
+  assert.equal(by.mcv.name, 'VOLUMEN CORPUSCULAR MEDIO')
+  assert.deepEqual([by.mcv.value, by.mcv.unit, by.mcv.refLow, by.mcv.refHigh], [88, 'fL', 80, 100])
+  assert.equal(by.hemoglobin.name, 'HEMOGLOBINA')
+  assert.deepEqual([by.monocytes_pct.refLow, by.monocytes_pct.refHigh], [null, 12])
+  assert.equal(by.ast.unit, 'U/L a 37 ºC')
+  // Marked by the lab
+  assert.equal(by.glucose.marked, true)
+  assert.equal(flagOf(by.glucose), 'high')
+  // A range only in the notes below its row
+  assert.equal(by.triglycerides.refHigh, 150)
+  assert.match(by.triglycerides.refNote, /Tras ayuno/)
+  assert.equal(flagOf(by.triglycerides), null)
+  // HDL's "< 40" is a floor
+  assert.deepEqual([by.hdl.refLow, by.hdl.refHigh], [40, null])
+  assert.equal(flagOf(by.hdl), 'low')
+  // Urine: its own markers, text results
+  assert.equal(by.urine_glucose.text, 'Negativo')
+  assert.equal(by.urine_glucose.value, null)
+  assert.equal(by.urine_sediment.text, 'Normal')
+  assert.equal(by.urine_ph.section, 'Análisis de orina')
+  // Nothing of the name, the ID number, the employer
+  const all = JSON.stringify(r)
+  for (const s of ['00000000T', 'PERSONA', 'PRUEBA', 'EMPRESA', '123456789']) assert.ok(!all.includes(s), s)
+})
+
+test('ranges and markers', () => {
+  assert.deepEqual(parseRange('4.60 - 6.20'), { low: 4.6, high: 6.2 })
+  assert.deepEqual(parseRange('< 50.00'), { low: null, high: 50 })
+  assert.deepEqual(parseRange('> 40'), { low: 40, high: null })
+  assert.deepEqual(parseRange('(Inf. 116) Para pacientes con riesgo CV bajo'), { low: null, high: 116 })
+  assert.deepEqual(parseRange('3,5 – 7,2'), { low: 3.5, high: 7.2 })
+  assert.equal(parseRange('mg/dL'), null)
+  assert.equal(markerOf('ÁCIDO ÚRICO'), 'uric_acid')
+  assert.equal(markerOf('GOT/AST'), 'ast')
+  assert.equal(markerOf('Hemoglobina glicada'), 'hba1c')
+  // The same name in the urine is another marker
+  assert.equal(markerOf('LEUCOCITOS'), 'wbc')
+  assert.equal(markerOf('LEUCOCITOS', 'Análisis de orina'), 'urine_leukocytes')
+  // One not in the list: still the same key every time
+  assert.equal(markerOf('Homocisteína'), 'homocisteina')
+})
+
+test('a report checked before it is saved', () => {
+  const ok = checkLabReport({ date: '2026-02-03', source: 'pdf', results: [{ name: 'Glucosa', value: 92, unit: 'mg/dL', refLow: 60, refHigh: 100 }] })
+  assert.ok(ok.ok)
+  if (ok.ok) assert.equal(ok.r.results[0].marker, 'glucose')
+  assert.equal(checkLabReport({ date: '03/02/2026', results: [{ name: 'x', value: 1 }] }).ok, false)
+  assert.equal(checkLabReport({ date: '2026-02-03', results: [] }).ok, false)
+  assert.equal(checkLabReport({ date: '2026-02-03', results: [{ name: 'x' }] }).ok, false)
+  assert.equal(checkLabReport({ date: '2026-02-03', results: [{ name: 'x', value: 'mucho' }] }).ok, false)
+})

@@ -349,3 +349,12 @@ canvas.share-preview { max-width: 100%; max-height: 100%; width: auto; height: 1
 .chart-eye:active { background: var(--surface-2); }
 
 .body-fill figcaption .swatch { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 2px; }
+
+/* Lab tests: the editor's rows */
+.lab-editor { max-height: 92vh; overflow-y: auto; }
+.lab-rows { display: flex; flex-direction: column; gap: 6px; }
+.lab-row { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.4fr) 28px; gap: 4px; align-items: center; }
+.lab-row.head { padding: 0 2px; }
+.lab-row .input { padding: 8px 6px; font-size: 13px; min-width: 0; }
+.lab-row.out .input:nth-child(2) { box-shadow: inset 0 0 0 1.5px var(--orange); }
+.lab-range { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; }

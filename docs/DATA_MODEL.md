@@ -67,6 +67,12 @@ watch's heart rate for a workout logged in openGym), without counting a source t
 Each day's `steps` and `active_kcal` (YYYY-MM-DD where the person was), as Health Connect adds them up from every app.
 The latest read wins.
 
+## lab_reports
+
+A lab report of a day (`core/labs.ts`): `date`, `title`, `note`, `source` (`pdf` or `manual`) and `results`, JSON:
+`[{ marker, name, section, value, text, unit, refLow, refHigh, refNote, marked }]`. The PDF a report was read from is not
+kept. Deleted ones are tombstones (`deleted_at`).
+
 ## links
 
 The sister apps openHealth reads, one row per person and app: `url` (https, a public name) and `token`, the other app's

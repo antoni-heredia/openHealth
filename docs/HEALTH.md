@@ -120,6 +120,25 @@ is shown as it is. When none saved it, openHealth estimates it, marked ≈:
 Today's estimate is so far: the share of the day gone of the basal part, as Health Connect's total is. The week's
 averages are over the finished days. The active energy shown is Health Connect's, or the sessions' when it has none.
 
+## Lab tests
+
+A lab report (`core/labs.ts`) is a day with its results: each a **marker** (glucose, HDL, uric acid…) with its value
+(or a text result: Negativo, Normal), unit and the lab's reference range. The same marker is told apart across labs and
+years by its key (`markerOf`: the names labs print, accents and dots aside; the urine's glucose is another marker than
+the blood's), so each has a trend.
+
+**From a PDF**: the server reads its text with pdftotext (`-layout`), in memory — the file is never written nor kept —
+and `parseLabText` takes the rows: a name, a result, maybe a unit and a range, in columns; a name too long for its
+column carries on alone on the next line; the lab's notes on a range in brackets below its row (a triglycerides' range
+can be only there). Only the date and the results are taken: not the name, the ID number or the employer a work health
+check prints. What was read is shown to be checked and fixed before anything is saved, as every lab lays its PDF out
+its own way; a scanned PDF (an image) has no text to read. Results can be typed in too, and on the phone alone that is
+the only way (reading needs the server).
+
+**Out of range**: below or above the lab's range. HDL, the kidneys' filtration and vitamin D have a floor, printed as
+"< 40" as often as "> 40": below it is low. A result the lab marked (\*) whose range could not be read is shown as out of
+range without a side.
+
 ## Devices
 
 - **Blood-pressure monitors** with the standard Bluetooth Blood Pressure service (0x1810): each Blood Pressure

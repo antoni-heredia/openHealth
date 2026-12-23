@@ -7,8 +7,9 @@ import type { Summary } from '../../core/summary.ts'
 import type { ProfileFields } from '../../core/profile.ts'
 import type { ActivitySummary, DailyActivity, Session, SessionInput, Sport } from '../../core/sessions.ts'
 import type { DayEnergy } from '../../core/energy.ts'
+import type { LabReport, LabResult } from '../../core/labs.ts'
 
-export type { Measurement, MeasurementInput, MeasurementType, Summary, ActivitySummary, DailyActivity, Session, SessionInput, Sport }
+export type { Measurement, MeasurementInput, MeasurementType, Summary, ActivitySummary, DailyActivity, Session, SessionInput, Sport, LabReport, LabResult }
 
 export interface User { id: string; handle: string; displayName: string; role: 'admin' | 'member'; owner?: boolean }
 
@@ -119,6 +120,14 @@ export function makeApi(call: Call) {
     },
     saveDaily: (days: DailyActivity[]) => call<{ saved: number }>('PUT', '/api/v1/daily', { days }),
     activity: (tz: string) => call<ActivitySummary>('GET', `/api/v1/activity?tz=${encodeURIComponent(tz)}`),
+    labs: () => call<{ reports: LabReport[] }>('GET', '/api/v1/labs'),
+    lab: (id: string) => call<LabReport>('GET', `/api/v1/labs/${encodeURIComponent(id)}`),
+    /** A lab's PDF, as base64, read into a draft to check (nothing saved). */
+    readLabPdf: (pdf: string) => call<{ date: string | null; results: LabResult[] }>('POST', '/api/v1/labs/read', { pdf }),
+    addLab: (r: { id?: string; date: string; title?: string; note?: string; source: 'pdf' | 'manual'; results: LabResult[] }) => call<LabReport>('POST', '/api/v1/labs', r),
+    saveLab: (id: string, r: { date: string; title?: string; note?: string; results: LabResult[] }) => call<LabReport>('PUT', `/api/v1/labs/${encodeURIComponent(id)}`, r),
+    deleteLabs: (ids: string[]) => call<{ deleted: string[] }>('POST', '/api/v1/labs/delete', { ids }),
+    restoreLabs: (ids: string[]) => call<{ restored: number }>('POST', '/api/v1/labs/restore', { ids }),
     importZepp: (csv: string, tz: string) => call<{ found: number; created: number; merged: number; skipped: number }>('POST', '/api/v1/import/zepp', { csv, tz }),
     links: () => call<{ links: Link[] }>('GET', '/api/v1/links'),
     linkOpenGym: (url: string, token: string, tz: string) =>

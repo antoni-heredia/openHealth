@@ -1,7 +1,8 @@
 # The api: Node 24 (node:sqlite and TypeScript type stripping built in). Build from the repository
 # root: core/ is shared with the app.
 FROM node:24-alpine
-RUN apk add --no-cache su-exec
+# poppler-utils: pdftotext, to read the text of a lab's PDF (api/labs.js)
+RUN apk add --no-cache su-exec poppler-utils
 WORKDIR /app
 COPY api/package.json api/package-lock.json api/
 RUN cd api && npm ci --omit=dev && npm cache clean --force

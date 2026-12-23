@@ -1,9 +1,9 @@
-// The signed-in app: five tabs and the screens behind them. Signed out: the sign-in screen.
+// The signed-in app: four tabs and the screens behind them. Signed out: the sign-in screen.
 
 import { useEffect, useMemo, useState } from 'react'
 import { api, type Profile, type User } from './api.ts'
 import { SessionContext, useSession } from './context.ts'
-import { linkTo, navigate, useRoute } from './router.ts'
+import { linkTo, matchPath, navigate, useRoute } from './router.ts'
 import { t } from './i18n.ts'
 import { Icon } from './components/icons.tsx'
 import { Spinner } from './components/ui.tsx'
@@ -12,20 +12,22 @@ import { Today } from './views/Today.tsx'
 import { Pressure, Weight } from './views/History.tsx'
 import { You } from './views/You.tsx'
 import { Activity } from './views/Activity.tsx'
+import { Health } from './views/Health.tsx'
+import { LabMarker, LabReportView, Labs } from './views/Labs.tsx'
 import { Pair, Welcome } from './views/Pair.tsx'
 import { forgetToken, isNative, mode } from './lib/native.ts'
 import { flushQueue, healthSync } from './lib/devices.ts'
 
+// Health holds the body's measures: weight, blood pressure, lab tests (and the ECG later)
 const TABS = [
-  { path: '/', label: 'Today', icon: Icon.health },
-  { path: '/weight', label: 'Weight', icon: Icon.scale },
-  { path: '/pressure', label: 'Pressure', icon: Icon.pressure },
-  { path: '/activity', label: 'Activity', icon: Icon.activity },
-  { path: '/you', label: 'You', icon: Icon.user },
+  { path: '/', label: 'Today', icon: Icon.health, also: [] as string[] },
+  { path: '/health', label: 'Health', icon: Icon.pulse, also: ['/weight', '/pressure', '/labs'] },
+  { path: '/activity', label: 'Activity', icon: Icon.activity, also: [] },
+  { path: '/you', label: 'You', icon: Icon.user, also: [] },
 ]
 
 function TabBar({ path }: { path: string }) {
-  const active = TABS.slice().reverse().find(tab => tab.path === '/' ? path === '/' : path.startsWith(tab.path))?.path
+  const active = TABS.find(tab => (tab.path === '/' ? path === '/' : [tab.path, ...tab.also].some(p => path === p || path.startsWith(p + '/'))))?.path
   return (
     <div className="tabs">
       <nav>
@@ -45,6 +47,12 @@ function Routes() {
   if (path === '/weight') return <Weight />
   if (path === '/pressure') return <Pressure />
   if (path === '/activity') return <Activity />
+  if (path === '/health') return <Health />
+  if (path === '/labs') return <Labs />
+  const lab = matchPath('/labs/:id', path)
+  const marker = matchPath('/labs/marker/:key', path)
+  if (marker) return <LabMarker marker={marker.key} />
+  if (lab) return <LabReportView id={lab.id} />
   if (path === '/you') return <You />
   if (path === '/you/connect') return <Connect />
   return <Redirect to="/" />

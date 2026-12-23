@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { api, type Measurement, type MeasurementType } from '../api.ts'
 import { useSession } from '../context.ts'
+import { navigate } from '../router.ts'
 import { lang, t, tn } from '../i18n.ts'
 import { Icon } from '../components/icons.tsx'
 import { Card, Chips, Empty, Screen, Spinner, Tile, useData } from '../components/ui.tsx'
@@ -268,7 +269,7 @@ export function Weight() {
   }
 
   return (
-    <Screen title={t('Weight')}>
+    <Screen title={t('Weight')} back={() => navigate('/health')}>
       {R.chips}
       {!data.data && <Spinner />}
       {data.data && !list.length && <Empty icon={<Icon.scale />} title={t('No weigh-ins here')} text={t('Type one in with +, or wait for the scale once the phone app reads it.')} />}
@@ -352,7 +353,7 @@ export function Pressure() {
   }
 
   return (
-    <Screen title={t('Blood pressure')}>
+    <Screen title={t('Blood pressure')} back={() => navigate('/health')}>
       {R.chips}
       {!data.data && <Spinner />}
       {data.data && !list.length && <Empty icon={<Icon.pressure />} title={t('No readings here')} text={t('Type one in with +, or wait for the monitor once the phone app reads it.')} />}

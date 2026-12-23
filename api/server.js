@@ -10,6 +10,7 @@ import { createAuth } from './auth.js'
 import { createProfile } from './profile.js'
 import { createMeasurements } from './measurements.js'
 import { createSessions } from './sessions.js'
+import { createLabs } from './labs.js'
 import { createLinks } from './links.js'
 import { createImports } from './imports.js'
 import { createRecovery } from './recovery.js'
@@ -19,7 +20,7 @@ import { createPasswords } from './passwords.js'
 
 export const VERSION = '0.1.0-dev'
 
-export function createApp(config = loadConfig(), { db = openDb(config.dataDir), webauthn, fetch } = {}) {
+export function createApp(config = loadConfig(), { db = openDb(config.dataDir), webauthn, fetch, pdfToText } = {}) {
   const auth = createAuth({ db, config, ...(webauthn ? { webauthn } : {}) })
   const profile = createProfile({ db, auth })
   const recovery = createRecovery({ db, config, auth })
@@ -28,6 +29,7 @@ export function createApp(config = loadConfig(), { db = openDb(config.dataDir), 
   const passwords = createPasswords({ db, config, auth })
   const measurements = createMeasurements({ db, auth, profile })
   const sessions = createSessions({ db, auth, profile })
+  const labs = createLabs({ db, auth, ...(pdfToText ? { toText: pdfToText } : {}) })
   const imports = createImports({ db, auth })
   const links = createLinks({ db, auth, measurements, ...(fetch ? { fetch } : {}) })
 
@@ -42,6 +44,7 @@ export function createApp(config = loadConfig(), { db = openDb(config.dataDir), 
     ...profile.routes,
     ...measurements.routes,
     ...sessions.routes,
+    ...labs.routes,
     ...links.routes,
     ...imports.routes,
   }

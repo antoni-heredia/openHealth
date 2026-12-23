@@ -1,7 +1,7 @@
 // Where the phone keeps things in standalone mode (and the server's last answers, for when it can't be reached):
 // IndexedDB in the app's private storage. In tests, the same in memory. (As openRunning's.)
 
-export const STORES = ['meta', 'measurements', 'cache', 'sessions', 'daily'] as const
+export const STORES = ['meta', 'measurements', 'cache', 'sessions', 'daily', 'labs'] as const
 export type StoreName = (typeof STORES)[number]
 
 export interface Kv {
@@ -28,8 +28,8 @@ export function memoryKv(): Kv {
 }
 
 const DB = 'openhealth'
-// 2: sessions and daily (v0.3), made on opening when missing
-const VERSION = 2
+// 2: sessions and daily (v0.3); 3: labs. Made on opening when missing
+const VERSION = 3
 
 export function indexedDbKv(): Kv {
   let opened: Promise<IDBDatabase> | null = null

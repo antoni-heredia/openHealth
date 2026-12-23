@@ -1,0 +1,57 @@
+                        - RESULTADOS ANALÍTICOS -
+
+
+
+
+DNI/NIE
+00000000T
+Nombre completo
+PERSONA DE
+PRUEBA
+Empresa
+EMPRESA INVENTADA, S.L.
+Fecha de analítica
+03/02/2026
+    RESULTADOS ANALÍTICOS
+
+
+       Parámetro            Resultado            Unidades   Val. Referencia
+
+                                 Hematología
+
+       HEMATIES               4.90               10^6/µL       4.60 - 6.20
+
+     HEMOGLOBINA .             14.1                g/dL       13.50 - 18.00
+
+ VOLUMEN CORPUSCULAR          88.0                  fL       80.00 - 100.00
+        MEDIO
+
+       MONOCITOS                6.0                  %            < 12.00
+
+                                    Bioquímica
+
+        GLUCOSA                104                mg/dL      60.00 - 100.00 *
+
+      ÁCIDO ÚRICO              5.1                mg/dL        3.50 - 7.20
+                                                                           Pág. 2
+            Parámetro                                Resultado              Unidades      Val. Referencia
+
+                GOT                                     22                  U/L a 37 ºC       < 50.00
+
+         TRIGLICERIDOS                                  98                   mg/dL               
+
+(Inf. 150) Tras ayuno de 8 - 10 horas
+(Inf. 175) Sin ayuno de 8 - 10 horas
+
+                HDL                                     38                    mg/dL          < 40.00 *
+
+                                                        Análisis de orina
+
+            GLUCOSA                                  Negativo                  g/L
+
+                PH                                      6                                   4.50 - 7.50
+
+    SEDIMENTO EN ORINA                           Normal
+
+    Valoración:
+Analítica sin hallazgos de significación patológica. Persona de Prueba 123456789

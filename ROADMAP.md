@@ -58,6 +58,9 @@ Where openHealth is going, in order. Version numbers are milestones, not dates.
       sessions (docs/HEALTH.md#energy)
 - [x] The month on a calendar (a dot per sport, shaded by active energy); a day opens with its steps, energy, sessions,
       weigh-in and blood pressure
+- [x] Health tab: weight, blood pressure and lab tests together (the ECG will join them)
+- [x] Lab tests: a lab's PDF read on the server (never kept) into a draft to check, or typed in; results by section with
+      the out-of-range ones marked; each marker over the years against its range
 - [x] Without numbers (You, or the eye on each chart): the charts' shape and dates, the weight's way (down, steady, up),
       the composition's levels and ways, no figures
 - [ ] openGym's sessions through its link (Workouts at See): volume, sets, the routine
