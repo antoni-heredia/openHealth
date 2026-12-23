@@ -43,7 +43,7 @@ export const Card = ({ children, onClick, className = '', style }: { children: R
 )
 
 export const Group = ({ title, foot, children }: { title?: ReactNode; foot?: ReactNode; children: ReactNode }) => (
-  <div>
+  <div className="group-box">
     {title && <div className="group-title">{title}</div>}
     <div className="group">{children}</div>
     {foot && <div className="group-foot">{foot}</div>}
