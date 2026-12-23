@@ -1,12 +1,17 @@
 // Readings over time: each series as dots (the readings) and/or a 2 px line (a trend), quiet grid lines, optional
-// reference lines (the home blood-pressure limits) and a crosshair that reads the nearest day.
+// reference lines (the home blood-pressure limits) and a crosshair that reads the nearest day. Without numbers
+// (lib/chartNumbers.ts, the eye in its corner): the same shape and dates, no values.
 
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { lang, num } from '../i18n.ts'
+import { lang, num, t } from '../i18n.ts'
+import { useChartNumbers } from '../lib/chartNumbers.ts'
+import { Icon } from './icons.tsx'
 
 export interface Series { name: string; color: string; points: { x: number; y: number }[]; dots?: boolean; line?: boolean; digits?: number }
 
 const PAD = { l: 40, r: 10, t: 22, b: 22 }
+/** Without the values on the left, the plot takes the room. */
+const BARE = { ...PAD, l: 10 }
 const DAY = 86400_000
 
 function niceStep(span: number, ticks: number) {
@@ -27,6 +32,8 @@ export function TrendChart({ series, refs = [], height = 200, unit = '', from, t
   const ref = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(600)
   const [at, setAt] = useState<number | null>(null)
+  const [numbers, setNumbers] = useChartNumbers()
+  const P = numbers ? PAD : BARE
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
@@ -48,17 +55,17 @@ export function TrendChart({ series, refs = [], height = 200, unit = '', from, t
     const step = niceStep(hi - lo, 4)
     lo = Math.floor(lo / step) * step
     hi = Math.ceil(hi / step) * step
-    const w = Math.max(60, width - PAD.l - PAD.r)
-    const h = height - PAD.t - PAD.b
-    const sx = (v: number) => PAD.l + ((v - x0) / (x1 - x0)) * w
-    const sy = (v: number) => PAD.t + (1 - (v - lo) / (hi - lo)) * h
+    const w = Math.max(60, width - P.l - P.r)
+    const h = height - P.t - P.b
+    const sx = (v: number) => P.l + ((v - x0) / (x1 - x0)) * w
+    const sy = (v: number) => P.t + (1 - (v - lo) / (hi - lo)) * h
     const yTicks: number[] = []
     for (let v = lo; v <= hi + step / 2; v += step) yTicks.push(Number(v.toFixed(6)))
     // About one date label per 90 px
     const n = Math.max(2, Math.min(6, Math.floor(w / 90)))
     const xTicks = Array.from({ length: n }, (_, i) => x0 + ((x1 - x0) * i) / (n - 1))
     return { x0, x1, sx, sy, yTicks, xTicks, w, h, step }
-  }, [series, refs, width, height, from, to])
+  }, [series, refs, width, height, from, to, P])
 
   const fmtDate = (ms: number, span: number) =>
     new Date(ms).toLocaleDateString(lang, span > 300 * DAY ? { month: 'short', year: '2-digit' } : { day: 'numeric', month: 'short' })
@@ -77,7 +84,7 @@ export function TrendChart({ series, refs = [], height = 200, unit = '', from, t
     const el = ref.current
     if (!el || !g) return
     const x = clientX - el.getBoundingClientRect().left
-    const f = Math.min(1, Math.max(0, (x - PAD.l) / g.w))
+    const f = Math.min(1, Math.max(0, (x - P.l) / g.w))
     setAt(g.x0 + f * (g.x1 - g.x0))
   }
 
@@ -87,8 +94,8 @@ export function TrendChart({ series, refs = [], height = 200, unit = '', from, t
         <svg width={width} height={height} role="img" aria-label={series.map(s => s.name).join(', ')}>
           {g.yTicks.map(v => (
             <g key={v}>
-              <line className="grid" x1={PAD.l} x2={PAD.l + g.w} y1={g.sy(v)} y2={g.sy(v)} />
-              <text className="axis" x={PAD.l - 6} y={g.sy(v) + 4} textAnchor="end">{num(v, g.step < 1 ? 1 : 0)}</text>
+              <line className="grid" x1={P.l} x2={P.l + g.w} y1={g.sy(v)} y2={g.sy(v)} />
+              {numbers && <text className="axis" x={P.l - 6} y={g.sy(v) + 4} textAnchor="end">{num(v, g.step < 1 ? 1 : 0)}</text>}
             </g>
           ))}
           {g.xTicks.map((v, i) => (
@@ -98,8 +105,8 @@ export function TrendChart({ series, refs = [], height = 200, unit = '', from, t
           ))}
           {refs.map(r => (
             <g key={r.label}>
-              <line x1={PAD.l} x2={PAD.l + g.w} y1={g.sy(r.y)} y2={g.sy(r.y)} stroke={r.color ?? 'var(--label-3)'} strokeDasharray="4 4" strokeWidth="1" />
-              <text className="axis" x={PAD.l + 4} y={g.sy(r.y) - 4} textAnchor="start" style={{ fill: r.color ?? 'var(--label-3)' }}>{r.label}</text>
+              <line x1={P.l} x2={P.l + g.w} y1={g.sy(r.y)} y2={g.sy(r.y)} stroke={r.color ?? 'var(--label-3)'} strokeDasharray="4 4" strokeWidth="1" />
+              {numbers && <text className="axis" x={P.l + 4} y={g.sy(r.y) - 4} textAnchor="start" style={{ fill: r.color ?? 'var(--label-3)' }}>{r.label}</text>}
             </g>
           ))}
           {series.map(s => (
@@ -111,16 +118,20 @@ export function TrendChart({ series, refs = [], height = 200, unit = '', from, t
               {(s.dots ?? !s.line) && s.points.map((p, i) => <circle key={i} cx={g.sx(p.x)} cy={g.sy(p.y)} r={s.points.length > 120 ? 2 : 3} fill={s.color} opacity={s.line ? 0.5 : 0.9} />)}
             </g>
           ))}
-          {read?.[0] && <line x1={g.sx(read[0].p.x)} x2={g.sx(read[0].p.x)} y1={PAD.t} y2={PAD.t + g.h} stroke="var(--label-3)" strokeWidth="1" />}
+          {read?.[0] && <line x1={g.sx(read[0].p.x)} x2={g.sx(read[0].p.x)} y1={P.t} y2={P.t + g.h} stroke="var(--label-3)" strokeWidth="1" />}
           {read?.map(({ s, p }) => <circle key={s.name} cx={g.sx(p.x)} cy={g.sy(p.y)} r="4.5" fill={s.color} stroke="var(--surface)" strokeWidth="2" />)}
         </svg>
       )}
       {read?.length ? (
         <div className="read">
-          {new Date(read[0].p.x).toLocaleDateString(lang, { day: 'numeric', month: 'short' })} ·{' '}
-          {read.map(({ s, p }) => `${num(p.y, s.digits ?? 0)}`).join(' / ')} {unit}
+          {new Date(read[0].p.x).toLocaleDateString(lang, { day: 'numeric', month: 'short' })}{numbers ? ' · ' : ''}
+          {numbers ? <>{read.map(({ s, p }) => `${num(p.y, s.digits ?? 0)}`).join(' / ')} {unit}</> : null}
         </div>
       ) : null}
+      <button className="chart-eye" aria-label={numbers ? t('Hide the numbers') : t('Show the numbers')} aria-pressed={!numbers}
+        onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); setNumbers(!numbers) }}>
+        {numbers ? <Icon.eye /> : <Icon.eyeOff />}
+      </button>
     </div>
   )
 }

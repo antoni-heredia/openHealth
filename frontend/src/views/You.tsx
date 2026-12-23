@@ -26,6 +26,7 @@ import { copyAll, type CopyProgress } from '../lib/sync.ts'
 import { AndroidAppGroup, AppVersionGroup } from '../components/AppUpdate.tsx'
 import { DAY_LEVEL_NAMES, DAY_LEVEL_NOTES } from '../lib/activityText.tsx'
 import { ACTIVITY_LEVELS } from '../../../core/energy.ts'
+import { useChartNumbers } from '../lib/chartNumbers.ts'
 
 /** A number typed in a row, kept when it is in range (one decimal at most). */
 function NumberRow({ label, sub, value, min, max, onSave, icon, color }: {
@@ -372,6 +373,17 @@ function DayLevel({ profile, onSave }: { profile: Profile; onSave: (p: Partial<P
   )
 }
 
+/** The charts with their numbers, or only their shape (this device). */
+function ChartsGroup() {
+  const [numbers, setNumbers] = useChartNumbers()
+  return (
+    <Group title={t('Charts')} foot={t('Without numbers the charts keep their shape and dates: you see where things are going, not the figures. The eye on each chart changes it too.')}>
+      <Row plain icon={<Icon.eyeOff />} color="var(--indigo)" title={t('Charts without numbers')} chevron={false}
+        right={<label className="switch"><input type="checkbox" checked={!numbers} onChange={e => setNumbers(!e.target.checked)} /><span /></label>} />
+    </Group>
+  )
+}
+
 export function You() {
   const { user, profile, setProfile, signOut, imperial } = useSession()
   const [toast, say] = useToast()
@@ -405,6 +417,7 @@ export function You() {
           <Group title={t('Language')}>
             <div style={{ padding: 12 }}><LangPicker /></div>
           </Group>
+          <ChartsGroup />
           <Group title={t('Units')}>
             <div style={{ padding: 12 }}>
               <Segmented value={profile.units} onChange={v => save({ units: v })} options={[{ value: 'metric', label: t('Kilograms') }, { value: 'imperial', label: t('Pounds') }]} />

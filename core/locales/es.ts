@@ -494,4 +494,9 @@ export const es: Record<string, string> = {
   "Nothing this day": "Nada este día",
   "≈ basal {bmr} kcal × your day, plus the sessions": "≈ basal {bmr} kcal × tu día, más las sesiones",
   "Training": "Entreno",
+  "Hide the numbers": "Ocultar los números",
+  "Show the numbers": "Mostrar los números",
+  "Charts": "Gráficas",
+  "Charts without numbers": "Gráficas sin números",
+  "Without numbers the charts keep their shape and dates: you see where things are going, not the figures. The eye on each chart changes it too.": "Sin números, las gráficas conservan su forma y sus fechas: ves hacia dónde va todo, no las cifras. El ojo de cada gráfica también lo cambia.",
 }
