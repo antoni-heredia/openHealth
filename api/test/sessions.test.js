@@ -140,6 +140,9 @@ test('energy: Health Connect\'s total, or basal × the day without exercise + th
   await as('/api/v1/measurements', { method: 'POST', body: { type: 'weight', at: Date.parse(d3 + 'T09:00:00Z'), value: { kg: 80, bmrKcal: 1800 } } })
   const a = (await as('/api/v1/activity?tz=UTC')).body
   assert.deepEqual(a.bmr, { kcal: 1800, source: 'scale' })
+  // A weigh-in with a body composition: the basal from the lean mass (Katch–McArdle), 370 + 21.6 × 80 × (1 − 0.25)
+  await as('/api/v1/measurements', { method: 'POST', body: { type: 'weight', at: Date.parse(d3 + 'T10:00:00Z'), value: { kg: 80, fatPct: 25 } } })
+  assert.deepEqual((await as('/api/v1/activity?tz=UTC')).body.bmr, { kcal: Math.round(370 + 21.6 * 60), source: 'lean' })
   assert.equal(a.activityLevel, 'light')
   assert.equal(a.week.totalKcal, Math.round((2600 + Math.round(1800 * 1.55 + 300)) / 2))
   assert.equal(a.week.totalEstimated, true)

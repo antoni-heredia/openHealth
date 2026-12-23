@@ -20,7 +20,8 @@ export const isActivityLevel = (v: unknown): v is ActivityLevel => ACTIVITY_LEVE
 /** Without an answer: the most common day, sitting. */
 export const DEFAULT_LEVEL: ActivityLevel = 'sedentary'
 
-export interface Bmr { kcal: number; source: 'scale' | 'formula' }
+/** lean: from the lean mass of the last 4 weeks' weigh-ins; scale: a weigh-in's own; formula: Mifflin–St Jeor. */
+export interface Bmr { kcal: number; source: 'lean' | 'scale' | 'formula' }
 
 /** Mifflin–St Jeor (1990): 10·kg + 6.25·cm − 5·age + 5 (men) or − 161 (women). */
 export function mifflin(kg: number, heightCm: number, age: number, sex: 'f' | 'm'): number {
@@ -29,19 +30,32 @@ export function mifflin(kg: number, heightCm: number, age: number, sex: 'f' | 'm
 
 const DAY = 86400_000
 
+/** Katch–McArdle (1996): 370 + 21.6 × fat-free mass in kg. */
+export const katchMcArdle = (ffmKg: number) => 370 + 21.6 * ffmKg
+
+const median = (v: number[]) => { const s = [...v].sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2 }
+
+/** How far back the lean mass is looked at: a few weeks of weigh-ins, so one day's water does not move the basal. */
+export const LEAN_DAYS = 28
+
 /**
- * The basal metabolism on a day: the scale's (worked out from the fat-free mass by the chosen composition method) when a
- * weigh-in with it is within 90 days before; otherwise Mifflin–St Jeor from the latest weight then and the profile.
- * [weighIns]: sorted by time.
+ * The basal metabolism on a day, from the person's own lean mass when the scale gives it: Katch–McArdle on the median
+ * lean mass of the weigh-ins with a body composition in the 4 weeks before (the impedance swings with the body's water:
+ * one weigh-in can be 150 kcal off, the median of a few is not). Without those, a weigh-in's own basal within 90 days;
+ * otherwise Mifflin–St Jeor from the latest weight then and the profile. [weighIns]: sorted by time.
  */
 export function bmrOn(dayEnd: number, weighIns: Measurement[], profile: ProfileFields | null): Bmr | null {
   let last: Measurement | undefined
   let withBmr: Measurement | undefined
+  const lean: number[] = []
   for (const m of weighIns) {
     if (m.at > dayEnd) break
     last = m
-    if ((m.value as WeightValue).bmrKcal !== undefined) withBmr = m
+    const v = m.value as WeightValue
+    if (v.fatPct !== undefined && dayEnd - m.at <= LEAN_DAYS * DAY) lean.push(v.kg * (1 - v.fatPct / 100))
+    if (v.bmrKcal !== undefined) withBmr = m
   }
+  if (lean.length) return { kcal: Math.round(katchMcArdle(median(lean))), source: 'lean' }
   if (withBmr && dayEnd - withBmr.at <= 90 * DAY) return { kcal: (withBmr.value as WeightValue).bmrKcal!, source: 'scale' }
   const w = last ?? weighIns[0]
   const age = ageOn(profile?.birthDate ?? null, new Date(dayEnd))

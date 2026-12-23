@@ -165,7 +165,7 @@ export function Activity() {
           {energy.some(d => d.totalEstimated) && week.data?.bmr && (
             <div className="small muted" style={{ marginTop: 8 }}>
               {t('≈ estimated: basal {bmr} kcal ({source}) × {factor} for your day, plus the sessions. Change your day in You.', {
-                bmr: num(week.data.bmr.kcal), source: week.data.bmr.source === 'scale' ? t('the scale') : t('a formula'),
+                bmr: num(week.data.bmr.kcal), source: week.data.bmr.source === 'lean' ? t('your lean mass') : week.data.bmr.source === 'scale' ? t('the scale') : t('a formula'),
                 factor: num(ACTIVITY_FACTORS[week.data.activityLevel ?? DEFAULT_LEVEL], 2),
               })}
             </div>

@@ -502,4 +502,5 @@ export const es: Record<string, string> = {
   "Going down": "Bajando",
   "Steady": "Estable",
   "Going up": "Subiendo",
+  "your lean mass": "tu masa magra",
 }

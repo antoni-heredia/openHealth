@@ -1323,7 +1323,7 @@ paths:
                     type: [object, 'null']
                     properties:
                       kcal: { type: integer }
-                      source: { enum: [scale, formula] }
+                      source: { enum: [lean, scale, formula], description: "lean: Katch–McArdle on the last 4 weeks' lean mass" }
                   activityLevel: { enum: [sedentary, light, active, heavy, null] }
 
 components:

@@ -102,9 +102,12 @@ is shown as it is. When none saved it, openHealth estimates it, marked ≈:
 
 **total = basal metabolism × the day without exercise + the day's sessions**
 
-- **Basal metabolism**: the scale's, worked out from the fat-free mass by the chosen composition method (Katch–McArdle
-  for Wu and Sun), from a weigh-in in the 90 days before; otherwise Mifflin–St Jeor (1990) with the latest weight then,
-  the height, the age and the sex: 10·kg + 6.25·cm − 5·age + 5 (men) or − 161 (women).
+- **Basal metabolism**: from the person's own lean mass when the scale gives a body composition: Katch–McArdle (1996),
+  370 + 21.6 × fat-free mass, on the **median** lean mass of the weigh-ins of the 4 weeks before. The impedance swings
+  with the body's water (a weigh-in can put the basal 150 kcal off); the median of a few does not. Without those, a
+  weigh-in's own basal within 90 days; otherwise Mifflin–St Jeor (1990) with the latest weight then, the height, the age
+  and the sex: 10·kg + 6.25·cm − 5·age + 5 (men) or − 161 (women). The lean mass is the better guide: two people of the
+  same weight burn differently at rest by their muscle, not their fat.
 - **The day without exercise** (You → Your day, without exercise), as a physical activity level of FAO/WHO/UNU, *Human
   energy requirements* (2004), whose ranges are sedentary 1.40–1.69, active 1.70–1.99 and vigorous 2.00–2.40; the low end
   of each is taken, as the ranges already hold some leisure activity, and the exercise is added apart: sitting most of

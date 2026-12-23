@@ -13,8 +13,17 @@ test('Mifflin–St Jeor', () => {
   assert.equal(mifflin(60, 165, 40, 'f'), 1270.25)
 })
 
-test('the basal metabolism of a day: the scale\'s when recent, the formula otherwise', () => {
+test('the basal metabolism of a day: the lean mass of 4 weeks, then the scale\'s, then the formula', () => {
+  // Katch–McArdle on the median lean mass: a weigh-in far off (the body's water) does not move it
+  const lean = [
+    w(Date.parse('2026-12-01T08:00:00Z'), { kg: 105, fatPct: 33 }), // 70.35 kg lean
+    w(Date.parse('2026-12-08T08:00:00Z'), { kg: 105, fatPct: 45 }), // 57.75: way off
+    w(Date.parse('2026-12-15T08:00:00Z'), { kg: 105, fatPct: 32 }), // 71.4
+  ]
+  assert.deepEqual(bmrOn(D('2026-12-20'), lean, me), { kcal: Math.round(370 + 21.6 * 70.35), source: 'lean' })
+  // Older than 4 weeks: not the lean mass any more
   const list = [w(Date.parse('2026-09-01T08:00:00Z'), { kg: 82, bmrKcal: 1850 }), w(Date.parse('2026-12-20T08:00:00Z'), { kg: 80 })]
+  assert.deepEqual(bmrOn(D('2026-12-21'), [...lean, ...list.slice(1)], me), { kcal: Math.round(370 + 21.6 * 70.35), source: 'lean' })
   assert.deepEqual(bmrOn(D('2026-10-01'), list, me), { kcal: 1850, source: 'scale' })
   // Over 90 days since the scale's: the formula with the latest weight then (80 kg, 40 years old)
   assert.deepEqual(bmrOn(D('2026-12-21'), list, me), { kcal: 1730, source: 'formula' })
