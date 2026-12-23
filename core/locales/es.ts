@@ -510,7 +510,7 @@ export const es: Record<string, string> = {
   "Lab tests": "Analíticas",
   "all within range": "todo en rango",
   "{n} out of range": "{n} fuera de rango",
-  "Import a PDF": "Importar un PDF",
+  "Import a PDF": "Importar PDF",
   "Type in": "A mano",
   "No lab tests yet": "Todavía no hay analíticas",
   "Import the PDF the lab gave you: you check what was read before it is saved, and the file is not kept.": "Importa el PDF que te dio el laboratorio: revisas lo leído antes de guardarlo, y el archivo no se guarda.",

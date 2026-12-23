@@ -230,7 +230,7 @@ function LabEditor({ draft, onClose, onSaved }: { draft: Draft; onClose: () => v
               </div>
             ))}
           </div>
-          <button className="linklike" onClick={() => { setD(x => ({ ...x, results: [...x.results, blankRow()] })); setKeys(ks => [...ks, crypto.randomUUID()]) }}><Icon.plus />{t('Add a result')}</button>
+          <button className="add-row" onClick={() => { setD(x => ({ ...x, results: [...x.results, blankRow()] })); setKeys(ks => [...ks, crypto.randomUUID()]) }}><Icon.plus />{t('Add a result')}</button>
           <label className="field"><span>{t('Note')}</span><input className="input" value={d.note} maxLength={1000} placeholder={t('Optional')} onChange={e => setD({ ...d, note: e.target.value })} /></label>
           {problem && <div className="error">{problem}</div>}
           <button className="btn" disabled={busy} onClick={save}><Icon.check />{t('Save')}</button>
