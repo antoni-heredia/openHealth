@@ -6,6 +6,8 @@ release's notes say what its betas brought too.
 
 ## Unreleased
 
+## 0.4.0-beta.1 — 2026-12-24
+
 - Two update channels for the phone app: stable for everyone, and betas for whoever turns on **I want betas** (You →
   App). The web's Android app section links the newest beta too.
 - Versions only when releasing: work on branches, `CHANGELOG.md`, `scripts/release.sh` (a beta is a GitHub
