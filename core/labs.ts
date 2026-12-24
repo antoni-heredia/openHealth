@@ -42,16 +42,16 @@ interface Marker { en: string; es: string; group: 'blood' | 'chemistry' | 'lipid
 
 /** Common markers, by key, with the names labs print them by (accents, dots and spaces don't matter). */
 export const MARKERS: Record<string, Marker> = {
-  rbc: { en: 'Red blood cells', es: 'Hematíes', group: 'blood', aliases: ['hematies', 'eritrocitos', 'globulos rojos', 'recuento de hematies', 'rbc'] },
+  rbc: { en: 'Red blood cells', es: 'Hematíes', group: 'blood', aliases: ['hematies', 'eritrocitos', 'globulos rojos', 'recuento de hematies', 'rbc', 'recuento de eritrocitos'] },
   hemoglobin: { en: 'Hemoglobin', es: 'Hemoglobina', group: 'blood', aliases: ['hemoglobina', 'hb', 'hgb'] },
   hematocrit: { en: 'Hematocrit', es: 'Hematocrito', group: 'blood', aliases: ['hematocrito', 'hto', 'hct'] },
   mcv: { en: 'Mean corpuscular volume', es: 'Volumen corpuscular medio', group: 'blood', aliases: ['volumen corpuscular medio', 'vcm', 'mcv'] },
   mch: { en: 'Mean corpuscular hemoglobin', es: 'Hemoglobina corpuscular media', group: 'blood', aliases: ['hcm', 'hemoglobina corpuscular media', 'mch'] },
-  mchc: { en: 'Mean corpuscular hemoglobin concentration', es: 'Concentración de hemoglobina corpuscular media', group: 'blood', aliases: ['conc hemoglobina corp media', 'chcm', 'concentracion hemoglobina corpuscular media', 'mchc'] },
-  rdw: { en: 'Red cell distribution width', es: 'Ancho de distribución eritrocitaria', group: 'blood', aliases: ['ancho distribucion eritrocitaria', 'ade', 'rdw', 'amplitud distribucion eritrocitaria'] },
-  platelets: { en: 'Platelets', es: 'Plaquetas', group: 'blood', aliases: ['plaquetas', 'recuento de plaquetas', 'plt'] },
+  mchc: { en: 'Mean corpuscular hemoglobin concentration', es: 'Concentración de hemoglobina corpuscular media', group: 'blood', aliases: ['conc hemoglobina corp media', 'chcm', 'concentracion de hemoglobina corpuscular media', 'concentracion hemoglobina corpuscular media', 'mchc'] },
+  rdw: { en: 'Red cell distribution width', es: 'Ancho de distribución eritrocitaria', group: 'blood', aliases: ['ancho distribucion eritrocitaria', 'ade', 'rdw', 'amplitud distribucion eritrocitaria', 'dispersion de hematies volumen', 'dispersion de hematies'] },
+  platelets: { en: 'Platelets', es: 'Plaquetas', group: 'blood', aliases: ['plaquetas', 'recuento de plaquetas', 'plt', 'trombocitos'] },
   mpv: { en: 'Mean platelet volume', es: 'Volumen plaquetar medio', group: 'blood', aliases: ['volumen plaquetar medio', 'vpm', 'mpv', 'volumen plaquetario medio'] },
-  wbc: { en: 'White blood cells', es: 'Leucocitos', group: 'blood', aliases: ['leucocitos', 'globulos blancos', 'wbc'] },
+  wbc: { en: 'White blood cells', es: 'Leucocitos', group: 'blood', aliases: ['leucocitos', 'globulos blancos', 'wbc', 'recuento de leucocitos'] },
   lymphocytes_pct: { en: 'Lymphocytes %', es: 'Linfocitos %', group: 'blood', aliases: ['linfocitos', 'linfocitos %'] },
   monocytes_pct: { en: 'Monocytes %', es: 'Monocitos %', group: 'blood', aliases: ['monocitos', 'monocitos %'] },
   neutrophils_pct: { en: 'Neutrophils %', es: 'Neutrófilos %', group: 'blood', aliases: ['neutrofilos', 'neutrofilos %', 'segmentados'] },
@@ -63,20 +63,22 @@ export const MARKERS: Record<string, Marker> = {
   eosinophils: { en: 'Eosinophils', es: 'Eosinófilos (absolutos)', group: 'blood', aliases: ['eosinofilos absolutos', 'eosinofilos absoluto', 'eosinofilos abs'] },
   basophils: { en: 'Basophils', es: 'Basófilos (absolutos)', group: 'blood', aliases: ['basofilos absolutos', 'basofilos absoluto', 'basofilos abs'] },
   glucose: { en: 'Glucose', es: 'Glucosa', group: 'chemistry', aliases: ['glucosa', 'glucosa basal', 'glucemia', 'glucose'] },
-  hba1c: { en: 'HbA1c', es: 'Hemoglobina glicada', group: 'chemistry', aliases: ['hemoglobina glicada', 'hemoglobina glicosilada', 'hba1c', 'hb a1c'] },
+  hba1c: { en: 'HbA1c', es: 'Hemoglobina glicada', group: 'chemistry', aliases: ['hemoglobina glicada', 'hemoglobina glicosilada', 'hba1c', 'hb a1c', 'hemoglobina glicosilada a1c', 'hemoglobina glicada a1c', 'hemoglobina a1c'] },
+  hba1c_ifcc: { en: 'HbA1c (IFCC)', es: 'Hemoglobina glicada (IFCC)', group: 'chemistry', aliases: ['hemoglobina glicosilada a1c unidades si', 'hemoglobina glicada ifcc', 'hba1c ifcc'] },
   uric_acid: { en: 'Uric acid', es: 'Ácido úrico', group: 'chemistry', aliases: ['acido urico', 'urato', 'uric acid'] },
   creatinine: { en: 'Creatinine', es: 'Creatinina', group: 'kidney', aliases: ['creatinina', 'creatinine'] },
   egfr: { en: 'eGFR', es: 'Filtrado glomerular', group: 'kidney', aliases: ['filtrado glomerular', 'fge', 'egfr', 'filtrado glomerular estimado', 'ckd epi'] },
   urea: { en: 'Urea', es: 'Urea', group: 'kidney', aliases: ['urea'] },
   bilirubin: { en: 'Bilirubin', es: 'Bilirrubina total', group: 'liver', aliases: ['bilirrubina total', 'bilirrubina'] },
-  ast: { en: 'AST (GOT)', es: 'GOT (AST)', group: 'liver', aliases: ['got', 'ast', 'got ast', 'ast got', 'aspartato aminotransferasa'] },
-  alt: { en: 'ALT (GPT)', es: 'GPT (ALT)', group: 'liver', aliases: ['gpt', 'alt', 'gpt alt', 'alt gpt', 'alanina aminotransferasa'] },
-  ggt: { en: 'GGT', es: 'GGT', group: 'liver', aliases: ['ggt', 'gamma gt', 'gamma glutamil transferasa'] },
+  bilirubin_direct: { en: 'Direct bilirubin', es: 'Bilirrubina directa', group: 'liver', aliases: ['bilirrubina directa', 'bilirrubina conjugada'] },
+  ast: { en: 'AST (GOT)', es: 'GOT (AST)', group: 'liver', aliases: ['got', 'ast', 'got ast', 'ast got', 'aspartato aminotransferasa', 'aspartato transaminasa', 'transaminasa got'] },
+  alt: { en: 'ALT (GPT)', es: 'GPT (ALT)', group: 'liver', aliases: ['gpt', 'alt', 'gpt alt', 'alt gpt', 'alanina aminotransferasa', 'alanina transaminasa', 'transaminasa gpt'] },
+  ggt: { en: 'GGT', es: 'GGT', group: 'liver', aliases: ['ggt', 'gamma gt', 'gamma glutamil transferasa', 'gamma glutamiltransferasa', 'gamma glutamil transpeptidasa'] },
   alp: { en: 'Alkaline phosphatase', es: 'Fosfatasa alcalina', group: 'liver', aliases: ['fosfatasa alcalina', 'alp', 'fa'] },
   cholesterol: { en: 'Total cholesterol', es: 'Colesterol total', group: 'lipids', aliases: ['colesterol', 'colesterol total'] },
   triglycerides: { en: 'Triglycerides', es: 'Triglicéridos', group: 'lipids', aliases: ['trigliceridos', 'triglicerides'] },
-  hdl: { en: 'HDL cholesterol', es: 'Colesterol HDL', group: 'lipids', aliases: ['hdl', 'colesterol hdl', 'hdl colesterol'] },
-  ldl: { en: 'LDL cholesterol', es: 'Colesterol LDL', group: 'lipids', aliases: ['ldl', 'colesterol ldl', 'ldl colesterol'] },
+  hdl: { en: 'HDL cholesterol', es: 'Colesterol HDL', group: 'lipids', aliases: ['hdl', 'colesterol hdl', 'hdl colesterol', 'colesterol de hdl', 'hdl c'] },
+  ldl: { en: 'LDL cholesterol', es: 'Colesterol LDL', group: 'lipids', aliases: ['ldl', 'colesterol ldl', 'ldl colesterol', 'colesterol de ldl', 'ldl c'] },
   vldl: { en: 'VLDL cholesterol', es: 'Colesterol VLDL', group: 'lipids', aliases: ['colesterol vldl', 'vldl'] },
   non_hdl: { en: 'Non-HDL cholesterol', es: 'Colesterol no HDL', group: 'lipids', aliases: ['colesterol no hdl', 'no hdl'] },
   protein: { en: 'Total protein', es: 'Proteínas totales', group: 'chemistry', aliases: ['proteinas totales', 'proteina total'] },
@@ -87,6 +89,11 @@ export const MARKERS: Record<string, Marker> = {
   calcium: { en: 'Calcium', es: 'Calcio', group: 'chemistry', aliases: ['calcio'] },
   iron: { en: 'Iron', es: 'Hierro', group: 'chemistry', aliases: ['hierro', 'sideremia'] },
   ferritin: { en: 'Ferritin', es: 'Ferritina', group: 'chemistry', aliases: ['ferritina'] },
+  transferrin: { en: 'Transferrin', es: 'Transferrina', group: 'chemistry', aliases: ['transferrina'] },
+  tsat: { en: 'Transferrin saturation', es: 'Saturación de transferrina', group: 'chemistry', aliases: ['transferrina indice de saturacion porcentaje', 'indice de saturacion de transferrina', 'saturacion de transferrina', 'ist'] },
+  iga: { en: 'Immunoglobulin A', es: 'Inmunoglobulina A', group: 'other', aliases: ['inmunoglobulina a', 'iga'] },
+  ttg_iga: { en: 'Anti-tTG IgA', es: 'Anticuerpos antitransglutaminasa IgA', group: 'other', aliases: ['ac iga anti transglutaminasa', 'anti transglutaminasa iga', 'iga anti transglutaminasa', 'anticuerpos antitransglutaminasa iga', 'ac antitransglutaminasa iga'] },
+  h_pylori_stool: { en: 'H. pylori antigen (stool)', es: 'Antígeno de H. pylori (heces)', group: 'other', aliases: ['helicobacter pylori ag heces', 'helicobacter pylori ag', 'antigeno helicobacter pylori en heces', 'antigeno de helicobacter pylori'] },
   tsh: { en: 'TSH', es: 'TSH', group: 'hormones', aliases: ['tsh', 'tirotropina'] },
   t4: { en: 'Free T4', es: 'T4 libre', group: 'hormones', aliases: ['t4 libre', 'tiroxina libre', 'ft4'] },
   testosterone: { en: 'Testosterone', es: 'Testosterona', group: 'hormones', aliases: ['testosterona', 'testosterona total'] },
@@ -96,7 +103,10 @@ export const MARKERS: Record<string, Marker> = {
   b12: { en: 'Vitamin B12', es: 'Vitamina B12', group: 'vitamins', aliases: ['vitamina b12', 'cobalamina'] },
   folate: { en: 'Folate', es: 'Ácido fólico', group: 'vitamins', aliases: ['acido folico', 'folato'] },
   // Urine: the same names as blood (glucose, protein…) are other markers there
-  urine_density: { en: 'Urine density', es: 'Densidad (orina)', group: 'urine', aliases: ['densidad'] },
+  urine_density: { en: 'Urine density', es: 'Densidad (orina)', group: 'urine', aliases: ['densidad', 'densidad urinaria'] },
+  urine_albumin: { en: 'Urine albumin', es: 'Albúmina (orina)', group: 'urine', aliases: ['albumina', 'microalbuminuria'] },
+  urine_creatinine: { en: 'Urine creatinine', es: 'Creatinina (orina)', group: 'urine', aliases: ['creatinina'] },
+  urine_acr: { en: 'Albumin/creatinine ratio', es: 'Cociente albúmina/creatinina', group: 'urine', aliases: ['albumina creatinina', 'cociente albumina creatinina'] },
   urine_ph: { en: 'Urine pH', es: 'pH (orina)', group: 'urine', aliases: ['ph'] },
   urine_protein: { en: 'Urine protein', es: 'Proteínas (orina)', group: 'urine', aliases: ['proteinas'] },
   urine_glucose: { en: 'Urine glucose', es: 'Glucosa (orina)', group: 'urine', aliases: ['glucosa'] },
@@ -116,15 +126,30 @@ export function plain(s: string): string {
 
 const isUrine = (section: string) => /orina|urine|urinalisis/.test(plain(section))
 
-/** The marker's key for a printed name in its section: one of MARKERS, or a key made from the name. */
+/** What labs add to a name in brackets or after it, that does not change which marker it is. */
+const QUALIFIERS = /\b(recuento|absolutos?|abs|porcentaje|orina|tira color|tira|sangre|suero|plasma|calculado|cuantificacion|volumen|basal)\b/g
+
+/**
+ * The marker's key for a printed name in its section: one of MARKERS, or a key made from the name. The name as it is
+ * first, then without what labs add ("(recuento)", "(orina; tira color)", "(calculado)"); a white cell count says which
+ * of its two it is, the percentage or the count.
+ */
 export function markerOf(name: string, section = ''): string {
   const n = plain(name)
-  const urine = isUrine(section)
-  for (const [key, m] of Object.entries(MARKERS)) {
-    if ((m.group === 'urine') !== urine) continue
-    if (m.aliases.some(a => plain(a) === n)) return key
+  const urine = isUrine(section) || /\borina\b/.test(n)
+  const pct = /\bporcentaje\b/.test(n)
+  const abs = /\b(recuento|absolutos?|abs)\b/.test(n)
+  const bare = n.replace(QUALIFIERS, ' ').replace(/\s+/g, ' ').trim()
+  for (const want of [n, bare]) {
+    for (const [key, m] of Object.entries(MARKERS)) {
+      if ((m.group === 'urine') !== urine) continue
+      if (!m.aliases.some(a => plain(a) === want)) continue
+      if (abs && key.endsWith('_pct') && MARKERS[key.slice(0, -4)]) return key.slice(0, -4)
+      if (pct && MARKERS[key + '_pct']) return key + '_pct'
+      return key
+    }
   }
-  return (urine ? 'urine_' : '') + n.replace(/ /g, '_').slice(0, 60)
+  return (urine ? 'urine_' : '') + (bare || n).replace(/ /g, '_').slice(0, 60)
 }
 
 export const markerName = (key: string, lang: string, printed?: string) =>
@@ -154,11 +179,19 @@ export function flagOf(r: Pick<LabResult, 'value' | 'refLow' | 'refHigh' | 'mark
 
 // ---------- Reading a lab's PDF (its text) ----------
 
-const NUM = /^[<>]?\s*-?\d+(?:[.,]\d+)?$/
-const num = (s: string) => Number(s.replace(/[<>\s]/g, '').replace(',', '.'))
-const TEXT_RESULT = /^(negativo|positivo|normal|anormal|indicios|trazas|negative|positive|ausente|presente|\+{1,4})$/i
+// A value: a number, maybe marked by the lab before or after it ("* 10,53", "7,9 *", "↑ 232")
+const VALUE = /^(?:[*↑↓]\s*)?[<>]?\s*-?\d+(?:[.,]\d+)?(?:\s*[*↑↓])?$/
+const MARK = /[*↑↓]/
+const num = (s: string) => Number(s.replace(/[<>\s*↑↓]/g, '').replace(',', '.'))
+const TEXT_RESULT = /^(?:\*\s*)?(negativo|positivo|normal|anormal|indicios|trazas|negative|positive|ausente|presente|no detectado|detectado|\+{1,4})(?:\s*\*)?$/i
 const SECTION = /^(hematolog[ií]a|bioqu[ií]mica|an[aá]lisis de orina|orina|sistem[aá]tico de orina|hormonas|serolog[ií]a|lipidos|perfil lip[ií]dico|perfil hep[aá]tico|vitaminas|coagulaci[oó]n|inmunolog[ií]a|hemograma|marcadores tumorales)$/i
-const SKIP = /^(par[aá]metro|resultados? anal[ií]ticos|p[aá]g\.?\s*\d+|- resultados)/i
+const SKIP = /^(par[aá]metro|resultados? anal[ií]ticos|p[aá]g\.?\s*\d+|- resultados|p[aá]gina \d+)/i
+/** The results table's heading row: where the results start (what is above it is about the person). */
+const HEADER = /^(par[aá]metro|prueba|determinaci[oó]n|an[aá]lisis|magnitud|test)\b.*\bresultados?\b/i
+/** Where they end: the signature, the doctor's comment. */
+const END = /^(validado por|validaci[oó]n|valoraci[oó]n|observaciones|comentarios?\b|firmado|facultativo|analista|responsable|interpretaci[oó]n)/i
+/** A heading in capitals on its own line ("HEMATOLOGÍA GENERAL", "BIOQUÍMICA GENERAL (SANGRE)"). */
+const CAPS = /^[A-ZÁÉÍÓÚÜÑ][A-ZÁÉÍÓÚÜÑ0-9 ()/,.;-]{3,60}$/
 
 /** A range as printed: "4.60 - 6.20", "< 50.00", "> 40", "(Inf. 150)". */
 export function parseRange(s: string): { low: number | null; high: number | null } | null {
@@ -173,28 +206,38 @@ export function parseRange(s: string): { low: number | null; high: number | null
 
 /**
  * The results in the text of a lab report (pdftotext -layout): a row is a name, a result, maybe a unit and a range, in
- * columns of two spaces or more; a name too long for its column carries on alone on the next line; the lab's notes on a
- * range follow its row in brackets. Also the date of the sample. Whatever is not a row is left out — names, ID numbers,
- * addresses, the doctor's comment.
+ * columns of two spaces or more; a name too long for its column carries on alone on the very next line; the lab's notes
+ * on a range follow its row in brackets; headings in capitals start a section. Only the results table is read — from its
+ * heading row ("Prueba … Resultado") to the signature — so nothing about the person above it (name, ID numbers, date of
+ * birth, doctor, reason for the test) is taken. Also the date of the sample.
  */
 export function parseLabText(text: string): { date: string | null; results: LabResult[] } {
-  const lines = text.split(/\r?\n/)
-  const results: LabResult[] = []
-  let section = ''
+  const lines = text.split(/\r?\n/).map(l => l.replace(/\f/g, ''))
+  const hasHeader = lines.some(l => HEADER.test(l.trim()))
   let date: string | null = null
-  let last: LabResult | null = null
-  let lastWasRow = false
-  for (let i = 0; i < lines.length; i++) {
-    const raw = lines[i].replace(/\f/g, '')
-    const line = raw.trim()
-    if (!line) { lastWasRow = lastWasRow && false; continue }
-    // The date of the sample: the line after "Fecha de analítica/extracción/toma", or one on the same line
-    if (!date && /fecha\s+(de\s+)?(anal[ií]tica|extracci[oó]n|toma|muestra|recepci[oó]n)/i.test(line)) {
+  for (let i = 0; i < lines.length && !date; i++) {
+    const line = lines[i].trim()
+    // The line with "Fecha de analítica / extracción / toma de muestra", or the one under it
+    if (/fecha\s+(de\s+)?(anal[ií]tica|extracci[oó]n|toma|muestra|recepci[oó]n)/i.test(line)) {
       const here = /(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/.exec(line) ?? /(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/.exec(lines[i + 1] ?? '')
       if (here) date = `${here[3]}-${here[2].padStart(2, '0')}-${here[1].padStart(2, '0')}`
-      continue
     }
-    if (SKIP.test(line)) { lastWasRow = false; continue }
+  }
+  const results: LabResult[] = []
+  let section = ''
+  let last: LabResult | null = null
+  let lastWasRow = false
+  // Without a heading row we can't tell the table from the rest: rows only, no headings in capitals
+  let inTable = !hasHeader
+  for (const raw of lines) {
+    const line = raw.trim()
+    if (!line) { lastWasRow = false; continue }
+    if (hasHeader) {
+      if (HEADER.test(line)) { inTable = true; lastWasRow = false; continue }
+      if (!inTable) continue
+      if (END.test(line)) { inTable = false; lastWasRow = false; continue }
+    }
+    if (SKIP.test(line) || /fecha\s+(de\s+)?(anal[ií]tica|extracci[oó]n|toma|muestra)/i.test(line)) { lastWasRow = false; continue }
     if (SECTION.test(line)) { section = line; lastWasRow = false; continue }
     // The lab's note on the last range: "(Inf. 150) Tras ayuno de 8 - 10 horas"
     if (line.startsWith('(') && last) {
@@ -206,14 +249,15 @@ export function parseLabText(text: string): { date: string | null; results: LabR
       continue
     }
     const cells = line.split(/\s{2,}/).map(c => c.trim()).filter(Boolean)
-    const marked = /\*\s*$/.test(line)
+    let marked = /\*\s*$/.test(line)
     if (marked) cells[cells.length - 1] = cells[cells.length - 1].replace(/\s*\*\s*$/, '')
     if (cells.at(-1) === '') cells.pop()
     // A row: a name with letters, then a result (a number, or a known text result)
-    const at = cells.findIndex((c, k) => k > 0 && (NUM.test(c) || TEXT_RESULT.test(c)))
+    const at = cells.findIndex((c, k) => k > 0 && (VALUE.test(c) || TEXT_RESULT.test(c)))
     if (at > 0 && /[a-záéíóúñ]/i.test(cells[0])) {
       const name = cells.slice(0, at).join(' ').replace(/\s*\.\s*$/, '').trim()
       const res = cells[at]
+      if (MARK.test(res)) marked = true
       const rest = cells.slice(at + 1)
       // The range is the last cell that reads as one; what is between is the unit
       let range: { low: number | null; high: number | null } | null = null
@@ -222,21 +266,23 @@ export function parseLabText(text: string): { date: string | null; results: LabR
         range = parseRange(rest.at(-1)!)
         unit = (range ? rest.slice(0, -1) : rest).join(' ')
       }
-      const isNum = NUM.test(res)
+      const isNum = VALUE.test(res)
       last = {
-        marker: '', name, section, value: isNum ? num(res) : null, text: isNum ? null : res, unit,
+        marker: '', name, section, value: isNum ? num(res) : null, text: isNum ? null : res.replace(/^\*\s*|\s*\*$/g, ''), unit,
         refLow: range?.low ?? null, refHigh: range?.high ?? null, refNote: '', marked,
       }
       results.push(last)
       lastWasRow = true
       continue
     }
-    // A name carried on from the row above ("VOLUMEN CORPUSCULAR" / "MEDIO"): letters only, nothing in other columns
-    if (lastWasRow && last && cells.length === 1 && /^[A-ZÁÉÍÓÚÑ .]+$/.test(cells[0]) && cells[0].length <= 30 && !SECTION.test(cells[0])) {
+    // A name carried on from the row just above ("VOLUMEN CORPUSCULAR" / "MEDIO"): letters only, nothing else
+    if (lastWasRow && last && cells.length === 1 && /^[A-ZÁÉÍÓÚÑ .]+$/.test(cells[0]) && cells[0].length <= 30) {
       last.name = `${last.name} ${cells[0].replace(/\s*\.\s*$/, '')}`.trim()
       lastWasRow = false
       continue
     }
+    // A heading in capitals on its own (after a gap, so not a name carried on): a new section
+    if (hasHeader && cells.length === 1 && CAPS.test(cells[0]) && /[A-ZÁÉÍÓÚÑ]{4}/.test(cells[0])) { section = cells[0]; lastWasRow = false; continue }
     lastWasRow = false
   }
   for (const r of results) {

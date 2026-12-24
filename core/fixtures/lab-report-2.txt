@@ -1,0 +1,59 @@
+                                                                               Hospital Inventado de Prueba
+                                                                                                              Nº Petición: 999000111
+
+
+
+
+                                     INFORME DE LOS LABORATORIOS CLÍNICOS
+Usuario                                                                                        Tipo Asistencia: Asistencia Primaria
+Nombre:       PERSONA                                       CIP CA (NUHSA):        AN0000000000      Fecha nac.: 01/01/1990
+Apellido 1:   DE                                            NHC:                   AN0000000000      Sexo:          Hombre
+Apellido 2:   PRUEBA                                        NASS:                  AN0000000000      Código SNS:
+DNI:          000000000T
+
+Solicitante                                                         Destinatario
+Prof.:   (00000000000) medico, inventado                            Prof.:   (00000000000) medico, inventado
+Centro: (00000) Pueblo Inventado                                    Centro: (00000) Pueblo Inventado
+
+Fecha de solicitud                                                  Carácter de la petición
+01/02/2025 10:00                                                    Rutina
+
+Motivo de Demanda                            Motivo de Consulta                          Juicio Clínico
+Control                                      REVISION                                    MOTIVO INVENTADO
+
+Nº de muestra/laboratorio              Fecha de toma de muestra                 Último Resultado           Fecha del informe
+11111111                               10/02/2025 08:30                         12/02/2025 03:00           Susceptible cambios
+
+Pruebas solicitadas
+
+Prueba                                                               Resultado                 Unidad         Valores referencia
+HEMATOLOGÍA GENERAL
+ Hemograma completo
+   Leucocitos (recuento)                                            * 11,20                    x 10^3/µL      3,90 - 10,20
+   Hemoglobina                                                        15,0                     g/dL           13,5 - 17,2
+   Neutrófilos (recuento)                                             5,10                     x 10^3/µL      1,50 - 7,70
+   Neutrófilos (porcentaje)                                           55,00                    %              42,00 - 77,00
+
+BIOQUÍMICA GENERAL (SANGRE)
+ Glucosa                                             90                       mg/dL         75 - 115
+ Colesterol de HDL                                 * 35                       mg/dL         40 - 100
+ Colesterol de LDL                                   La determinación de esta mg/dL
+                                                     magnitud no procede
+ Colesterol de LDL (calculado)                     * 130                      mg/dL         10 - 115
+ Aspartato transaminasa                              25                       U/L           11 - 34
+
+URIANÁLISIS
+ Sistemático de orina
+   Densidad (orina; tira color)                     1,020                                   1,005 - 1,031
+   Glucosa (orina; tira color)                      Negativo                  mg/dL
+
+BIOQUÍMICA GENERAL (ORINA)
+ Albúmina (orina)
+   Albúmina (orina)                                 No procede la determinación por
+                                                    cribado negativo, albúmina estimada
+                                                    en tira 1 mg/dL.
+
+INMUNOLOGÍA GENERAL
+  Inmunoglobulina A                                 250                       mg/dL         70 - 400
+Validado por
+Validación técnica      Persona Que Firma 123

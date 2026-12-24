@@ -63,3 +63,26 @@ test('a report checked before it is saved', () => {
   assert.equal(checkLabReport({ date: '2026-02-03', results: [{ name: 'x' }] }).ok, false)
   assert.equal(checkLabReport({ date: '2026-02-03', results: [{ name: 'x', value: 'mucho' }] }).ok, false)
 })
+
+// Another lab's layout (a public health service's): the mark before the value, decimal commas, headings in capitals,
+// names with what they are in brackets, and much more about the person above the table
+const text2 = fs.readFileSync(new URL('./fixtures/lab-report-2.txt', import.meta.url), 'utf8')
+
+test('another layout: the date of the sample, marks before the value, sections in capitals', () => {
+  const r = parseLabText(text2)
+  // The sample's date, not the request's nor the birth date
+  assert.equal(r.date, '2025-02-10')
+  const by = Object.fromEntries(r.results.map(x => [x.marker, x]))
+  assert.deepEqual(Object.keys(by), ['wbc', 'hemoglobin', 'neutrophils', 'neutrophils_pct', 'glucose', 'hdl', 'ldl', 'ast', 'urine_density', 'urine_glucose', 'iga'])
+  assert.deepEqual([by.wbc.value, by.wbc.marked, flagOf(by.wbc)], [11.2, true, 'high'])
+  assert.equal(by.wbc.section, 'HEMATOLOGÍA GENERAL')
+  assert.equal(flagOf(by.hdl), 'low')
+  // "La determinación de esta magnitud no procede" is not a result; the calculated one is
+  assert.equal(by.ldl.name, 'Colesterol de LDL (calculado)')
+  assert.equal(by.ldl.value, 130)
+  assert.equal(by.urine_density.value, 1.02)
+  // A section in capitals ends the urine's: immunoglobulin A is blood again
+  assert.equal(by.iga.section, 'INMUNOLOGÍA GENERAL')
+  const all = JSON.stringify(r)
+  for (const s of ['000000000T', 'AN0000000000', 'PERSONA', 'PRUEBA', '1990', 'inventado', 'Inventado', 'MOTIVO', 'Firma']) assert.ok(!all.includes(s), s)
+})
