@@ -22,13 +22,13 @@ server {
     add_header X-Content-Type-Options nosniff always;
   }
 
-  # The app: any other path is a screen of the app
+  # The app: any other path is a screen of the app. It may ask GitHub's api which releases there are (the beta's link)
   location ${BASE_PATH}/ {
     try_files $uri ${BASE_PATH}/index.html;
     add_header Cache-Control "no-cache" always;
     add_header X-Content-Type-Options nosniff always;
     add_header Referrer-Policy same-origin always;
     add_header X-Frame-Options DENY always;
-    add_header Content-Security-Policy "default-src 'self'; img-src 'self' data: blob:; connect-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'" always;
+    add_header Content-Security-Policy "default-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://api.github.com; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'" always;
   }
 }

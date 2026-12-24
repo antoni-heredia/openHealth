@@ -19,6 +19,14 @@ export function openDb(dataDir, { file = 'openhealth.db' } = {}) {
   } else if (version > SCHEMA_VERSION) {
     throw new Error(`the database is version ${version}, newer than this server (${SCHEMA_VERSION})`)
   }
+  // Before a migration, a copy of the database as it was (data/snapshots/pre-migration-<n>.db): a new version going wrong
+  // can be undone without it depending on someone remembering (docs/RELEASING.md)
+  if (version > 0 && version < SCHEMA_VERSION && file !== ':memory:') {
+    const dir = path.join(dataDir, 'snapshots')
+    fs.mkdirSync(dir, { recursive: true })
+    const to = path.join(dir, `pre-migration-${SCHEMA_VERSION}.db`)
+    if (!fs.existsSync(to)) db.exec(`VACUUM INTO '${to.replace(/'/g, "''")}'`)
+  }
   for (let v = version + 1; version > 0 && v <= SCHEMA_VERSION; v++) {
     // api/migrations/<n>.sql takes a database from version n − 1 to n, in a transaction
     const sql = fs.readFileSync(path.join(here, 'migrations', `${v}.sql`), 'utf8')

@@ -12,3 +12,6 @@ frontend/android/.gradle/
 frontend/ios/App/Pods/
 *.keystore
 *.jks
+
+# What production runs (scripts/deploy.sh)
+deploy/.deployed

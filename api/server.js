@@ -2,6 +2,7 @@
 // docs/ARCHITECTURE.md#the-server. The spec of every route is api/openapi.yaml.
 
 import http from 'node:http'
+import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { loadConfig } from './config.js'
 import { openDb, startSnapshots } from './db.js'
@@ -18,7 +19,8 @@ import { createAdmin } from './admin.js'
 import { createPasskeys } from './passkeys.js'
 import { createPasswords } from './passwords.js'
 
-export const VERSION = '0.1.0-dev'
+// The release's version (scripts/release.sh writes it into api/package.json): the phone app asks it at /api/health
+export const VERSION = JSON.parse(fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version
 
 export function createApp(config = loadConfig(), { db = openDb(config.dataDir), webauthn, fetch, pdfToText } = {}) {
   const auth = createAuth({ db, config, ...(webauthn ? { webauthn } : {}) })

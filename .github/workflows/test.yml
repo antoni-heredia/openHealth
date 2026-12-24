@@ -1,8 +1,9 @@
 name: test
 
+# Every branch, not only main: work happens on branches and is merged once it is green (docs/RELEASING.md)
 on:
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
 
 permissions:

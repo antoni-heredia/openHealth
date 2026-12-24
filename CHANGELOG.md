@@ -1,0 +1,61 @@
+# Changelog
+
+What each version of openHealth brought. Every change merged into `main` adds its line under **Unreleased**;
+`scripts/release.sh <version>` turns that section into the version's and publishes it (docs/RELEASING.md). A stable
+release's notes say what its betas brought too.
+
+## Unreleased
+
+- Two update channels for the phone app: stable for everyone, and betas for whoever turns on **I want betas** (You →
+  App). The web's Android app section links the newest beta too.
+- Versions only when releasing: work on branches, `CHANGELOG.md`, `scripts/release.sh` (a beta is a GitHub
+  pre-release), the server's images published by CI for each tag, production on a version with `scripts/deploy.sh`,
+  the test copy with `scripts/test-copy.sh`.
+- A copy of the database before any migration, automatically (`data/snapshots/pre-migration-<n>.db`).
+- The api says its real version at `/api/health`.
+
+## 0.3.8 — 2026-12-24
+
+- Lab tests: a second lab's layout (a public health service's: the mark before the value, headings in capitals, names
+  with what they are in brackets); results read only between the table's heading and the signature.
+
+## 0.3.7 — 2026-12-23
+
+- Icons in links at the size of their text; a dashed row to add a result to a lab test.
+
+## 0.3.6 — 2026-12-23
+
+- Health tab: weight, blood pressure and lab tests together.
+- Lab tests: a lab's PDF read on the server (never kept) into a draft to check, or typed in; each marker over the years.
+
+## 0.3.5 — 2026-12-23
+
+- Basal metabolism from the median lean mass of the last 4 weeks.
+
+## 0.3.4 — 2026-12-23
+
+- Without numbers: the weight's way (down, steady, up) and the composition's levels instead of figures.
+
+## 0.3.3 — 2026-12-23
+
+- Charts without numbers (You, or the eye on each chart).
+
+## 0.3.2 — 2026-12-22
+
+- Activity by day: the month on a calendar, and a day's sheet.
+
+## 0.3.1 — 2026-12-22
+
+- Active and total energy a day; the day without exercise asked in You.
+
+## 0.3.0 — 2026-12-22
+
+- Activity: sessions, steps and active energy from Health Connect; the Activity tab and a card on Today.
+
+## 0.2.1 — 2026-12-22
+
+- The download QR told apart from the pairing one.
+
+## 0.2.0 — 2026-12-22
+
+- The Android app updates itself from GitHub releases.

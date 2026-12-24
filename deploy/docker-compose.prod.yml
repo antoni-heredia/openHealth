@@ -1,0 +1,27 @@
+# Production on server-legion: the images CI published for a release, never this checkout's own build, so working on a
+# branch here never changes what runs. scripts/deploy.sh <version> sets OH_VERSION and runs it with ../.env. The rest
+# is the same as ../docker-compose.yml (the self-hosting one): same project name, so the same containers, the same data.
+# docs/RELEASING.md
+name: openhealth
+
+services:
+  api:
+    image: ghcr.io/antoni-heredia/openhealth-api:${OH_VERSION:?scripts/deploy.sh sets OH_VERSION}
+    restart: unless-stopped
+    env_file: ../.env
+    environment:
+      - DATA_DIR=/data
+      - PORT=3000
+    volumes:
+      - ../data:/data
+
+  web:
+    image: ghcr.io/antoni-heredia/openhealth-web:${OH_VERSION:?scripts/deploy.sh sets OH_VERSION}
+    restart: unless-stopped
+    depends_on: [api]
+    ports:
+      - "${WEB_PORT:-8110}:80"
+    environment:
+      - BASE_PATH=${BASE_PATH:-}
+      - MAX_UPLOAD_MB=${MAX_UPLOAD_MB:-16}
+      - CLIENT_IP=${CLIENT_IP:-$$remote_addr}

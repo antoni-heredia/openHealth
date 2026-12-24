@@ -1,10 +1,16 @@
 apply plugin: 'com.android.application'
 apply plugin: 'org.jetbrains.kotlin.android'
 
-// The version is frontend/package.json's: "1.2.3" → versionName 1.2.3, versionCode 10203 (each release a higher one,
-// or Android does not take it as an update)
+// The version is frontend/package.json's (scripts/release.sh sets it): "1.2.3" or a beta "1.2.3-beta.4". The versionCode
+// leaves room for the betas before each version: 1.2.3-beta.4 → 1020304, 1.2.3 → 1020399, so a beta updates to the
+// next beta and to its own release, and every one is higher than the last (Android only takes a higher one).
+// docs/RELEASING.md
 def appVersion = new groovy.json.JsonSlurper().parse(file('../../package.json')).version
-def (vMajor, vMinor, vPatch) = appVersion.tokenize('.').collect { it as int }
+def vm = (appVersion =~ /^(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?$/)
+if (!vm.matches()) throw new GradleException("frontend/package.json's version must be 1.2.3 or 1.2.3-beta.4, not $appVersion")
+def (vMajor, vMinor, vPatch) = [vm.group(1) as int, vm.group(2) as int, vm.group(3) as int]
+def vBeta = vm.group(4) ? (vm.group(4) as int) : 99
+if (vm.group(4) && (vBeta < 1 || vBeta > 98)) throw new GradleException("a beta is numbered 1 to 98")
 
 // The release key: outside the repository (scripts/android.sh keystore makes it). Every update must be signed with
 // the same one, or Android refuses it: back it up.
@@ -19,7 +25,7 @@ android {
         applicationId "com.toniheredia.openhealth"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode vMajor * 10000 + vMinor * 100 + vPatch
+        versionCode vMajor * 1000000 + vMinor * 10000 + vPatch * 100 + vBeta
         versionName appVersion
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {

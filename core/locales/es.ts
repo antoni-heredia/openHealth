@@ -543,4 +543,11 @@ export const es: Record<string, string> = {
   "That PDF could not be read.": "No se ha podido leer ese PDF.",
   "Reading a PDF needs a server: on this phone alone, type the results in.": "Leer un PDF necesita el servidor: con el móvil solo, apunta los resultados a mano.",
   "That PDF is too big (up to 10 MB).": "Ese PDF es demasiado grande (hasta 10 MB).",
+  "Beta": "Beta",
+  "A beta: new things to try, and it may have faults.": "Una beta: novedades para probar, y puede tener fallos.",
+  "This phone has a beta. It cannot go back to an older version: it will move to the next stable one when it comes out. Stop receiving betas?": "Este móvil tiene una beta. No puede volver a una versión anterior: pasará a la siguiente estable cuando salga. ¿Dejar de recibir betas?",
+  "I want betas": "Quiero recibir betas",
+  "New versions before anyone else; they may have faults.": "Las versiones nuevas antes que nadie; pueden tener fallos.",
+  "Try the beta": "Probar la beta",
+  "{version}: new things to try, and it may have faults.": "{version}: novedades para probar, y puede tener fallos.",
 }

@@ -7,7 +7,7 @@ Guidance for AI coding agents (and a quick map for people) working in this repos
 openHealth is the self-hosted hub of the openGym family: body readings (weight and composition, blood pressure,
 resting heart rate, SpO2, later an ESP32 ECG) plus, once linked, openGym's training, openRunning's runs and
 openNutrition's food on one screen. Later it is also the single sign-in (OpenID Connect provider) of those apps.
-**Status: v0.1 in progress** ([ROADMAP.md](ROADMAP.md)).
+**Status: v0.3 released, v0.4 in betas** ([ROADMAP.md](ROADMAP.md), [CHANGELOG.md](CHANGELOG.md)).
 
 It follows openRunning, which follows openGym: when in doubt about layout, naming, style or behaviour, do what
 they do, and read the matching openRunning file first (`~/src/openRunning` on the server).
@@ -41,10 +41,30 @@ docker run --rm -u 1000:1000 -e HOME=/tmp -v "$PWD:/r" -w /r/frontend node:24-sl
 
 There is no Node on the server itself: run everything in those containers, as uid 1000 (or root-owned caches break).
 
-The Android app: `scripts/android.sh build | test | install [IP:PORT]` (a container with the JDK and the SDK). Without
+The Android app: `scripts/android.sh build | test | install [IP:PORT] | apk` (a container with the JDK and the SDK; `apk` is
+the signed one a release carries). Without
 the devices, try the phone screens in a browser by mocking Capacitor's bridge (`window.androidBridge` and
 `window.Capacitor.PluginHeaders`, then Capacitor's native-bridge.js), with a fake scale and monitor that send the bytes
 the real ones would.
+
+## Branches, versions and releases
+
+The whole process is [docs/RELEASING.md](docs/RELEASING.md). In short:
+
+- **Work on a short branch, never straight on `main`.** Commit and push to the branch as you go (CI runs on every
+  branch); merge into `main` when it is done, tested on the test copy and green. `main` is always releasable.
+- **Every change merged into `main` adds a line under "Unreleased" in `CHANGELOG.md`.** Don't touch the version:
+  only `scripts/release.sh` changes it.
+- **A release is `scripts/release.sh <version>`** from `main`: `0.4.0-beta.1` is a beta (a GitHub pre-release, only for
+  whoever turned on "I want betas"), `0.4.0` the stable release for everyone. It tags, builds the signed APK here
+  (the key never goes to GitHub) and publishes it; the tag makes CI publish the server's images.
+- **Release only when asked** (or when the owner's standing instructions say so): betas whenever something is worth
+  trying on a phone, a stable release once a beta has been fine for a few days.
+- **Production runs a published version: `scripts/deploy.sh <version>`.** Never `docker compose up` in this
+  checkout's root on server-legion (that compose file is the self-hosting one and its project is production's).
+- **Try every change on the test copy** (`scripts/test-copy.sh up`, http://localhost:8112), never on production.
+- **Don't break older apps**: a route is added, not changed; the app may be a beta on a stable server or the other way
+  round.
 
 ## Rules
 
@@ -72,5 +92,8 @@ the real ones would.
 ## On server-legion
 
 Deployed at health.toniheredia.com (127.0.0.1:8110, compose project `openhealth`, data in `./data`, in the nightly
-backup). Test on a disposable copy (`-p ohprueba`, 127.0.0.1:8112, its own env file and data folder), never against
-production. Take a snapshot of `data/openhealth.db` (node:sqlite backup) before deploying a migration.
+backup) from **published images**: `scripts/deploy.sh <version>` (`deploy/docker-compose.prod.yml`), `scripts/deploy.sh`
+alone says which version runs. Test on the disposable copy (`scripts/test-copy.sh up`: project `ohprueba`,
+http://localhost:8112, its own data and images), never against production. A migration leaves a copy of the database
+before it in `data/snapshots/pre-migration-<n>.db` by itself; take one by hand too (node:sqlite backup) before anything
+else that rewrites data. The Android release key is in `~/.local/share/openhealth-android` (backed up; never print it).

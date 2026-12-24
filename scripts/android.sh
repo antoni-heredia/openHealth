@@ -5,8 +5,7 @@
 #   scripts/android.sh test           the native unit tests
 #   scripts/android.sh install [IP:PORT]  build and install on a phone over wireless debugging (adb in the container)
 #   scripts/android.sh keystore       make the release key, once (kept in ~/.local/share/openhealth-android: BACK IT UP)
-#   scripts/android.sh release        build the signed APK of frontend/package.json's version and publish it as a GitHub
-#                                     release (gh): every phone updates itself from there (frontend/src/lib/update.ts)
+#   scripts/android.sh apk            the signed APK of this checkout (scripts/release.sh publishes it: docs/RELEASING.md)
 #   scripts/android.sh <command…>     anything else, inside the container at /app
 #
 # Gradle's cache lives in ~/.cache/openhealth-android (safe to delete); adb's key and the release key in
@@ -38,21 +37,16 @@ case "${1:-build}" in
         -dname "CN=openHealth" -storepass "$p" -keypass "$p" >/dev/null 2>&1
       printf "storeFile=/data/release.jks\nstorePassword=%s\nkeyAlias=openhealth\nkeyPassword=%s\n" "$p" "$p" > /data/release-signing.properties'
     echo "Release key made: $data/release.jks (and its passwords in $signing). Back both up: without them no phone can update." ;;
-  release)
+  apk)
+    # The signed APK of this checkout, as a release carries it: frontend/android/app/build/release-out/openHealth.apk and
+    # its .sha256. scripts/release.sh builds it from the release's tag and publishes it
     [ -f "$signing" ] || { echo "No release key: scripts/android.sh keystore first" >&2; exit 1; }
-    version=$(sed -n 's/^  "version": "\(.*\)",$/\1/p' "$root/frontend/package.json")
-    cd "$root"
-    git diff --quiet HEAD || { echo "Commit first: the release is built from what is committed" >&2; exit 1; }
-    git fetch -q origin main && [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || { echo "Push main first" >&2; exit 1; }
-    gh release view "v$version" >/dev/null 2>&1 && { echo "v$version is out already: raise the version in frontend/package.json" >&2; exit 1; }
     run bash -c "$bundle && cd android && ./gradlew --console=plain assembleRelease"
     out="$root/frontend/android/app/build/release-out"; rm -rf "$out"; mkdir -p "$out"
-    cp "$root/frontend/android/$apk" "$out/openHealth.apk"
+    cp "$root/frontend/android/app/build/outputs/apk/release/app-release.apk" "$out/openHealth.apk"
     (cd "$out" && sha256sum openHealth.apk > openHealth.apk.sha256)
-    # Every release names its APK the same, so …/releases/latest/download/openHealth.apk is always the latest
-    gh release create "v$version" "$out/openHealth.apk" "$out/openHealth.apk.sha256" --target "$(git rev-parse HEAD)" \
-      --title "openHealth $version" --notes "${NOTES:-Android app $version.}"
-    echo "Published v$version: https://github.com/antoni-heredia/openHealth/releases/latest/download/openHealth.apk" ;;
+    echo "$out/openHealth.apk" ;;
+  release) echo 'Releases are made by scripts/release.sh <version> now (docs/RELEASING.md)' >&2; exit 1 ;;
   test) run bash -c "$bundle && cd android && ./gradlew --console=plain testDebugUnitTest" ;;
   install)
     # The phone: the one adb finds over wireless debugging (mDNS), or the IP:PORT given. adb may list it twice

@@ -1,0 +1,21 @@
+# The disposable test copy (scripts/test-copy.sh): this checkout built as it is, under its own project, port and data,
+# with its own local image names, so it never touches production's containers or images. docs/RELEASING.md
+name: ohprueba
+
+services:
+  api:
+    image: openhealth-api:test
+    build: { context: .., dockerfile: api/Dockerfile }
+    env_file: ${OH_TEST_DIR:?scripts/test-copy.sh sets it}/test.env
+    environment:
+      - DATA_DIR=/data
+      - PORT=3000
+    volumes:
+      - ${OH_TEST_DIR}/data:/data
+
+  web:
+    image: openhealth-web:test
+    build: { context: .., dockerfile: web/Dockerfile }
+    depends_on: [api]
+    ports:
+      - "127.0.0.1:8112:80"
