@@ -23,16 +23,19 @@ The AD8232 runs at 3.3 V (never 5 V). Its OUTPUT goes to an ADC1 pin: ADC2 doesn
 
 ### LilyGO T-Display (the default)
 
-Everything on the right row (USB at the bottom):
-
 | AD8232 | T-Display |
 |---|---|
 | 3.3V | 3V |
 | GND | G |
-| OUTPUT | 32 |
-| LO+ | 25 |
-| LO− | 26 |
-| SDN | 27 |
+| OUTPUT | 13 (left row) |
+| LO+ | 21 (left row) |
+| LO− | 22 (left row) |
+| SDN | 27 (right row) |
+
+13 is on ADC2, which works because the firmware never starts Wi-Fi. If the screen says "Sin senal" at start, the trace
+isn't reaching the pin: check that wire and its solder joint on the board's header (on the first one built, the right
+row's joints were loose). An electrode off is told by LO+/LO− and also by the trace held at a rail for 200 ms, so a
+module whose LO pins give nothing still works.
 
 The battery goes in its connector; the firmware reads it on GPIO34 (the board's divider). The right button (GPIO35)
 lights the screen up again; it turns off 30 s after the phone goes away.

@@ -86,10 +86,17 @@ static uint16_t readBattery() {
 #endif
 }
 
+// An electrode off also shows on the trace: the AD8232's output runs to a rail and stays there. Held at one for 200 ms
+// counts as off, whether LO+/LO- say so or not (some modules' LO pins don't work, or aren't wired)
+static const uint32_t RAIL_LOW_MV = 200, RAIL_HIGH_MV = 3050;
+static uint16_t railed = 0;
+
 static void tick(void*) {
   uint32_t mv = analogReadMilliVolts(OH_PIN_ECG);
   if (mv > 0x7FFF) mv = 0x7FFF;
-  uint16_t v = (uint16_t)mv | (leadOff() ? 0x8000 : 0);
+  if (mv <= RAIL_LOW_MV || mv >= RAIL_HIGH_MV) { if (railed < 0xFFFF) railed++; } else railed = 0;
+  const bool off = leadOff() || railed >= hz / 5;
+  uint16_t v = (uint16_t)mv | (off ? 0x8000 : 0);
   uint16_t h = head.load(std::memory_order_relaxed), next = (h + 1) % RING;
   if (next == tail.load(std::memory_order_acquire)) overflow = true;
   else { ring[h] = v; head.store(next, std::memory_order_release); }
@@ -377,6 +384,7 @@ static int checkWiring() {
   digitalWrite(OH_PIN_SDN, LOW);
 #endif
   int mean = (int)(sum / 64);
+  railed = 0;
   Serial.printf("wiring: pin %d reads %d mV (%d-%d), LO+ %d, LO- %d, battery %u mV\n", OH_PIN_ECG, mean, lo, hi,
                 OH_PIN_LO_PLUS >= 0 ? digitalRead(OH_PIN_LO_PLUS) : -1, OH_PIN_LO_MINUS >= 0 ? digitalRead(OH_PIN_LO_MINUS) : -1,
                 readBattery());

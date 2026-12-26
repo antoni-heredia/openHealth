@@ -2,16 +2,18 @@
 //
 //   left row:  G  G  21  22  17  2  15  13  12  G  G  3V     right row:  3V  36  37  38  39  32  33  25  26  27  G  5V
 //
-// The AD8232 goes on the right row only: 3V, 32 (the trace, ADC1_CH4), 25, 26, 27 and G. Not 36: on the first one
-// built it read 0 V whatever came in.
+// The AD8232: the trace on 13, LO+ on 21 and LO- on 22 (left row), SDN on 27 (right row), 3V and G. 13 is ADC2, which
+// works here because the firmware never starts Wi-Fi; not 12 (a strapping pin: high at reset, the board won't boot).
+// On the first one built the right row's 36, 32, 25 and 26 didn't reach the chip (their solder joints), and the
+// module's LO+/LO- gave nothing: the firmware also tells an electrode off by the trace held at a rail.
 // Taken by the board: the screen (4, 5, 16, 18, 19, 23), the battery (34, enabled by 14), the buttons (0 and 35).
 #pragma once
 
 #define OH_BOARD_NAME "lilygo-t-display"
 
-#define OH_PIN_ECG 32        // AD8232 OUTPUT (ADC1_CH4)
-#define OH_PIN_LO_PLUS 25    // AD8232 LO+
-#define OH_PIN_LO_MINUS 26   // AD8232 LO-
+#define OH_PIN_ECG 13        // AD8232 OUTPUT (ADC2_CH4)
+#define OH_PIN_LO_PLUS 21    // AD8232 LO+
+#define OH_PIN_LO_MINUS 22   // AD8232 LO-
 #define OH_PIN_SDN 27        // AD8232 SDN
 #define OH_PIN_BATTERY 34    // the board's own divider (100k/100k) on the battery connector
 #define OH_PIN_BATTERY_ENABLE 14  // high turns that divider on
