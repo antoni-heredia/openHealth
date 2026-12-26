@@ -51,7 +51,7 @@ static void loadSettings() {
   if (hz != 250 && hz != 500) hz = 500;
   seconds = prefs.getUShort("seconds", 30);
   if (seconds < 10 || seconds > 600) seconds = 30;
-  name = prefs.getString("name", "");
+  name = prefs.isKey("name") ? prefs.getString("name", "") : "";  // asking for a missing one logs an error
   if (!name.length()) name = defaultName();
 }
 
