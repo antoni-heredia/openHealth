@@ -6,6 +6,8 @@ release's notes say what its betas brought too.
 
 ## Unreleased
 
+## 0.4.0-beta.2 — 2026-12-26
+
 - ECG under Health: single-lead strips on ECG paper (25 mm/s, 10 mm/mV) with their beats, heart rate, RR, RMSSD and
   SDNN, the signal's quality (not the rhythm's) and the intervals off the rhythm counted. Beats found by Pan-Tompkins,
   checked on the MIT-BIH Arrhythmia Database. Kept on the server (samples compressed apart) or on the phone alone.
