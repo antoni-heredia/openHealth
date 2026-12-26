@@ -6,6 +6,12 @@ release's notes say what its betas brought too.
 
 ## Unreleased
 
+- ECG firmware 0.1.4: on the T-Display the trace goes to GPIO13 and LO+/LO− to 21/22 (the first one built had loose
+  joints on its right row); an electrode off is also told by the trace held at a rail; the battery is no longer read
+  during a strip (it showed on a loose trace pin as a perfect 60 bpm); at start the screen says what the trace's pin
+  reads.
+- A strip's figures (heart rate, beats, off the rhythm, RMSSD, SDNN, signal) say what they mean when tapped.
+
 ## 0.4.0-beta.2 — 2026-12-26
 
 - ECG under Health: single-lead strips on ECG paper (25 mm/s, 10 mm/mV) with their beats, heart rate, RR, RMSSD and
@@ -15,13 +21,8 @@ release's notes say what its betas brought too.
   the standard Heart Rate Service (pulse, RR, electrode contact) plus its own service for the trace (docs/ECG_BLE.md).
   Ready for the LilyGO T-Display (pulse, trace and battery on its screen), the ESP32-C3 SuperMini and three more
   boards; wiring and safety in docs/ECG_HARDWARE.md. Each release carries one image per board.
-- ECG firmware 0.1.4: on the T-Display the trace goes to GPIO13 and LO+/LO− to 21/22 (the first one built had loose
-  joints on its right row); an electrode off is also told by the trace held at a rail; the battery is no longer read
-  during a strip (it showed on a loose trace pin as a perfect 60 bpm); at start the screen says what the trace's pin
-  reads.
 - Health → ECG → Record an ECG (phone app): finds the ECG device, shows the pulse, the electrodes' contact and its
   battery, records 30 s, 1 or 2 min watching the trace, and keeps the strip only if it arrived whole.
-- A strip's figures (heart rate, beats, off the rhythm, RMSSD, SDNN, signal) say what they mean when tapped.
 
 ## 0.4.0-beta.1 — 2026-12-24
 
