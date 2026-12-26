@@ -14,6 +14,7 @@ import { BLUETOOTH_PROBLEMS } from '../lib/deviceText.ts'
 import { connectEcg, type EcgConnection } from '../lib/ecgDevice.ts'
 import { ECG_DEVICE_PROBLEMS as PROBLEMS } from '../lib/ecgText.ts'
 import { EcgPaper } from './Ecg.tsx'
+import { ElectrodeGuide } from '../components/ElectrodeGuide.tsx'
 
 
 type Length = '30' | '60' | '120'
@@ -115,6 +116,12 @@ export function EcgRecord() {
 
   return (
     <Screen title={t('Record an ECG')} subtitle={conn.current?.name} back={() => navigate('/ecg')}>
+      {phase !== 'recording' && phase !== 'saving' && (
+        <Card>
+          <div className="small muted" style={{ marginBottom: 10 }}>{t('Where the electrodes go')}</div>
+          <ElectrodeGuide />
+        </Card>
+      )}
       {(phase === 'bluetooth' || phase === 'searching' || phase === 'connecting') && !problem && (
         <Card>
           <Spinner />

@@ -597,4 +597,11 @@ export const es: Record<string, string> = {
   "How much the time between beats changes from one beat to the next, in milliseconds (the root mean square of successive differences). It mostly reflects the rest-and-recover side of the nervous system: higher at rest, after sleeping well, lower with stress, illness or tiredness. It varies a lot between people: compare it with your own strips.": "Cuánto cambia el tiempo entre latidos de un latido al siguiente, en milisegundos (la raíz cuadrada media de las diferencias sucesivas). Refleja sobre todo la parte del sistema nervioso que descansa y recupera: más alto en reposo o tras dormir bien, más bajo con estrés, enfermedad o cansancio. Varía mucho entre personas: compáralo con tus propias tiras.",
   "How much the time between beats varies over the whole strip, in milliseconds (its standard deviation). In a strip this short it mostly follows breathing; it means more over hours.": "Cuánto varía el tiempo entre latidos en toda la tira, en milisegundos (su desviación típica). En una tira tan corta sigue sobre todo a la respiración; tiene más sentido medido durante horas.",
   "How alike the beats are to one another, 100 % being identical. It says how good the recording is, not how the heart is: under 50 % the strip is too noisy to trust.": "Cuánto se parecen los latidos entre sí; 100 % es idénticos. Dice lo buena que es la medida, no cómo está el corazón: por debajo del 50 % la tira tiene demasiado ruido para fiarse.",
+  "Where the electrodes go": "Dónde van los electrodos",
+  "Where the three electrodes go on the chest": "Dónde van los tres electrodos en el pecho",
+  "Red (R): under the right collarbone": "Rojo (R): bajo la clavícula derecha",
+  "Yellow (L): under the left collarbone": "Amarillo (L): bajo la clavícula izquierda",
+  "Green (RL): right side of the belly": "Verde (RL): costado derecho de la tripa",
+  "Your right": "Tu derecha",
+  "Your left": "Tu izquierda",
 }
