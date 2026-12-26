@@ -31,12 +31,31 @@ class Ui {
     base += (v - base) * 0.005f;
     float x = v - base;
     if (fabsf(x) > env) env = fabsf(x); else env *= 0.9995f;
+    if (env < 150) env = 150;  // a floor, so the ADC's noise never fills the screen like a heartbeat
     if (x < colMin) colMin = x;
     if (x > colMax) colMax = x;
     if (++colSamples >= perColumn) { pending = true; }
   }
 
   void setRate(int hz) { perColumn = hz / 100 > 0 ? hz / 100 : 1; }  // 100 columns a second: 2.4 s on the screen
+
+  // At start: what the trace's pin read with the AD8232 on, for 3 s
+  void wiring(int mv, int pin) {
+    char line[40];
+    tft.fillScreen(TFT_BLACK);
+    tft.setTextDatum(TL_DATUM);
+    tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+    tft.drawString("Comprobando el AD8232", 4, 4, 2);
+    snprintf(line, sizeof line, "Pin %d: %d mV", pin, mv);
+    const bool none = mv < 250;
+    tft.setTextColor(none ? TFT_ORANGE : TFT_GREEN, TFT_BLACK);
+    tft.drawString(line, 4, 34, 4);
+    tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+    snprintf(line, sizeof line, none ? "Sin senal: revisa OUTPUT -> %d" : "Llega senal del AD8232", pin);
+    tft.drawString(line, 4, 80, 2);
+    delay(3000);
+    tft.fillScreen(TFT_BLACK);
+  }
 
   void tick(const UiState& s) {
     unsigned long now = millis();
@@ -140,6 +159,7 @@ class Ui {
   }
   void sample(float) {}
   void setRate(int) {}
+  void wiring(int, int) {}
   void wake() {}
   void tick(const UiState& s) {
 #if OH_PIN_LED >= 0

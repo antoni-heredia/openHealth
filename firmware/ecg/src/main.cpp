@@ -62,6 +62,7 @@ static uint16_t ring[RING];         // bits 0-14: millivolts at the ADC; bit 15:
 static std::atomic<uint16_t> head{0}, tail{0};
 static std::atomic<bool> overflow{false};
 static std::atomic<uint16_t> batteryMv{0};
+static std::atomic<bool> recordingNow{false};  // no battery reads while a strip is recorded
 static esp_timer_handle_t timer = nullptr;
 static uint32_t ticks = 0;
 static bool sampling = false;
@@ -92,8 +93,12 @@ static void tick(void*) {
   uint16_t h = head.load(std::memory_order_relaxed), next = (h + 1) % RING;
   if (next == tail.load(std::memory_order_acquire)) overflow = true;
   else { ring[h] = v; head.store(next, std::memory_order_release); }
-  // The battery once a second, here so two tasks never use the ADC at once
-  if (++ticks % hz == 0) batteryMv = readBattery();
+  // The battery every 10 s, here so two tasks never use the ADC at once, and never during a strip. Reading another
+  // channel leaves its charge on the ADC: one read of the trace's pin right after drains it, so the next sample is clean
+  if (++ticks % (10u * hz) == 0 && !recordingNow) {
+    batteryMv = readBattery();
+    analogReadMilliVolts(OH_PIN_ECG);
+  }
 }
 
 static void startSampling() {
@@ -169,6 +174,7 @@ static void flush(bool last) {
 static void finish() {
   flush(true);
   state = OH_IDLE;
+  recordingNow = false;
   sendStatus();
 }
 
@@ -199,6 +205,7 @@ static uint8_t command(const uint8_t* p, size_t len) {
       recorded = 0; seq = 0; count = 0; flags = OH_DATA_FIRST; startedAt = millis();
       overflow = false;
       state = OH_RECORDING;
+      recordingNow = true;
       return OH_OK;
     case OH_CMD_STOP:
       if (state == OH_RECORDING) finish();
@@ -349,6 +356,33 @@ static uint8_t batteryPercent(uint16_t mv) {
   return 0;
 }
 
+// ---- Checking the wiring ----
+
+// The trace's pin for a moment with the AD8232 on: what it reads says whether OUTPUT reaches it. A loose pin reads the
+// ADC's floor (about 140 mV) or whatever the last channel left; a working AD8232 sits around 1.5 V, or near a rail
+// while the electrodes are off. Shown on the screen at start and sent over the serial port.
+static int checkWiring() {
+#if OH_PIN_SDN >= 0
+  digitalWrite(OH_PIN_SDN, HIGH);
+#endif
+  delay(300);
+  uint32_t sum = 0;
+  int lo = 1 << 15, hi = 0;
+  for (int i = 0; i < 64; i++) {
+    int mv = analogReadMilliVolts(OH_PIN_ECG);
+    sum += mv; lo = min(lo, mv); hi = max(hi, mv);
+    delay(5);
+  }
+#if OH_PIN_SDN >= 0
+  digitalWrite(OH_PIN_SDN, LOW);
+#endif
+  int mean = (int)(sum / 64);
+  Serial.printf("wiring: pin %d reads %d mV (%d-%d), LO+ %d, LO- %d, battery %u mV\n", OH_PIN_ECG, mean, lo, hi,
+                OH_PIN_LO_PLUS >= 0 ? digitalRead(OH_PIN_LO_PLUS) : -1, OH_PIN_LO_MINUS >= 0 ? digitalRead(OH_PIN_LO_MINUS) : -1,
+                readBattery());
+  return mean;
+}
+
 // ---- Main ----
 
 void setup() {
@@ -385,6 +419,7 @@ void setup() {
   detector.begin(hz);
   ui.begin();
   ui.setRate(hz);
+  ui.wiring(checkWiring(), OH_PIN_ECG);
   startBle();
 }
 
@@ -396,7 +431,7 @@ void loop() {
   if (linkUp != connected) {
     connected = linkUp;
     if (connected) { startSampling(); detector.reset(); wasOff = true; }
-    else { stopSampling(); state = OH_IDLE; }  // a strip cut by the phone going away is the app's to drop
+    else { stopSampling(); state = OH_IDLE; recordingNow = false; }  // a strip cut by the phone going away is the app's to drop
   }
   Command cmd;
   while (xQueueReceive(commands, &cmd, 0) == pdTRUE) {
@@ -407,11 +442,14 @@ void loop() {
   // Drain what the timer read
   uint16_t t = tail.load(std::memory_order_relaxed);
   const uint16_t h = head.load(std::memory_order_acquire);
+  static int secLo = 1 << 15, secHi = 0;
+  static uint32_t lastLine = 0;
   while (t != h) {
     const uint16_t v = ring[t];
     t = (t + 1) % RING;
     const int16_t mv = (int16_t)(v & 0x7FFF);
     const bool off = v & 0x8000;
+    secLo = min(secLo, (int)mv); secHi = max(secHi, (int)mv);
     if (off != wasOff) { wasOff = off; if (!off) { onSince = now; detector.reset(); } }
     if (!off) {
       long rr = detector.push(mv);
@@ -435,6 +473,12 @@ void loop() {
   if (c != contact) { contact = c; sendStatus(); }
 
   if (connected && now - lastPulse >= 1000) { lastPulse = now; sendPulse(); }
+  // A line a second on the serial port while sampling: what the trace's pin read, for checking the wiring
+  if (sampling && now - lastLine >= 1000) {
+    lastLine = now;
+    Serial.printf("ecg %d-%d mV, contact %d, pulse %d\n", secLo, secHi, contact, pulse);
+    secLo = 1 << 15; secHi = 0;
+  }
 
   if (now - lastBattery >= 5000) {
     lastBattery = now;
