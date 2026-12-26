@@ -1,0 +1,55 @@
+name: firmware
+
+# The ECG firmware builds for every board, its beat detector passes, and every release carries one image per board
+on:
+  push:
+    branches: ['**']
+    paths: ['firmware/**', 'core/fixtures/mitdb/**', '.github/workflows/firmware.yml']
+  pull_request:
+    paths: ['firmware/**']
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  detector:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -O2 -Wall -Werror -o /tmp/detector firmware/ecg/test/detector_test.cpp
+      - run: /tmp/detector core/fixtures/mitdb
+
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        board: [lilygo-t-display, esp32-c3-supermini, esp32-c3-devkitm-1, esp32dev, esp32-s3-devkitc-1]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ matrix.board }}-${{ hashFiles('firmware/ecg/platformio.ini') }}
+      - run: pip install platformio==6.1.18
+      - run: cd firmware/ecg && pio run -e ${{ matrix.board }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openhealth-ecg-${{ matrix.board }}
+          path: firmware/ecg/.pio/build/${{ matrix.board }}/openhealth-ecg-${{ matrix.board }}.bin
+
+  release:
+    if: github.event_name == 'release'
+    needs: [detector, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - run: gh release upload "${{ github.event.release.tag_name }}" out/*.bin --clobber -R "${{ github.repository }}"
+        env:
+          GH_TOKEN: ${{ github.token }}

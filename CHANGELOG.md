@@ -10,6 +10,10 @@ release's notes say what its betas brought too.
   SDNN, the signal's quality (not the rhythm's) and the intervals off the rhythm counted. Beats found by Pan-Tompkins,
   checked on the MIT-BIH Arrhythmia Database. Kept on the server (samples compressed apart) or on the phone alone.
   Nothing records strips yet: the ESP32 device and the Polar H10 come next.
+- The ECG device's firmware (`firmware/ecg/`): an AD8232 read by an ESP32 at 250 or 500 Hz, sent over Bluetooth LE as
+  the standard Heart Rate Service (pulse, RR, electrode contact) plus its own service for the trace (docs/ECG_BLE.md).
+  Ready for the LilyGO T-Display (pulse, trace and battery on its screen), the ESP32-C3 SuperMini and three more
+  boards; wiring and safety in docs/ECG_HARDWARE.md. Each release carries one image per board.
 
 ## 0.4.0-beta.1 — 2026-12-24
 

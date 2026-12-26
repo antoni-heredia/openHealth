@@ -26,6 +26,8 @@ frontend/   React 19 + Vite + TypeScript: src/views (one per screen), src/compon
             a server and back, lib/devices.ts turns the radio's bytes into readings, lib/native.ts is the bridge
 frontend/android/  the Capacitor app; its Kotlin in app/src/main/java/com/toniheredia/openhealth/: ble/ (the scale's
             advertisements, the monitor's GATT; raw bytes only, read in core/) and health/ (Health Connect)
+firmware/ecg/  the ECG device (ESP32 + AD8232, PlatformIO): one environment and one boards/<board>.h per board;
+            src/protocol.h is docs/ECG_BLE.md in C; its own version (OH_FW_VERSION), images on every release
 web/        nginx image: builds the frontend, serves it at BASE_PATH, proxies /api
 docs/       guides; docs/dev/ design notes
 ```
