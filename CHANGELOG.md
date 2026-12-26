@@ -6,6 +6,8 @@ release's notes say what its betas brought too.
 
 ## Unreleased
 
+## 0.4.0-beta.3 — 2026-12-26
+
 - ECG firmware 0.1.4: on the T-Display the trace goes to GPIO13 and LO+/LO− to 21/22 (the first one built had loose
   joints on its right row); an electrode off is also told by the trace held at a rail; the battery is no longer read
   during a strip (it showed on a loose trace pin as a perfect 60 bpm); at start the screen says what the trace's pin
