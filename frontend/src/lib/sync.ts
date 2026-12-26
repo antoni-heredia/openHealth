@@ -69,6 +69,13 @@ export async function copyAll(from: Api, to: Api, onProgress?: (p: CopyProgress)
   for (const r of (await from.labs()).reports.filter(r => !haveL.has(r.id))) {
     await to.addLab({ id: r.id, date: r.date, title: r.title, note: r.note, source: r.source, results: r.results })
   }
+  // ECG strips, with their samples (one at a time: each is up to a few hundred kB), with their ids
+  const haveE = new Set((await to.ecgStrips()).strips.map(e => e.id))
+  for (const e of (await from.ecgStrips()).strips.filter(e => !haveE.has(e.id))) {
+    const full = await from.ecgStrip(e.id)
+    await to.addEcg({ id: full.id, start: full.start, hz: full.hz, unitUv: full.unitUv, lead: full.lead, source: full.source, device: full.device,
+      note: full.note, leadOff: full.leadOff, samples: full.samples })
+  }
   const { days } = await from.daily()
   for (let i = 0; i < days.length; i += 2000) await to.saveDaily(days.slice(i, i + 2000).map(({ updatedAt: _, ...d }) => d))
   return { readings: done }

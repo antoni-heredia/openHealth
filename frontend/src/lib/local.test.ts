@@ -6,8 +6,14 @@ import { ApiError, makeApi, type Api, type Call } from '../endpoints.ts'
 import { memoryKv } from './kv.ts'
 import { createLocal } from './local.ts'
 import { copyAll, profilePatch } from './sync.ts'
+import fs from 'node:fs'
+import { decodeSamples, encodeSamples } from '../../../core/ecg.ts'
 // @ts-expect-error: the api's own test helper, plain JS
 import { start } from '../../../api/test/helpers.js'
+
+// A real ECG strip: 30 s of MIT-BIH record 100 (core/fixtures/mitdb/README.md)
+const mitdb = JSON.parse(fs.readFileSync(new URL('../../../core/fixtures/mitdb/100.json', import.meta.url), 'utf8'))
+const ecgStrip = (start: number) => ({ start, hz: mitdb.hz, unitUv: mitdb.unitUv, source: 'esp32' as const, samples: encodeSamples(mitdb.samples) })
 
 const HOUR = 3600_000
 const phone = () => makeApi(createLocal(memoryKv()).call)
@@ -120,6 +126,29 @@ describe('moving between the phone and a server', () => {
     expect((await q.profile()).sex).toBe('m')
     expect((await q.sessions()).sessions).toHaveLength(1)
     expect((await q.daily()).days).toHaveLength(1)
+  })
+
+  test('ECG strips: analysed on the phone as on the server, moved with their samples, once', async () => {
+    const p = phone()
+    const now = Date.now()
+    const s = await p.addEcg(ecgStrip(now - HOUR))
+    expect(s.summary.beats).toBe(mitdb.beats.length)
+    expect(s.summary.quality).toBe('good')
+    expect((await p.ecgStrips()).strips[0].samples).toBeUndefined()
+    expect(Array.from(decodeSamples((await p.ecgStrip(s.id)).samples))).toEqual(mitdb.samples)
+    await copyAll(p, server)
+    await copyAll(p, server)
+    const there = (await server.ecgStrips()).strips.filter(x => x.id === s.id)
+    expect(there).toHaveLength(1)
+    expect(there[0].summary).toEqual(s.summary)
+    expect(Array.from(decodeSamples((await server.ecgStrip(s.id)).samples))).toEqual(mitdb.samples)
+    // And back to a fresh phone
+    const q = phone()
+    await copyAll(server, q)
+    expect((await q.ecgStrips()).strips.map(x => x.id)).toContain(s.id)
+    const gone = await p.deleteEcg([s.id])
+    expect(gone.deleted).toEqual([s.id])
+    expect((await p.restoreEcg([s.id])).restored).toBe(1)
   })
 
   test('the profile: empty fields filled, set ones only when newer', () => {

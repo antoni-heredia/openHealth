@@ -42,6 +42,15 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER I
 OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
+## MIT-BIH Arrhythmia Database
+
+The ECG tests (`core/ecg.test.ts`) use 30 s excerpts of records 100, 105 and 119 with their beat annotations
+(`core/fixtures/mitdb/`), from PhysioNet under the Open Data Commons Attribution License v1.0:
+
+- Moody GB, Mark RG. The impact of the MIT-BIH Arrhythmia Database. IEEE Eng in Med and Biol 20(3):45-50 (2001).
+- Goldberger A, et al. PhysioBank, PhysioToolkit, and PhysioNet: Components of a new research resource for complex
+  physiologic signals. Circulation 101(23):e215–e220 (2000).
+
 ## Dependencies
 
 @simplewebauthn/server and @simplewebauthn/browser (MIT), React (MIT), Vite (MIT), Capacitor (MIT),

@@ -39,6 +39,8 @@ tags:
     description: Training sessions (Health Connect and the sister apps) and each day's steps and active energy.
   - name: labs
     description: Lab tests, read from a lab's PDF (never kept) or typed in.
+  - name: ecg
+    description: Single-lead ECG strips (openHealth's ESP32 device, a Polar H10), analysed as they arrive (core/ecg.ts).
   - name: links
     description: The sister apps openHealth reads (openGym first), with their own scoped tokens.
   - name: admin
@@ -1443,6 +1445,95 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '200': { description: How many came back, content: { application/json: { schema: { type: object, properties: { restored: { type: integer } } } } } }
 
+  /api/v1/ecg:
+    get:
+      operationId: listEcg
+      tags: [ecg]
+      summary: The strips, newest first, without their samples
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 1000, default: 200 } }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200':
+          description: The strips
+          content:
+            application/json:
+              schema: { type: object, properties: { strips: { type: array, items: { $ref: '#/components/schemas/EcgStrip' } } } }
+    post:
+      operationId: addEcg
+      tags: [ecg]
+      summary: A strip, analysed as it arrives; the same id again is the same strip
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EcgInput' }
+      responses:
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200': { description: Already here, content: { application/json: { schema: { $ref: '#/components/schemas/EcgStrip' } } } }
+        '201': { description: Saved, content: { application/json: { schema: { $ref: '#/components/schemas/EcgStrip' } } } }
+
+  /api/v1/ecg/{id}:
+    get:
+      operationId: getEcg
+      tags: [ecg]
+      summary: One strip with its samples
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '200':
+          description: The strip
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/EcgStrip' }
+                  - { type: object, properties: { samples: { type: string, description: Base64 int16 little-endian } } }
+    patch:
+      operationId: noteEcg
+      tags: [ecg]
+      summary: A strip's note (the only thing that changes)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { note: { type: string, maxLength: 500 } } }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '200': { description: The strip, content: { application/json: { schema: { $ref: '#/components/schemas/EcgStrip' } } } }
+
+  /api/v1/ecg/delete:
+    post:
+      operationId: deleteEcg
+      tags: [ecg]
+      summary: Strips deleted
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, required: [ids], properties: { ids: { type: array, maxItems: 1000, items: { type: string } } } }
+      responses:
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200': { description: The ids deleted, content: { application/json: { schema: { type: object, properties: { deleted: { type: array, items: { type: string } } } } } } }
+
+  /api/v1/ecg/restore:
+    post:
+      operationId: restoreEcg
+      tags: [ecg]
+      summary: Deleted strips back
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, required: [ids], properties: { ids: { type: array, maxItems: 1000, items: { type: string } } } }
+      responses:
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200': { description: How many came back, content: { application/json: { schema: { type: object, properties: { restored: { type: integer } } } } } }
+
 components:
   securitySchemes:
     session:
@@ -1635,6 +1726,49 @@ components:
         totalKcal: { type: [integer, 'null'], description: 'Basal and active; with tz, the estimate when no app saved it' }
         totalEstimated: { type: boolean, description: "With tz: the total is openHealth's estimate" }
         bmrKcal: { type: [integer, 'null'], description: 'With tz: the basal metabolism that day' }
+        updatedAt: { type: integer }
+
+    EcgInput:
+      type: object
+      required: [start, hz, unitUv, samples]
+      properties:
+        id: { type: string, format: uuid }
+        start: { type: integer, description: Epoch ms of the first sample }
+        hz: { type: number, minimum: 100, maximum: 1000 }
+        unitUv: { type: number, description: µV per sample unit }
+        lead: { type: string, maxLength: 10, default: I }
+        source: { enum: [esp32, polar, import] }
+        device: { type: [string, 'null'] }
+        note: { type: string, maxLength: 500 }
+        leadOff: { type: number, minimum: 0, maximum: 1, description: Share of the strip with an electrode off }
+        samples: { type: string, description: "Base64 int16 little-endian, 5 s to 10 min" }
+    EcgSummary:
+      type: object
+      properties:
+        hr: { type: [integer, 'null'], description: Beats a minute from the median RR }
+        beats: { type: integer }
+        rrMs: { type: array, items: { type: integer } }
+        rmssd: { type: [integer, 'null'] }
+        sdnn: { type: [integer, 'null'] }
+        quality: { enum: [good, fair, poor], description: "Of the signal, not of the rhythm" }
+        sqi: { type: number, description: The beats' likeness to the strip's typical beat (0–1) }
+        offRhythm: { type: integer, description: RR more than 20 % off the median }
+        peaks: { type: array, items: { type: integer }, description: Indices of the R peaks }
+    EcgStrip:
+      type: object
+      properties:
+        id: { type: string }
+        start: { type: integer }
+        durationMs: { type: integer }
+        hz: { type: number }
+        unitUv: { type: number }
+        lead: { type: string }
+        source: { enum: [esp32, polar, import] }
+        device: { type: [string, 'null'] }
+        note: { type: string }
+        leadOff: { type: number }
+        summary: { $ref: '#/components/schemas/EcgSummary' }
+        createdAt: { type: integer }
         updatedAt: { type: integer }
 
     LabResult:

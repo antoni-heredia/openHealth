@@ -73,6 +73,14 @@ A lab report of a day (`core/labs.ts`): `date`, `title`, `note`, `source` (`pdf`
 `[{ marker, name, section, value, text, unit, refLow, refHigh, refNote, marked }]`. The PDF a report was read from is not
 kept. Deleted ones are tombstones (`deleted_at`).
 
+## ecg_strips
+
+A single-lead ECG strip (`core/ecg.ts`): `start_at`, `duration_ms`, `hz`, `unit_uv` (µV per sample unit), `lead`,
+`source` (`esp32`, `polar`, `import`), `device`, `note`, `lead_off` (the share of the strip with an electrode off, as the
+device said) and `summary`, JSON, what `analyseEcg` found when it arrived: `{ hr, beats, rrMs, rmssd, sdnn, quality, sqi,
+offRhythm, peaks }`. The samples are not in the table: `data/ecg/<user>/<id>.i16.gz`, int16 little-endian, gzipped
+(a 30 s strip at 500 Hz is 30 kB raw). Deleted ones are tombstones; their file stays until the account goes.
+
 ## links
 
 The sister apps openHealth reads, one row per person and app: `url` (https, a public name) and `token`, the other app's

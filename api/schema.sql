@@ -199,6 +199,29 @@ CREATE TABLE lab_reports (
 );
 CREATE INDEX lab_reports_user ON lab_reports (user_id, date DESC) WHERE deleted_at IS NULL;
 
+-- ---------- ECG ----------
+
+-- A single-lead ECG strip (core/ecg.ts): what it says, analysed when it arrived; its samples compressed in
+-- data/ecg/<user>/<id>.i16.gz (int16 little-endian, unit_uv µV each), so this table stays small.
+CREATE TABLE ecg_strips (
+  id          TEXT PRIMARY KEY,
+  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  start_at    INTEGER NOT NULL,
+  duration_ms INTEGER NOT NULL,
+  hz          REAL NOT NULL,
+  unit_uv     REAL NOT NULL,
+  lead        TEXT NOT NULL DEFAULT 'I',
+  source      TEXT NOT NULL CHECK (source IN ('esp32', 'polar', 'import')),
+  device      TEXT,
+  note        TEXT NOT NULL DEFAULT '',
+  lead_off    REAL NOT NULL DEFAULT 0,                -- share of the strip with an electrode off (the device says it)
+  summary     TEXT NOT NULL,                          -- JSON: core/ecg.ts EcgSummary (rate, RR, RMSSD, SDNN, quality, peaks)
+  created_at  INTEGER NOT NULL,
+  updated_at  INTEGER NOT NULL,
+  deleted_at  INTEGER
+);
+CREATE INDEX ecg_strips_user ON ecg_strips (user_id, start_at DESC) WHERE deleted_at IS NULL;
+
 -- ---------- Links to the sister apps ----------
 
 -- The address and the scoped, read-only token openHealth reads another app with (openGym's ogt_ token). The token

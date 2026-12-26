@@ -14,6 +14,13 @@ import { activitySummary, checkDaily, checkSession, isSport, sessionDecision, sh
 import { dayOf, validZone } from '../../../core/measurements.ts'
 import { bmrOn, energyFor } from '../../../core/energy.ts'
 import { checkLabReport, type LabReport } from '../../../core/labs.ts'
+import { analyseEcg, checkEcg, encodeSamples, type EcgSummary } from '../../../core/ecg.ts'
+
+/** An ECG strip as the phone keeps it: as the server answers it, its samples (base64) beside it, and its tombstone. */
+type StoredEcg = {
+  id: string; start: number; durationMs: number; hz: number; unitUv: number; lead: string; source: string; device: string | null
+  note: string; leadOff: number; summary: EcgSummary; createdAt: number; updatedAt: number; samples: string; deletedAt: number | null
+}
 
 /** Who uses a phone on its own: nobody to name. */
 export const LOCAL_USER: User = { id: 'local', handle: '', displayName: '', role: 'member' }
@@ -338,6 +345,61 @@ export function createLocal(kv: Kv) {
       return { restored }
     },
 
+    // ECG strips, as api/ecg.js: analysed when they come in
+    'GET /api/v1/ecg': async (_p, q) => {
+      const limit = Math.min(1000, Math.max(1, Number(q.get('limit')) || 200))
+      const list = (await kv.all<StoredEcg>('ecg')).filter(e => !e.deletedAt).sort((a, b) => b.start - a.start).slice(0, limit)
+      return { strips: list.map(({ samples: _s, deletedAt: _d, ...e }) => e) }
+    },
+    'POST /api/v1/ecg': async (_p, _q, body) => {
+      const c = checkEcg(body)
+      if (!c.ok) throw fail(400, 'invalid', c.problem, c.field)
+      const e = c.e
+      if (e.id) {
+        const same = await kv.get<StoredEcg>('ecg', e.id)
+        if (same) { const { samples: _s, deletedAt: _d, ...v } = same; return v }
+      }
+      const now = Date.now()
+      const row: StoredEcg = {
+        id: e.id ?? crypto.randomUUID(), start: e.start, durationMs: Math.round(e.samples.length * 1000 / e.hz), hz: e.hz, unitUv: e.unitUv,
+        lead: e.lead, source: e.source, device: e.device, note: e.note, leadOff: e.leadOff, summary: analyseEcg(e.samples, e.hz, e.unitUv, e.leadOff),
+        createdAt: now, updatedAt: now, samples: encodeSamples(e.samples), deletedAt: null,
+      }
+      await kv.put('ecg', row.id, row)
+      const { samples: _s, deletedAt: _d, ...v } = row
+      return v
+    },
+    'GET /api/v1/ecg/:id': async ({ id }) => {
+      const e = await kv.get<StoredEcg>('ecg', id)
+      if (!e || e.deletedAt) throw fail(404, 'not-found', 'no such strip')
+      const { deletedAt: _, ...v } = e
+      return v
+    },
+    'PATCH /api/v1/ecg/:id': async ({ id }, _q, body) => {
+      const e = await kv.get<StoredEcg>('ecg', id)
+      if (!e || e.deletedAt) throw fail(404, 'not-found', 'no such strip')
+      const next = { ...e, note: String(body?.note ?? '').trim().slice(0, 500), updatedAt: Date.now() }
+      await kv.put('ecg', id, next)
+      const { samples: _s, deletedAt: _d, ...v } = next
+      return v
+    },
+    'POST /api/v1/ecg/delete': async (_p, _q, body) => {
+      const deleted: string[] = []
+      for (const id of idList(body)) {
+        const e = await kv.get<StoredEcg>('ecg', id)
+        if (e && !e.deletedAt) { await kv.put('ecg', id, { ...e, deletedAt: Date.now(), updatedAt: Date.now() }); deleted.push(id) }
+      }
+      return { deleted }
+    },
+    'POST /api/v1/ecg/restore': async (_p, _q, body) => {
+      let restored = 0
+      for (const id of idList(body)) {
+        const e = await kv.get<StoredEcg>('ecg', id)
+        if (e?.deletedAt) { await kv.put('ecg', id, { ...e, deletedAt: null, updatedAt: Date.now() }); restored++ }
+      }
+      return { restored }
+    },
+
     'GET /api/v1/summary': async () => {
       const now = Date.now()
       return summarise((await live()).filter(m => m.at >= now - 90 * DAY).map(view), await fields(), now)
@@ -361,12 +423,12 @@ export function createLocal(kv: Kv) {
     routes: match.keys,
     /** Anything kept here that a server doesn't have yet. */
     async hasData() {
-      if ((await kv.keys('measurements')).length || (await kv.keys('sessions')).length || (await kv.keys('daily')).length || (await kv.keys('labs')).length) return true
+      if ((await kv.keys('measurements')).length || (await kv.keys('sessions')).length || (await kv.keys('daily')).length || (await kv.keys('labs')).length || (await kv.keys('ecg')).length) return true
       return !!(await kv.get<ProfileFields>('meta', 'profile'))?.updatedAt
     },
     /** Everything gone (it is on a server now). */
     async clear() {
-      for (const s of ['meta', 'measurements', 'sessions', 'daily', 'labs'] as const) await kv.clear(s)
+      for (const s of ['meta', 'measurements', 'sessions', 'daily', 'labs', 'ecg'] as const) await kv.clear(s)
     },
   }
 }

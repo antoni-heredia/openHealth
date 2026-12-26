@@ -6,6 +6,11 @@ release's notes say what its betas brought too.
 
 ## Unreleased
 
+- ECG under Health: single-lead strips on ECG paper (25 mm/s, 10 mm/mV) with their beats, heart rate, RR, RMSSD and
+  SDNN, the signal's quality (not the rhythm's) and the intervals off the rhythm counted. Beats found by Pan-Tompkins,
+  checked on the MIT-BIH Arrhythmia Database. Kept on the server (samples compressed apart) or on the phone alone.
+  Nothing records strips yet: the ESP32 device and the Polar H10 come next.
+
 ## 0.4.0-beta.1 — 2026-12-24
 
 - Two update channels for the phone app: stable for everyone, and betas for whoever turns on **I want betas** (You →

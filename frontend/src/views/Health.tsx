@@ -1,5 +1,4 @@
-// Health: the body's measures in one place: weight, blood pressure, lab tests (and the ECG when it comes). Each opens its
-// own screen.
+// Health: the body's measures in one place: weight, blood pressure, lab tests and the ECG. Each opens its own screen.
 
 import { api } from '../api.ts'
 import { useSession } from '../context.ts'
@@ -18,6 +17,8 @@ export function Health() {
   const [numbers] = useChartNumbers()
   const summary = useData(() => api.summary())
   const labs = useData(() => api.labs())
+  const ecg = useData(() => api.ecgStrips())
+  const lastEcg = ecg.data?.strips[0]
   const s = summary.data
   const last = labs.data?.reports[0]
   const out = last ? last.results.filter(r => flagOf(r) !== null).length : 0
@@ -30,6 +31,8 @@ export function Health() {
           sub={s?.bp ? `${(s.bp.latest.value as { sys: number }).sys}/${(s.bp.latest.value as { dia: number }).dia} · ${t(BP_NAMES[s.bp.category])}` : t('No readings yet')} />
         <Row icon={<Icon.drop />} color="var(--red)" title={t('Lab tests')} href={linkTo('/labs')}
           sub={last ? `${dayText(last.date)}${out ? ' · ' + tn(out, '{n} out of range', '{n} out of range') : ' · ' + t('all within range')}` : t('None yet')} />
+        <Row icon={<Icon.pulse />} color="var(--pink)" title={t('ECG')} href={linkTo('/ecg')}
+          sub={lastEcg ? `${new Date(lastEcg.start).toLocaleDateString(lang, { day: 'numeric', month: 'short', year: 'numeric' })}${lastEcg.summary.hr !== null ? ` · ${lastEcg.summary.hr} ${t('bpm')}` : ''}` : t('None yet')} />
       </Group>
     </Screen>
   )

@@ -8,8 +8,16 @@ import type { ProfileFields } from '../../core/profile.ts'
 import type { ActivitySummary, DailyActivity, Session, SessionInput, Sport } from '../../core/sessions.ts'
 import type { DayEnergy } from '../../core/energy.ts'
 import type { LabReport, LabResult } from '../../core/labs.ts'
+import type { EcgSource, EcgSummary } from '../../core/ecg.ts'
 
-export type { Measurement, MeasurementInput, MeasurementType, Summary, ActivitySummary, DailyActivity, Session, SessionInput, Sport, LabReport, LabResult }
+export type { Measurement, MeasurementInput, MeasurementType, Summary, ActivitySummary, DailyActivity, Session, SessionInput, Sport, LabReport, LabResult, EcgSummary }
+
+/** An ECG strip as the api answers it (api/ecg.js): with its samples (base64 int16) only when asked for one. */
+export interface EcgStrip {
+  id: string; start: number; durationMs: number; hz: number; unitUv: number; lead: string; source: EcgSource; device: string | null
+  note: string; leadOff: number; summary: EcgSummary; createdAt: number; updatedAt: number; samples?: string
+}
+export interface EcgInput { id?: string; start: number; hz: number; unitUv: number; lead?: string; source: EcgSource; device?: string | null; note?: string; leadOff?: number; samples: string }
 
 export interface User { id: string; handle: string; displayName: string; role: 'admin' | 'member'; owner?: boolean }
 
@@ -128,6 +136,12 @@ export function makeApi(call: Call) {
     saveLab: (id: string, r: { date: string; title?: string; note?: string; results: LabResult[] }) => call<LabReport>('PUT', `/api/v1/labs/${encodeURIComponent(id)}`, r),
     deleteLabs: (ids: string[]) => call<{ deleted: string[] }>('POST', '/api/v1/labs/delete', { ids }),
     restoreLabs: (ids: string[]) => call<{ restored: number }>('POST', '/api/v1/labs/restore', { ids }),
+    ecgStrips: () => call<{ strips: EcgStrip[] }>('GET', '/api/v1/ecg?limit=1000'),
+    ecgStrip: (id: string) => call<EcgStrip & { samples: string }>('GET', `/api/v1/ecg/${encodeURIComponent(id)}`),
+    addEcg: (e: EcgInput) => call<EcgStrip>('POST', '/api/v1/ecg', e),
+    noteEcg: (id: string, note: string) => call<EcgStrip>('PATCH', `/api/v1/ecg/${encodeURIComponent(id)}`, { note }),
+    deleteEcg: (ids: string[]) => call<{ deleted: string[] }>('POST', '/api/v1/ecg/delete', { ids }),
+    restoreEcg: (ids: string[]) => call<{ restored: number }>('POST', '/api/v1/ecg/restore', { ids }),
     importZepp: (csv: string, tz: string) => call<{ found: number; created: number; merged: number; skipped: number }>('POST', '/api/v1/import/zepp', { csv, tz }),
     links: () => call<{ links: Link[] }>('GET', '/api/v1/links'),
     linkOpenGym: (url: string, token: string, tz: string) =>

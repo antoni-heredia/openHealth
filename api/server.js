@@ -12,6 +12,7 @@ import { createProfile } from './profile.js'
 import { createMeasurements } from './measurements.js'
 import { createSessions } from './sessions.js'
 import { createLabs } from './labs.js'
+import { createEcg } from './ecg.js'
 import { createLinks } from './links.js'
 import { createImports } from './imports.js'
 import { createRecovery } from './recovery.js'
@@ -32,6 +33,7 @@ export function createApp(config = loadConfig(), { db = openDb(config.dataDir), 
   const measurements = createMeasurements({ db, auth, profile })
   const sessions = createSessions({ db, auth, profile })
   const labs = createLabs({ db, auth, ...(pdfToText ? { toText: pdfToText } : {}) })
+  const ecg = createEcg({ db, auth, config })
   const imports = createImports({ db, auth })
   const links = createLinks({ db, auth, measurements, ...(fetch ? { fetch } : {}) })
 
@@ -47,6 +49,7 @@ export function createApp(config = loadConfig(), { db = openDb(config.dataDir), 
     ...measurements.routes,
     ...sessions.routes,
     ...labs.routes,
+    ...ecg.routes,
     ...links.routes,
     ...imports.routes,
   }

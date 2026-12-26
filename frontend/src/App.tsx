@@ -14,14 +14,15 @@ import { You } from './views/You.tsx'
 import { Activity } from './views/Activity.tsx'
 import { Health } from './views/Health.tsx'
 import { LabMarker, LabReportView, Labs } from './views/Labs.tsx'
+import { EcgList, EcgView } from './views/Ecg.tsx'
 import { Pair, Welcome } from './views/Pair.tsx'
 import { forgetToken, isNative, mode } from './lib/native.ts'
 import { flushQueue, healthSync } from './lib/devices.ts'
 
-// Health holds the body's measures: weight, blood pressure, lab tests (and the ECG later)
+// Health holds the body's measures: weight, blood pressure, lab tests and the ECG
 const TABS = [
   { path: '/', label: 'Today', icon: Icon.health, also: [] as string[] },
-  { path: '/health', label: 'Health', icon: Icon.pulse, also: ['/weight', '/pressure', '/labs'] },
+  { path: '/health', label: 'Health', icon: Icon.pulse, also: ['/weight', '/pressure', '/labs', '/ecg'] },
   { path: '/activity', label: 'Activity', icon: Icon.activity, also: [] },
   { path: '/you', label: 'You', icon: Icon.user, also: [] },
 ]
@@ -53,6 +54,9 @@ function Routes() {
   const marker = matchPath('/labs/marker/:key', path)
   if (marker) return <LabMarker marker={marker.key} />
   if (lab) return <LabReportView id={lab.id} />
+  if (path === '/ecg') return <EcgList />
+  const strip = matchPath('/ecg/:id', path)
+  if (strip) return <EcgView id={strip.id} />
   if (path === '/you') return <You />
   if (path === '/you/connect') return <Connect />
   return <Redirect to="/" />

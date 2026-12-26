@@ -139,6 +139,34 @@ the only way (reading needs the server).
 "< 40" as often as "> 40": below it is low. A result the lab marked (\*) whose range could not be read is shown as out of
 range without a side.
 
+## ECG
+
+A strip is a single lead's samples (int16, `unitUv` µV each, at its `hz`), from openHealth's own device (ESP32 +
+AD8232, 500 Hz) or a Polar H10 chest strap (130 Hz). `core/ecg.ts` measures it whole when it arrives:
+
+- **Cleaning**: the baseline's wander off (high-pass 0.5 Hz), the muscles' noise off (low-pass 40 Hz) and the mains'
+  hum (notch 50 Hz) when the sampling allows; second-order Butterworth filters run forwards and backwards, so nothing
+  is delayed. That is what the paper shows.
+- **Beats**: Pan J, Tompkins WJ. *A real-time QRS detection algorithm*. IEEE Trans Biomed Eng 1985;32(3):230–236 — the
+  QRS band (5–15 Hz), its slope squared and integrated over 150 ms, adaptive signal and noise thresholds, a 200 ms
+  refractory period, a T wave told apart by its slope and a search back for a missed beat. Each beat is then placed at
+  its R, the largest swing nearby either way (a lead placed upside down still works).
+- **Rate and variability**: the heart rate from the median RR; RMSSD and SDNN only over the regular intervals (within
+  20 % of the median), so an ectopic beat and the pause after it don't count as variability.
+- **Signal quality — not rhythm**: each beat (±100 ms) against the strip's typical beat by correlation, the median of
+  those (template matching, a usual ECG signal-quality index); plus electrodes off (the AD8232's LO+/LO−), saturation
+  and gaps. An ectopic beat is still a clean one: a strip with them is "clean signal" with its intervals **off the
+  rhythm** counted, and nothing is said about what they mean.
+- **Checked** against the beats cardiologists annotated in the MIT-BIH Arrhythmia Database (records 100, 105 and 119,
+  `core/fixtures/mitdb`): every annotated beat found within 150 ms, none made up, at the records' 360 Hz and resampled
+  to 500 and 130 Hz.
+
+**On paper**: 25 mm/s and 10 mm/mV, 1 mm and 5 mm squares, as a clinic prints it.
+
+**Not a medical device**: it counts beats and measures intervals; it does not read rhythms (arrhythmias, atrial
+fibrillation) or diagnose anything, and every ECG screen says so. **Safety**: the device runs on its battery only;
+never with the electrodes on while it is plugged into a charger, a computer or the mains.
+
 ## Devices
 
 - **Blood-pressure monitors** with the standard Bluetooth Blood Pressure service (0x1810): each Blood Pressure

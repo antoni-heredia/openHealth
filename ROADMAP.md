@@ -72,10 +72,14 @@ Where openHealth is going, in order. Version numbers are milestones, not dates.
 
 ## v0.4: ECG
 
-- [ ] ESP32 + AD8232 firmware (`firmware/ecg/`): 30 s strips at 500 Hz, Wi-Fi, paired with a code, queue on flash
-- [ ] Upload route for paired devices; strips in `data/ecg/<user>/`
-- [ ] `core/ecg.ts`: filters, R peaks (Pan-Tompkins), heart rate, RR, RMSSD, signal quality; tested on PhysioNet
-- [ ] The strip on ECG paper (25 mm/s, 10 mm/mV)
+- [x] `core/ecg.ts`: filters, R peaks (Pan-Tompkins), heart rate, RR, RMSSD, signal quality; tested on PhysioNet
+- [x] Strips stored (`ecg_strips`, samples in `data/ecg/<user>/`), on the phone alone too; Health → ECG
+- [x] The strip on ECG paper (25 mm/s, 10 mm/mV)
+- [ ] Polar H10: its ECG stream (PMD) read by the phone app, as a strip
+- [ ] ESP32 firmware (`firmware/ecg/`), for the ESP32-C3 and configurable for other boards (a header and a PlatformIO
+      environment per board): AD8232 at 500 Hz, electrodes-off, the standard Heart Rate Service (0x180D) and its own
+      documented service for the trace (docs/ECG_BLE.md); battery only
+- [ ] Later: upload over Wi-Fi with a device token; Generic Health Sensor (0x1840) once phones and libraries take it
 
 ## v0.5: One account for every app
 
