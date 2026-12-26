@@ -29,7 +29,7 @@ Everything on the right row (USB at the bottom):
 |---|---|
 | 3.3V | 3V |
 | GND | G |
-| OUTPUT | 36 |
+| OUTPUT | 32 |
 | LO+ | 25 |
 | LO− | 26 |
 | SDN | 27 |

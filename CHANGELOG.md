@@ -15,6 +15,7 @@ release's notes say what its betas brought too.
   the standard Heart Rate Service (pulse, RR, electrode contact) plus its own service for the trace (docs/ECG_BLE.md).
   Ready for the LilyGO T-Display (pulse, trace and battery on its screen), the ESP32-C3 SuperMini and three more
   boards; wiring and safety in docs/ECG_HARDWARE.md. Each release carries one image per board.
+- ECG firmware 0.1.1: on the T-Display the trace goes to GPIO32, not 36 (it read 0 V on the first one built).
 - Health → ECG → Record an ECG (phone app): finds the ECG device, shows the pulse, the electrodes' contact and its
   battery, records 30 s, 1 or 2 min watching the trace, and keeps the strip only if it arrived whole.
 

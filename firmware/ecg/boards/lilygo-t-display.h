@@ -2,13 +2,14 @@
 //
 //   left row:  G  G  21  22  17  2  15  13  12  G  G  3V     right row:  3V  36  37  38  39  32  33  25  26  27  G  5V
 //
-// The AD8232 goes on the right row only: 3V, 36 (the trace, ADC1_CH0), 25, 26, 27 and G.
+// The AD8232 goes on the right row only: 3V, 32 (the trace, ADC1_CH4), 25, 26, 27 and G. Not 36: on the first one
+// built it read 0 V whatever came in.
 // Taken by the board: the screen (4, 5, 16, 18, 19, 23), the battery (34, enabled by 14), the buttons (0 and 35).
 #pragma once
 
 #define OH_BOARD_NAME "lilygo-t-display"
 
-#define OH_PIN_ECG 36        // AD8232 OUTPUT (VP, ADC1_CH0)
+#define OH_PIN_ECG 32        // AD8232 OUTPUT (ADC1_CH4)
 #define OH_PIN_LO_PLUS 25    // AD8232 LO+
 #define OH_PIN_LO_MINUS 26   // AD8232 LO-
 #define OH_PIN_SDN 27        // AD8232 SDN
