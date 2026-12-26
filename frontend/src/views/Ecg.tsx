@@ -10,7 +10,7 @@ import { Icon } from '../components/icons.tsx'
 import { Card, Empty, Group, Row, Screen, Spinner, Tile, useData } from '../components/ui.tsx'
 import { isNative } from '../lib/native.ts'
 import { cleanEcg, decodeSamples } from '../../../core/ecg.ts'
-import { ECG_SOURCE_NAMES, QUALITY_COLORS, QUALITY_NAMES } from '../lib/ecgText.ts'
+import { ECG_FIGURES, ECG_SOURCE_NAMES, QUALITY_COLORS, QUALITY_NAMES, type EcgFigure } from '../lib/ecgText.ts'
 
 const when = (ms: number) => new Date(ms).toLocaleString(lang, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 const seconds = (ms: number) => `${Math.round(ms / 1000)} s`
@@ -53,12 +53,15 @@ export function EcgList() {
 export function EcgView({ id }: { id: string }) {
   const data = useData(() => api.ecgStrip(id), [id])
   const [note, setNote] = useState<string | null>(null)
+  const [explain, setExplain] = useState<EcgFigure | null>(null)
   const s = data.data
   const clean = useMemo(() => (s ? cleanEcg(decodeSamples(s.samples), s.hz, s.unitUv) : null), [s])
   useEffect(() => { if (s) setNote(s.note) }, [s])
   if (data.error) return <Screen title={t('ECG')} back={() => navigate('/ecg')}><Card><div className="error">{t('Could not load. Try again.')}</div></Card></Screen>
   if (!s || !clean) return <Spinner />
   const m = s.summary
+  // Each figure explains itself when tapped; tapped again, it hides
+  const tap = (f: EcgFigure) => ({ onClick: () => setExplain(e => (e === f ? null : f)), active: explain === f })
   const saveNote = () => { if (note !== null && note.trim() !== s.note) api.noteEcg(s.id, note.trim()).then(r => data.set({ ...s, ...r, samples: s.samples }), () => {}) }
   const remove = async () => {
     if (!confirm(t('Delete this ECG strip?'))) return
@@ -77,15 +80,16 @@ export function EcgView({ id }: { id: string }) {
       </Card>
       <Card>
         <div className="row3">
-          <Tile label={t('Heart rate')} value={m.hr ?? '—'} unit={t('bpm')} />
-          <Tile label={t('Beats')} value={m.beats} />
-          <Tile label={t('Off the rhythm')} value={m.offRhythm} note={m.offRhythm ? t('RR more than 20 % off') : undefined} />
+          <Tile label={t('Heart rate')} value={m.hr ?? '—'} unit={t('bpm')} {...tap('hr')} />
+          <Tile label={t('Beats')} value={m.beats} {...tap('beats')} />
+          <Tile label={t('Off the rhythm')} value={m.offRhythm} note={m.offRhythm ? t('RR more than 20 % off') : undefined} {...tap('offRhythm')} />
         </div>
         <div className="row3" style={{ marginTop: 8 }}>
-          <Tile label="RMSSD" value={m.rmssd ?? '—'} unit="ms" />
-          <Tile label="SDNN" value={m.sdnn ?? '—'} unit="ms" />
-          <Tile label={t('Signal')} value={num(m.sqi * 100)} unit="%" note={t(QUALITY_NAMES[m.quality])} />
+          <Tile label="RMSSD" value={m.rmssd ?? '—'} unit="ms" {...tap('rmssd')} />
+          <Tile label="SDNN" value={m.sdnn ?? '—'} unit="ms" {...tap('sdnn')} />
+          <Tile label={t('Signal')} value={num(m.sqi * 100)} unit="%" note={t(QUALITY_NAMES[m.quality])} {...tap('signal')} />
         </div>
+        {explain && <div className="tile-explain" role="note">{t(ECG_FIGURES[explain])}</div>}
         {s.leadOff > 0.02 && <div className="small" style={{ marginTop: 8, color: 'var(--orange)' }}>{t('An electrode was off for {p} of the strip.', { p: `${Math.round(s.leadOff * 100)} %` })}</div>}
       </Card>
       <Card>

@@ -21,6 +21,7 @@ release's notes say what its betas brought too.
   reads.
 - Health → ECG → Record an ECG (phone app): finds the ECG device, shows the pulse, the electrodes' contact and its
   battery, records 30 s, 1 or 2 min watching the trace, and keeps the strip only if it arrived whole.
+- A strip's figures (heart rate, beats, off the rhythm, RMSSD, SDNN, signal) say what they mean when tapped.
 
 ## 0.4.0-beta.1 — 2026-12-24
 

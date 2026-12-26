@@ -69,13 +69,19 @@ export function Row({ icon, color, title, sub, value, onClick, href, chevron, ri
   return <div className={cls}>{body}</div>
 }
 
-export const Tile = ({ label, icon, value, unit, note }: { label: string; icon?: ReactNode; value: ReactNode; unit?: string; note?: ReactNode }) => (
-  <div className="tile">
-    <div className="label">{icon}{label}</div>
-    <div className="big">{value}{unit && <span className="unit">{unit}</span>}</div>
-    {note && <div className="caption muted">{note}</div>}
-  </div>
-)
+/** A figure with its label. With [onClick] it is a button (say, to explain what it means), [active] while it does. */
+export const Tile = ({ label, icon, value, unit, note, onClick, active }: { label: string; icon?: ReactNode; value: ReactNode; unit?: string; note?: ReactNode; onClick?: () => void; active?: boolean }) => {
+  const body = (
+    <>
+      <div className="label">{icon}{label}{onClick && <span className="tile-info" aria-hidden>i</span>}</div>
+      <div className="big">{value}{unit && <span className="unit">{unit}</span>}</div>
+      {note && <div className="caption muted">{note}</div>}
+    </>
+  )
+  return onClick
+    ? <button type="button" className={`tile tappable${active ? ' active' : ''}`} onClick={onClick} aria-expanded={!!active}>{body}</button>
+    : <div className="tile">{body}</div>
+}
 
 export function Segmented<T extends string>({ options, value, onChange }: { options: { value: T; label: string }[]; value: T; onChange: (v: T) => void }) {
   const i = Math.max(0, options.findIndex(o => o.value === value))
