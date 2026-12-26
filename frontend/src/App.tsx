@@ -15,6 +15,7 @@ import { Activity } from './views/Activity.tsx'
 import { Health } from './views/Health.tsx'
 import { LabMarker, LabReportView, Labs } from './views/Labs.tsx'
 import { EcgList, EcgView } from './views/Ecg.tsx'
+import { EcgRecord } from './views/EcgRecord.tsx'
 import { Pair, Welcome } from './views/Pair.tsx'
 import { forgetToken, isNative, mode } from './lib/native.ts'
 import { flushQueue, healthSync } from './lib/devices.ts'
@@ -55,6 +56,7 @@ function Routes() {
   if (marker) return <LabMarker marker={marker.key} />
   if (lab) return <LabReportView id={lab.id} />
   if (path === '/ecg') return <EcgList />
+  if (path === '/ecg/record') return <EcgRecord />
   const strip = matchPath('/ecg/:id', path)
   if (strip) return <EcgView id={strip.id} />
   if (path === '/you') return <You />

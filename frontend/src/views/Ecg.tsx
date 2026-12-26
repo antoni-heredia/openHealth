@@ -8,6 +8,7 @@ import { lang, num, t, tn } from '../i18n.ts'
 import { linkTo, navigate } from '../router.ts'
 import { Icon } from '../components/icons.tsx'
 import { Card, Empty, Group, Row, Screen, Spinner, Tile, useData } from '../components/ui.tsx'
+import { isNative } from '../lib/native.ts'
 import { cleanEcg, decodeSamples } from '../../../core/ecg.ts'
 import { ECG_SOURCE_NAMES, QUALITY_COLORS, QUALITY_NAMES } from '../lib/ecgText.ts'
 
@@ -28,6 +29,7 @@ export function EcgList() {
   const strips = data.data?.strips ?? []
   return (
     <Screen title={t('ECG')} back={() => navigate('/health')}>
+      {isNative && <button className="btn" onClick={() => navigate('/ecg/record')}><Icon.pulse />{t('Record an ECG')}</button>}
       {!data.data && !data.error && <Spinner />}
       {data.error && <Card><div className="error">{t('Could not load. Try again.')}</div></Card>}
       {data.data && !strips.length && (

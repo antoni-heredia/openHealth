@@ -50,7 +50,15 @@ interface BlePlugin {
   cancelMonitor(): Promise<void>
   addListener(e: 'scale', f: (e: ScaleEvent) => void): Promise<PluginListenerHandle>
   addListener(e: 'monitor', f: (e: MonitorEvent) => void): Promise<PluginListenerHandle>
+  /** The ECG device (docs/ECG_BLE.md): info and status as hex of their characteristics, read by core/ecgBle.ts. */
+  connectEcg(o: { address?: string; seconds?: number }): Promise<{ address: string; name: string; info: string; status: string }>
+  /** data: a command (core/ecgBle.ts ecgCommands) as hex. */
+  ecgCommand(o: { data: string }): Promise<void>
+  disconnectEcg(): Promise<void>
+  addListener(e: 'ecg', f: (e: EcgEvent) => void): Promise<PluginListenerHandle>
 }
+
+export interface EcgEvent { kind: 'searching' | 'connecting' | 'connected' | 'status' | 'data' | 'hr' | 'disconnected'; data?: string }
 
 export const Ble = registerPlugin<BlePlugin>('Ble')
 
@@ -135,8 +143,10 @@ export interface PhoneSettings {
   monitor: { address: string; name: string; user?: number } | null
   /** Health Connect's whole history was imported once. */
   healthHistory: boolean
+  /** The ECG device this phone records with, once found. */
+  ecg: { address: string; name: string } | null
 }
-const DEFAULTS: PhoneSettings = { health: false, healthSince: 0, monitor: null, healthHistory: false }
+const DEFAULTS: PhoneSettings = { health: false, healthSince: 0, monitor: null, healthHistory: false, ecg: null }
 export function phoneSettings(): PhoneSettings {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(SETTINGS) || '{}') } } catch { return { ...DEFAULTS } }
 }

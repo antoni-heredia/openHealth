@@ -42,6 +42,8 @@ import java.util.UUID
  * - A standard blood-pressure monitor (service 0x1810) is connected to, its clock set when it lets us (Current Time
  *   0x2A2B, bytes made by core/gatt.ts), and its measurements (0x2A35) arrive as indications: the stored ones on
  *   connect. When it goes quiet, or hangs up, the readings come back in the call's answer.
+ * - The openHealth ECG device (firmware/ecg, docs/ECG_BLE.md) is connected to and stays so: its status, its trace's
+ *   packets and its pulse arrive as "ecg" events, commands go to its control characteristic. core/ecgBle.ts reads them.
  */
 @CapacitorPlugin(
     name = "Ble",
@@ -57,6 +59,14 @@ class BlePlugin : Plugin() {
         val CURRENT_TIME_SERVICE: UUID = uuid16("1805")
         val CURRENT_TIME: UUID = uuid16("2a2b")
         val CCCD: UUID = uuid16("2902")
+        val HRS: UUID = uuid16("180d")
+        val HRM: UUID = uuid16("2a37")
+        private fun ecgUuid(n: String) = UUID.fromString("efef$n-9b23-4ec0-afdc-55157cb87819")
+        val ECG_SERVICE: UUID = ecgUuid("0001")
+        val ECG_INFO: UUID = ecgUuid("0002")
+        val ECG_CONTROL: UUID = ecgUuid("0003")
+        val ECG_STATUS: UUID = ecgUuid("0004")
+        val ECG_DATA: UUID = ecgUuid("0005")
 
         fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
         fun bytes(hex: String) = hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
@@ -326,9 +336,235 @@ class BlePlugin : Plugin() {
         g.device.createBond()
     }
 
+    // ---------- The ECG device: connected while its screen is open ----------
+
+    private var ecgCall: PluginCall? = null       // connectEcg, until it is ready
+    private var ecgGatt: BluetoothGatt? = null
+    private var ecgReady = false
+    private var ecgInfo = ""
+    private var ecgStatus = ""
+    private val ecgOps = ArrayDeque<(BluetoothGatt) -> Boolean>()  // one GATT operation at a time, as Android wants
+    private var ecgOpRunning = false
+    private val ecgWrites = ArrayDeque<PluginCall>()               // commands waiting for their write's answer
+    private val ecgGiveUp = Runnable { closeEcg(if (ecgGatt == null) "not-found" else "no-answer") }
+
+    private fun ecgEvent(kind: String, data: ByteArray? = null) {
+        val o = JSObject().put("kind", kind)
+        if (data != null) o.put("data", hex(data))
+        notifyListeners("ecg", o)
+    }
+
+    private val ecgScan = object : ScanCallback() {
+        @SuppressLint("MissingPermission")
+        override fun onScanResult(callbackType: Int, result: ScanResult) {
+            if (ecgGatt != null || ecgCall == null) return
+            runCatching { adapter?.bluetoothLeScanner?.stopScan(this) }
+            ecgEvent("connecting")
+            ecgGatt = result.device.connectGatt(context, false, ecgCallback, BluetoothDevice.TRANSPORT_LE)
+        }
+
+        override fun onScanFailed(errorCode: Int) { closeEcg("scan-failed") }
+    }
+
+    /**
+     * { address?, seconds = 20 } → { address, name, info, status } (hex of the Info and Status characteristics). Without
+     * an address it takes the first ECG device that shows up. Then "ecg" events: { kind: 'status' | 'data' | 'hr', data }
+     * and { kind: 'disconnected' }.
+     */
+    @SuppressLint("MissingPermission")
+    @PluginMethod
+    fun connectEcg(call: PluginCall) {
+        if (!ready(call)) return
+        closeEcg(null)
+        ecgCall = call
+        main.postDelayed(ecgGiveUp, (call.getInt("seconds") ?: 20) * 1000L)
+        val address = call.getString("address")
+        if (address != null) {
+            val device = runCatching { adapter?.getRemoteDevice(address) }.getOrNull() ?: return closeEcg("bad-address")
+            ecgEvent("connecting")
+            ecgGatt = device.connectGatt(context, false, ecgCallback, BluetoothDevice.TRANSPORT_LE)
+        } else {
+            ecgEvent("searching")
+            val filter = ScanFilter.Builder().setServiceUuid(ParcelUuid(ECG_SERVICE)).build()
+            adapter?.bluetoothLeScanner?.startScan(listOf(filter), ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), ecgScan)
+                ?: return closeEcg("bluetooth-off")
+        }
+    }
+
+    /** { data: hex } written to its control characteristic; answers once the device took it. */
+    @PluginMethod
+    fun ecgCommand(call: PluginCall) {
+        val g = ecgGatt
+        val data = call.getString("data")?.takeIf { it.length % 2 == 0 && it.isNotEmpty() }?.let(::bytes)
+        if (g == null || !ecgReady) return call.reject("not-connected", "not-connected")
+        if (data == null) return call.reject("bad-data", "bad-data")
+        ecgWrites.addLast(call)
+        queueEcg { writeChar(it, ECG_CONTROL, data) }
+    }
+
+    @PluginMethod
+    fun disconnectEcg(call: PluginCall) { closeEcg("closed"); call.resolve() }
+
+    @SuppressLint("MissingPermission")
+    private fun closeEcg(problem: String?) {
+        main.removeCallbacks(ecgGiveUp)
+        runCatching { adapter?.bluetoothLeScanner?.stopScan(ecgScan) }
+        val g = ecgGatt
+        ecgGatt = null
+        val wasReady = ecgReady
+        ecgReady = false
+        ecgOps.clear(); ecgOpRunning = false
+        while (ecgWrites.isNotEmpty()) ecgWrites.removeFirst().reject("disconnected", "disconnected")
+        runCatching { g?.disconnect() }
+        runCatching { g?.close() }
+        ecgCall?.let { val p = problem ?: "cancelled"; it.reject(p, p) }
+        ecgCall = null
+        if (wasReady) ecgEvent("disconnected")
+    }
+
+    private fun queueEcg(op: (BluetoothGatt) -> Boolean) {
+        ecgOps.addLast(op)
+        if (!ecgOpRunning) nextEcg()
+    }
+
+    private fun nextEcg() {
+        val g = ecgGatt ?: return
+        while (ecgOps.isNotEmpty()) {
+            val op = ecgOps.removeFirst()
+            if (op(g)) { ecgOpRunning = true; return }
+            // It couldn't start (missing characteristic, a refusal): the next one
+            if (ecgWrites.isNotEmpty() && ecgReady) ecgWrites.removeFirst().reject("write-failed", "write-failed")
+        }
+        ecgOpRunning = false
+        // The setup is done: answer connectEcg
+        val call = ecgCall ?: return
+        if (ecgReady) return
+        ecgReady = true
+        main.removeCallbacks(ecgGiveUp)
+        ecgCall = null
+        val name = runCatching { g.device.name }.getOrNull() ?: ""
+        call.resolve(JSObject().put("address", g.device.address).put("name", name).put("info", ecgInfo).put("status", ecgStatus))
+    }
+
+    private fun ecgOpDone() = main.post { ecgOpRunning = false; nextEcg() }
+
+    @SuppressLint("MissingPermission")
+    private fun readChar(g: BluetoothGatt, uuid: UUID): Boolean {
+        val c = g.getService(ECG_SERVICE)?.getCharacteristic(uuid) ?: return false
+        return g.readCharacteristic(c)
+    }
+
+    @SuppressLint("MissingPermission")
+    @Suppress("DEPRECATION")
+    private fun writeChar(g: BluetoothGatt, uuid: UUID, value: ByteArray): Boolean {
+        val c = g.getService(ECG_SERVICE)?.getCharacteristic(uuid) ?: return false
+        return if (Build.VERSION.SDK_INT >= 33) {
+            g.writeCharacteristic(c, value, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) == BluetoothGatt.GATT_SUCCESS
+        } else {
+            c.value = value
+            c.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+            g.writeCharacteristic(c)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    @Suppress("DEPRECATION")
+    private fun notifyOn(g: BluetoothGatt, service: UUID, uuid: UUID): Boolean {
+        val c = g.getService(service)?.getCharacteristic(uuid) ?: return false
+        g.setCharacteristicNotification(c, true)
+        val cccd = c.getDescriptor(CCCD) ?: return false
+        return if (Build.VERSION.SDK_INT >= 33) {
+            g.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) == BluetoothGatt.GATT_SUCCESS
+        } else {
+            cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+            g.writeDescriptor(cccd)
+        }
+    }
+
+    private val ecgCallback = object : BluetoothGattCallback() {
+        @SuppressLint("MissingPermission")
+        override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
+            if (g !== ecgGatt) return
+            if (newState == BluetoothProfile.STATE_CONNECTED) {
+                main.post {
+                    ecgEvent("connected")
+                    // Fast and big: a strip is 1000 bytes a second
+                    g.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
+                    if (!g.requestMtu(247)) g.discoverServices()
+                }
+            } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                main.post { closeEcg("disconnected") }
+            }
+        }
+
+        @SuppressLint("MissingPermission")
+        override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
+            if (g === ecgGatt) main.post { g.discoverServices() }
+        }
+
+        override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
+            if (g !== ecgGatt) return
+            if (g.getService(ECG_SERVICE) == null) { main.post { closeEcg("not-an-ecg") }; return }
+            main.post {
+                queueEcg { readChar(it, ECG_INFO) }
+                queueEcg { notifyOn(it, ECG_SERVICE, ECG_STATUS) }
+                queueEcg { notifyOn(it, ECG_SERVICE, ECG_DATA) }
+                queueEcg { notifyOn(it, HRS, HRM) }
+                queueEcg { readChar(it, ECG_STATUS) }
+            }
+        }
+
+        override fun onCharacteristicRead(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray, status: Int) = read(c, value)
+
+        @Deprecated("Android 12 and below")
+        @Suppress("DEPRECATION")
+        override fun onCharacteristicRead(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
+            if (Build.VERSION.SDK_INT < 33) read(c, c.value ?: ByteArray(0))
+        }
+
+        private fun read(c: BluetoothGattCharacteristic, value: ByteArray) {
+            main.post {
+                if (c.uuid == ECG_INFO) ecgInfo = hex(value)
+                if (c.uuid == ECG_STATUS) ecgStatus = hex(value)
+            }
+            ecgOpDone()
+        }
+
+        override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) {
+            if (g === ecgGatt) ecgOpDone()
+        }
+
+        override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
+            if (g !== ecgGatt) return
+            main.post {
+                val call = if (c.uuid == ECG_CONTROL && ecgWrites.isNotEmpty()) ecgWrites.removeFirst() else null
+                if (status == BluetoothGatt.GATT_SUCCESS) call?.resolve() else call?.reject("write-failed", "write-failed")
+            }
+            ecgOpDone()
+        }
+
+        override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray) = changed(c, value)
+
+        @Deprecated("Android 12 and below")
+        @Suppress("DEPRECATION")
+        override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic) {
+            if (Build.VERSION.SDK_INT < 33) changed(c, c.value ?: ByteArray(0))
+        }
+
+        private fun changed(c: BluetoothGattCharacteristic, value: ByteArray) {
+            val kind = when (c.uuid) { ECG_DATA -> "data"; ECG_STATUS -> "status"; HRM -> "hr"; else -> return }
+            val copy = value.copyOf()
+            main.post {
+                if (kind == "status") ecgStatus = hex(copy)
+                ecgEvent(kind, copy)
+            }
+        }
+    }
+
     override fun handleOnDestroy() {
         stopScale()
         finishMonitor("closed")
+        closeEcg("closed")
         super.handleOnDestroy()
     }
 }

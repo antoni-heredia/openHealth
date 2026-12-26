@@ -79,7 +79,7 @@ Where openHealth is going, in order. Version numbers are milestones, not dates.
 - [x] ESP32 firmware (`firmware/ecg/`), for the LilyGO T-Display and the ESP32-C3 SuperMini, configurable for other
       boards (a header and a PlatformIO environment per board): AD8232 at 250/500 Hz, electrodes-off, the standard
       Heart Rate Service (0x180D) and its own documented service for the trace (docs/ECG_BLE.md); battery only
-- [ ] The app records strips from it: `core/ecgBle.ts`, the Bluetooth plugin, Health → ECG → Record
+- [x] The app records strips from it: `core/ecgBle.ts`, the Bluetooth plugin, Health → ECG → Record an ECG
 - [ ] Later: upload over Wi-Fi with a device token; Generic Health Sensor (0x1840) once phones and libraries take it
 
 ## v0.5: One account for every app
