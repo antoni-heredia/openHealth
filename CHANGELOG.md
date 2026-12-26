@@ -6,6 +6,8 @@ release's notes say what its betas brought too.
 
 ## Unreleased
 
+## 0.4.0-beta.4 — 2026-12-26
+
 - Spanish: an ECG is made, not recorded: «Hacer un ECG», «Empezar», «Midiendo».
 ## 0.4.0-beta.3 — 2026-12-26
 
