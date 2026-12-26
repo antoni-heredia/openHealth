@@ -21,6 +21,7 @@
 #define OH_PIN_LED -1
 #define OH_LED_ACTIVE_LOW 0
 #define OH_PIN_BUTTON 35     // lights the screen up again
+#define OH_PIN_WAKE 35       // wakes it from sleep (pressed = low); every board also wakes with its reset button
 
 #define OH_DISPLAY_ST7789 1  // the screen; its pins are in platformio.ini, for TFT_eSPI
 

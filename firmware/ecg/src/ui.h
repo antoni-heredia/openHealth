@@ -2,6 +2,7 @@
 // (the screen's fonts are plain ASCII).
 #pragma once
 #include <Arduino.h>
+#include <driver/gpio.h>
 
 struct UiState {
   bool connected = false, recording = false, leadOff = false;
@@ -16,6 +17,7 @@ struct UiState {
 class Ui {
  public:
   void begin() {
+    gpio_hold_dis((gpio_num_t)TFT_BL);
     tft.init();
     tft.setRotation(1);  // landscape, the USB on the right
     tft.fillScreen(TFT_BLACK);
@@ -73,6 +75,29 @@ class Ui {
   void wake() {
     lastActive = millis();
     if (!lit) { lit = true; pinMode(TFT_BL, OUTPUT); digitalWrite(TFT_BL, TFT_BACKLIGHT_ON); }
+  }
+
+  // The button is down now
+  bool pressed() {
+#if defined(OH_PIN_BUTTON)
+    return digitalRead(OH_PIN_BUTTON) == LOW;
+#else
+    return false;
+#endif
+  }
+
+  // Before deep sleep: say so, then the screen off (its controller asleep, the backlight held off)
+  void sleep() {
+    wake();
+    tft.fillScreen(TFT_BLACK);
+    tft.setTextDatum(TL_DATUM);
+    tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+    tft.drawString("En espera", 4, 30, 4);
+    tft.drawString("Pulsa el boton para encender", 4, 70, 2);
+    delay(1500);
+    tft.writecommand(0x10);  // ST7789 SLPIN
+    digitalWrite(TFT_BL, !TFT_BACKLIGHT_ON);
+    gpio_hold_en((gpio_num_t)TFT_BL);
   }
 
  private:
@@ -160,6 +185,8 @@ class Ui {
   void sample(float) {}
   void setRate(int) {}
   void wiring(int, int) {}
+  bool pressed() { return false; }
+  void sleep() {}
   void wake() {}
   void tick(const UiState& s) {
 #if OH_PIN_LED >= 0

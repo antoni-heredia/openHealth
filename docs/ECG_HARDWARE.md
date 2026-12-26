@@ -37,8 +37,9 @@ isn't reaching the pin: check that wire and its solder joint on the board's head
 row's joints were loose). An electrode off is told by LO+/LO− and also by the trace held at a rail for 200 ms, so a
 module whose LO pins give nothing still works.
 
-The battery goes in its connector; the firmware reads it on GPIO34 (the board's divider). The right button (GPIO35)
-lights the screen up again; it turns off 30 s after the phone goes away.
+The battery goes in its connector; the firmware reads it on GPIO34 (the board's divider). It has no power switch: 10 s
+without a phone connected it goes to sleep (screen, AD8232 and Bluetooth off), and the right button (GPIO35) wakes it;
+that button also lights the screen up again. Every other board sleeps the same way and wakes with its reset button.
 
 ### ESP32-C3 SuperMini
 

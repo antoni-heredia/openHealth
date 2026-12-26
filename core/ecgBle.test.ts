@@ -14,8 +14,8 @@ const packet = (seq: number, flags: number, samples: number[]) => {
 }
 
 test('info: the JSON the firmware writes', () => {
-  const b = new TextEncoder().encode('{"protocol":1,"firmware":"0.1.0","board":"lilygo-t-display","hz":500,"seconds":30,"unitUv":0.9091,"lead":"I","battery":true}')
-  assert.deepEqual(parseEcgInfo(b), { protocol: 1, firmware: '0.1.0', board: 'lilygo-t-display', hz: 500, seconds: 30, unitUv: 0.9091, lead: 'I', battery: true })
+  const b = new TextEncoder().encode('{"protocol":1,"firmware":"0.1.0","board":"lilygo-t-display","hz":500,"seconds":30,"unitUv":0.9091,"lead":"I","battery":true,"sleep":10}')
+  assert.deepEqual(parseEcgInfo(b), { protocol: 1, firmware: '0.1.0', board: 'lilygo-t-display', hz: 500, seconds: 30, unitUv: 0.9091, lead: 'I', battery: true, sleep: 10 })
   assert.equal(parseEcgInfo(new TextEncoder().encode('{"hz":5}')), null)
   assert.equal(parseEcgInfo(new TextEncoder().encode('nope')), null)
 })
@@ -49,6 +49,7 @@ test('commands', () => {
   assert.deepEqual([...ecgCommands.start(30)], [1, 30, 0])
   assert.deepEqual([...ecgCommands.setHz(500)], [0x10, 0xf4, 0x01])
   assert.deepEqual([...ecgCommands.setName('ECG')], [0x12, 69, 67, 71])
+  assert.deepEqual([...ecgCommands.setSleep(0)], [0x13, 0, 0])
 })
 
 test('a strip from its packets: whole, lead off share, gaps and drops', () => {

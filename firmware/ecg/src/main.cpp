@@ -10,7 +10,9 @@
 #include <Arduino.h>
 #include <NimBLEDevice.h>
 #include <Preferences.h>
+#include <driver/gpio.h>
 #include <esp_mac.h>
+#include <esp_sleep.h>
 #include <esp_timer.h>
 
 #include <algorithm>
@@ -35,6 +37,7 @@
 static Preferences prefs;
 static uint16_t hz = 500;        // 250 or 500
 static uint16_t seconds = 30;    // strip length, 10-600
+static uint16_t sleepAfter = 10; // seconds without a phone before sleeping, 0 = never (it has no power switch)
 static String name;              // the name it advertises
 
 static String defaultName() {
@@ -51,6 +54,8 @@ static void loadSettings() {
   if (hz != 250 && hz != 500) hz = 500;
   seconds = prefs.getUShort("seconds", 30);
   if (seconds < 10 || seconds > 600) seconds = 30;
+  sleepAfter = prefs.getUShort("sleep", 10);
+  if (sleepAfter && (sleepAfter < 10 || sleepAfter > 3600)) sleepAfter = 10;
   name = prefs.isKey("name") ? prefs.getString("name", "") : "";  // asking for a missing one logs an error
   if (!name.length()) name = defaultName();
 }
@@ -163,9 +168,9 @@ static void setInfo() {
   char json[200];
   snprintf(json, sizeof json,
            "{\"protocol\":%d,\"firmware\":\"%s\",\"board\":\"%s\",\"hz\":%u,\"seconds\":%u,\"unitUv\":%.4f,\"lead\":\"I\","
-           "\"battery\":%s}",
+           "\"battery\":%s,\"sleep\":%u}",
            OH_PROTOCOL, OH_FW_VERSION, OH_BOARD_NAME, hz, seconds, 1000.0 / OH_ECG_GAIN,
-           OH_PIN_BATTERY >= 0 ? "true" : "false");
+           OH_PIN_BATTERY >= 0 ? "true" : "false", sleepAfter);
   info->setValue((uint8_t*)json, strlen(json));
 }
 
@@ -231,6 +236,10 @@ static uint8_t command(const uint8_t* p, size_t len) {
       prefs.putString("name", String((const char*)p + 1, len - 1));
       return OH_OK;
     }
+    case OH_CMD_SET_SLEEP:
+      if (len != 3 || (value != 0 && (value < 10 || value > 3600))) return OH_BAD_VALUE;
+      sleepAfter = value; prefs.putUShort("sleep", sleepAfter); setInfo();
+      return OH_OK;
     case OH_CMD_RESTART:
     case OH_CMD_RESET:
       if (p[0] == OH_CMD_RESET) prefs.clear();
@@ -363,6 +372,35 @@ static uint8_t batteryPercent(uint16_t mv) {
   return 0;
 }
 
+// ---- Sleep: no power switch, so with no phone for a while it goes to deep sleep ----
+
+static void hold(int pin, int level) {
+  if (pin < 0) return;
+  pinMode(pin, OUTPUT);
+  digitalWrite(pin, level);
+  gpio_hold_en((gpio_num_t)pin);
+}
+
+static void goToSleep() {
+  Serial.println("no phone: sleeping (the button or reset wakes it)");
+  stopSampling();
+  ui.sleep();
+  // What stays off while it sleeps: the AD8232, the battery's divider, the LED
+  hold(OH_PIN_SDN, LOW);
+#if defined(OH_PIN_BATTERY_ENABLE)
+  hold(OH_PIN_BATTERY_ENABLE, LOW);
+#endif
+#if OH_PIN_LED >= 0
+  hold(OH_PIN_LED, OH_LED_ACTIVE_LOW ? HIGH : LOW);
+#endif
+  gpio_deep_sleep_hold_en();
+#if defined(OH_PIN_WAKE)
+  esp_sleep_enable_ext0_wakeup((gpio_num_t)OH_PIN_WAKE, 0);
+#endif
+  Serial.flush();
+  esp_deep_sleep_start();
+}
+
 // ---- Checking the wiring ----
 
 // The trace's pin for a moment with the AD8232 on: what it reads says whether OUTPUT reaches it. A loose pin reads the
@@ -394,6 +432,12 @@ static int checkWiring() {
 // ---- Main ----
 
 void setup() {
+  // Back from sleep: let go of the pins held while sleeping
+  gpio_deep_sleep_hold_dis();
+  for (int pin : {OH_PIN_SDN, OH_PIN_LED}) if (pin >= 0) gpio_hold_dis((gpio_num_t)pin);
+#if defined(OH_PIN_BATTERY_ENABLE)
+  gpio_hold_dis((gpio_num_t)OH_PIN_BATTERY_ENABLE);
+#endif
   Serial.begin(115200);
   Serial.printf("openHealth ECG %s on %s. Battery only: unplug the USB before putting the electrodes on.\n",
                 OH_FW_VERSION, OH_BOARD_NAME);
@@ -432,7 +476,7 @@ void setup() {
 }
 
 void loop() {
-  static uint32_t lastPulse = 0, lastBattery = 0, onSince = 0;
+  static uint32_t lastPulse = 0, lastBattery = 0, onSince = 0, idleSince = millis();
   static bool wasOff = true;
   const uint32_t now = millis();
 
@@ -511,6 +555,10 @@ void loop() {
   s.elapsed = s.recording ? (now - startedAt) / 1000 : 0;
   s.total = s.recording && !untilStop ? target / hz : 0;
   ui.tick(s);
+
+  // Asleep after sleepAfter seconds with no phone: from the start, a disconnection or the button
+  if (connected || state == OH_RECORDING || ui.pressed()) idleSince = now;
+  if (sleepAfter && now - idleSince >= sleepAfter * 1000UL) goToSleep();
 
   delay(5);
 }

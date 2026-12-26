@@ -13,6 +13,8 @@ release's notes say what its betas brought too.
   during a strip (it showed on a loose trace pin as a perfect 60 bpm); at start the screen says what the trace's pin
   reads.
 - A strip's figures (heart rate, beats, off the rhythm, RMSSD, SDNN, signal) say what they mean when tapped.
+- ECG firmware 0.1.5: no power switch needed: 10 s without a phone it sleeps (screen, AD8232 and Bluetooth off) and its
+  button wakes it (the T-Display's right one; any board's reset). SET_SLEEP (0x13) changes the time, or turns it off.
 
 ## 0.4.0-beta.2 — 2026-12-26
 

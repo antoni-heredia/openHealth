@@ -15,6 +15,8 @@ export const ECG_UUIDS = {
 /** What the samples mean, from its Info characteristic. */
 export interface EcgDeviceInfo {
   protocol: number; firmware: string; board: string; hz: number; seconds: number; unitUv: number; lead: string; battery: boolean
+  /** Seconds without a phone before it sleeps, 0 never; null from firmware that doesn't say. */
+  sleep: number | null
 }
 
 export function parseEcgInfo(b: Uint8Array): EcgDeviceInfo | null {
@@ -24,7 +26,7 @@ export function parseEcgInfo(b: Uint8Array): EcgDeviceInfo | null {
     return {
       protocol: Number(j.protocol) || 0, firmware: String(j.firmware ?? ''), board: String(j.board ?? ''), hz: j.hz,
       seconds: Number(j.seconds) || 30, unitUv: j.unitUv, lead: typeof j.lead === 'string' && j.lead ? j.lead.slice(0, 8) : 'I',
-      battery: !!j.battery,
+      battery: !!j.battery, sleep: typeof j.sleep === 'number' ? j.sleep : null,
     }
   } catch { return null }
 }
@@ -90,6 +92,8 @@ export const ecgCommands = {
     const b = new TextEncoder().encode(name).slice(0, 20)
     return new Uint8Array([0x12, ...b])
   },
+  /** Seconds without a phone before it sleeps (10 to 3600), 0 for never. */
+  setSleep: (s: number) => u16(0x13, s),
   restart: () => new Uint8Array([0x20]),
 }
 

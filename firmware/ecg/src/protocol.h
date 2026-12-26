@@ -30,6 +30,7 @@ enum OhCommand : uint8_t {
   OH_CMD_SET_HZ = 0x10,       // u16: 250 or 500, kept
   OH_CMD_SET_SECONDS = 0x11,  // u16: 10-600, the length START uses, kept
   OH_CMD_SET_NAME = 0x12,     // utf-8, 1-20 bytes: the name it advertises, kept, from the next start
+  OH_CMD_SET_SLEEP = 0x13,    // u16: seconds without a phone before it sleeps, 10-3600, or 0 for never; kept
   OH_CMD_RESTART = 0x20,      // restart the device
   OH_CMD_RESET = 0x7F,        // forget the settings and restart
 };

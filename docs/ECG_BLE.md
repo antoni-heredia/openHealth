@@ -40,7 +40,7 @@ Service `efef0001-9b23-4ec0-afdc-55157cb87819`; its characteristics share the ba
 UTF-8 JSON, what the samples mean:
 
 ```json
-{"protocol":1,"firmware":"0.1.0","board":"lilygo-t-display","hz":500,"seconds":30,"unitUv":0.9091,"lead":"I","battery":true}
+{"protocol":1,"firmware":"0.1.5","board":"lilygo-t-display","hz":500,"seconds":30,"unitUv":0.9091,"lead":"I","battery":true,"sleep":10}
 ```
 
 - `hz`: samples a second (250 or 500).
@@ -49,6 +49,8 @@ UTF-8 JSON, what the samples mean:
   changes matter, the analysis filters the rest out.
 - `seconds`: the strip length START uses.
 - `lead`: `I` with the usual placement (right arm, left arm, right leg as reference).
+- `sleep`: seconds without a phone connected before it goes to deep sleep (0: never; firmware before 0.1.5 leaves it
+  out). Asleep it doesn't advertise: its button (the T-Display's right one) or its reset button wakes it.
 
 Read it again after a SET command: it changes.
 
@@ -63,6 +65,7 @@ One command per write: its byte, then its value.
 | `0x10` | SET_HZ | u16, 250 or 500 | kept on the device |
 | `0x11` | SET_SECONDS | u16, 10–600 | kept |
 | `0x12` | SET_NAME | UTF-8, 1–20 bytes | kept; advertised from the next start |
+| `0x13` | SET_SLEEP | u16, 10–3600, or 0 | seconds without a phone before it sleeps (0: never), kept; 10 by default |
 | `0x20` | RESTART | | |
 | `0x7F` | RESET | | forget the settings, restart |
 
