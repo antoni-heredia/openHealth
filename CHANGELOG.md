@@ -6,6 +6,8 @@ release's notes say what its betas brought too.
 
 ## Unreleased
 
+## 0.4.0-beta.6 — 2026-12-27
+
 - Weight: the big number is the latest weigh-in, with the trend small under it, on Today, Weight and Health.
 
 ## 0.4.0-beta.5 — 2026-12-26
