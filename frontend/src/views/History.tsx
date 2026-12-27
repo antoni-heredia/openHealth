@@ -231,6 +231,8 @@ export function Weight() {
   const days = trendDays(before, m => (m.value as unknown as Record<string, number | undefined>)[shown]).filter(d => from === undefined || noon(d.day) >= startOfDay(from))
   const last = days.at(-1)
   const first = days[0]
+  // The big number is the latest reading itself; the trend goes small under it
+  const latestValue = list.map(m => (m.value as unknown as Record<string, number | undefined>)[shown]).find(v => v !== undefined) ?? last?.value
   const kgish = shown === 'kg' || shown === 'muscleKg' || shown === 'boneKg'
   const conv = (v: number) => (kgish ? weightIn(v, imperial) : v)
   const unit = kgish ? weightUnit(imperial) : shown === 'visceralFat' ? '' : '%'
@@ -256,8 +258,8 @@ export function Weight() {
         ...(latest?.muscleKg !== undefined ? [[t('Muscle'), metricText('muscleKg', latest.muscleKg, imperial)] as [string, string]] : [])]
       : [[t('Change'), `${d > 0 ? '+' : d < 0 ? '−' : ''}${metricText(shown, Math.abs(d), imperial)}`], [t('Readings'), String(days.length)]]
     return {
-      kicker: t(METRICS[shown].name), ink: INK[shown], value: metricText(shown, last.trend, imperial).replace(/\s*(kg|lb|%)$/, ''), unit: `${unit} · ${t('trend')}`.replace(/^ · /, ''),
-      sub: `${d > 0 ? '▲' : d < 0 ? '▼' : ''} ${metricText(shown, Math.abs(d), imperial)} · ${R.custom ? t('in that time') : R.name}`,
+      kicker: t(METRICS[shown].name), ink: INK[shown], value: metricText(shown, latestValue ?? last.trend, imperial).replace(/\s*(kg|lb|%)$/, ''), unit,
+      sub: `${t('Trend {w}', { w: metricText(shown, last.trend, imperial) })} · ${d > 0 ? '▲' : d < 0 ? '▼' : ''} ${metricText(shown, Math.abs(d), imperial)} · ${R.custom ? t('in that time') : R.name}`,
       range: rangeText(start, R.to), from: start, to: R.to, digits: METRICS[shown].digits,
       series: [
         { ink: INK[shown], dots: true, points: days.map(x => ({ x: noon(x.day), y: conv(x.value) })) },
@@ -287,7 +289,7 @@ export function Weight() {
             )}
             <div className="metric-head">
               {numbers ? (
-                <span className="reading"><span className="big" style={{ fontSize: 30 }}>{metricText(shown, last.trend, imperial)}</span><span className="unit">{t('trend')}</span></span>
+                <span className="reading"><span className="big" style={{ fontSize: 30 }}>{metricText(shown, latestValue ?? last.trend, imperial)}</span></span>
               ) : (
                 <span className="reading"><span className="big" style={{ fontSize: 30 }}>{DIRECTION_ARROWS[way]} {t(DIRECTION_NAMES[way])}</span><span className="unit">{t('trend')}</span></span>
               )}
@@ -298,6 +300,7 @@ export function Weight() {
                 </span>
               )}
             </div>
+            {numbers && <div className="small muted" style={{ marginBottom: 6 }}>{t('Trend {w}', { w: metricText(shown, last.trend, imperial) })}</div>}
             <TrendChart unit={unit} from={from} to={R.to} height={220} refs={refs}
               series={[
                 { name: t(METRICS[shown].name), color: METRICS[shown].color, dots: true, digits: METRICS[shown].digits, points: days.map(d => ({ x: noon(d.day), y: conv(d.value) })) },

@@ -141,7 +141,7 @@ export const es: Record<string, string> = {
   "Last 7 days at home": "Últimos 7 días en casa",
   "last month": "último mes",
   "Last seen": "Visto por última vez",
-  "Last weigh-in {w}": "Último pesaje {w}",
+  "Trend {w}": "Tendencia {w}",
   "last year": "último año",
   "Lean mass": "Masa magra",
   "Left": "Izquierdo",

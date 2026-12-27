@@ -26,7 +26,7 @@ export function Health() {
     <Screen title={t('Health')}>
       <Group>
         <Row icon={<Icon.scale />} color="var(--d-weight)" title={t('Weight')} href={linkTo('/weight')}
-          sub={s?.weight ? (numbers ? `${weightText(s.weight.trend, imperial)} · ${t('trend')}` : t('Trend over time')) : t('No weigh-ins yet')} />
+          sub={s?.weight ? (numbers ? `${weightText((s.weight.latest.value as { kg: number }).kg, imperial)} · ${t('trend')} ${weightText(s.weight.trend, imperial)}` : t('Trend over time')) : t('No weigh-ins yet')} />
         <Row icon={<Icon.pressure />} color="var(--d-sys)" title={t('Blood pressure')} href={linkTo('/pressure')}
           sub={s?.bp ? `${(s.bp.latest.value as { sys: number }).sys}/${(s.bp.latest.value as { dia: number }).dia} · ${t(BP_NAMES[s.bp.category])}` : t('No readings yet')} />
         <Row icon={<Icon.drop />} color="var(--red)" title={t('Lab tests')} href={linkTo('/labs')}

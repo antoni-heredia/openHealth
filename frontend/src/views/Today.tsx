@@ -62,9 +62,9 @@ export function Today() {
           </div>
           {numbers ? (
             <>
-            <div className="reading"><span className="big">{num(weightIn(w.trend, imperial), 1)}</span><span className="unit">{weightUnit(imperial)} · {t('trend')}</span></div>
+            <div className="reading"><span className="big">{num(weightIn(wv.kg, imperial), 1)}</span><span className="unit">{weightUnit(imperial)}</span></div>
             <div className="small muted" style={{ marginTop: 2 }}>
-              {t('Last weigh-in {w}', { w: weightText(wv.kg, imperial) })}
+              {t('Trend {w}', { w: weightText(w.trend, imperial) })}
               {w.weeklyRate !== null && ` · ${w.weeklyRate > 0 ? '+' : ''}${weightText(w.weeklyRate, imperial, 2)} ${t('a week')}`}
             </div>
             </>

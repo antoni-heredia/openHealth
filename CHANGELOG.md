@@ -6,6 +6,8 @@ release's notes say what its betas brought too.
 
 ## Unreleased
 
+- Weight: the big number is the latest weigh-in, with the trend small under it, on Today, Weight and Health.
+
 ## 0.4.0-beta.5 — 2026-12-26
 
 - Hacer un ECG shows where each electrode goes: a drawing of the chest with the three, in their cable's colours.
