@@ -6,9 +6,11 @@ import { api } from '../api.ts'
 import { num, t } from '../i18n.ts'
 import { durationText } from '../lib/activityText.tsx'
 import { useBand } from '../lib/bands.ts'
-import { dayStart, dayText } from '../lib/describe.ts'
+import { dayStart, dayText, timeText } from '../lib/describe.ts'
 import { stepsTogether, type Curve, type Point } from '../../../core/curves.ts'
+import type { ShareModel } from '../lib/shareCard.ts'
 import { Icon } from './icons.tsx'
+import { ShareButton } from './ShareSheet.tsx'
 import { TrendChart } from './TrendChart.tsx'
 import { Card, Tile, useData } from './ui.tsx'
 
@@ -45,17 +47,25 @@ export function DaySteps({ from, to }: { from?: string; to: string }) {
   if (!day || !one.data) return null
   const { tz, points, note, walk, run } = one.data
   const start = dayStart(one.data.day, tz)
+  const hours = byHour(points, start), total = num(points.reduce((n, p) => n + p[1], 0))
+  const chart = { from: start, to: dayStart(one.data.day, tz, 1), hours: { tz, gap: HOUR }, series: [{ name: t('Steps'), color: 'var(--d-activity)', bars: true, digits: 0, points: hours }] }
+  const share = (): ShareModel => ({
+    title: t('Steps'), color: 'var(--d-activity)', date: dayText(one.data!.day), value: total,
+    figures: [...(walk ? [{ label: t('Walking'), value: durationText(walk * 60_000) }] : []), ...(run ? [{ label: t('Running'), value: durationText(run * 60_000) }] : [])],
+    chart,
+    rows: hours.filter(h => h.y > 0).sort((a, b) => a.x - b.x).map(h => ({ label: `${timeText(h.x - HOUR / 2, tz)} – ${timeText(h.x + HOUR / 2, tz)}`, value: num(h.y) })),
+  })
   return (
     <Card>
       <div className="cal-head">
         <button className="icon-btn small" aria-label={t('Previous day')} disabled={i <= 0} onClick={() => setPicked(list[i - 1])}><Icon.back /></button>
         <div className="cal-title">{dayText(one.data.day)}</div>
         <button className="icon-btn small" aria-label={t('Next day')} disabled={i >= list.length - 1} onClick={() => setPicked(list[i + 1])}><Icon.chevron /></button>
+        <ShareButton model={share} name="steps" />
       </div>
-      <TrendChart height={150} from={start} to={dayStart(one.data.day, tz, 1)} hours={{ tz, gap: HOUR }}
-        series={[{ name: t('Steps'), color: 'var(--d-activity)', bars: true, digits: 0, points: byHour(points, start) }]} />
+      <TrendChart height={150} {...chart} />
       <div className={walk && run ? 'row3' : 'row2'} style={{ marginTop: 10 }}>
-        <Tile label={t('Steps')} value={num(points.reduce((n, p) => n + p[1], 0))} note={note} />
+        <Tile label={t('Steps')} value={total} note={note} />
         {!!walk && <Tile label={t('Walking')} value={durationText(walk * 60_000)} />}
         {!!run && <Tile label={t('Running')} value={durationText(run * 60_000)} />}
       </div>

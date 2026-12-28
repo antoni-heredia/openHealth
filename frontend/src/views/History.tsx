@@ -8,14 +8,13 @@ import { goBack, linkTo } from '../router.ts'
 import { lang, num, t, tn } from '../i18n.ts'
 import { Icon } from '../components/icons.tsx'
 import { Card, Chips, Empty, Group, Row, Screen, Spinner, Tile, useData } from '../components/ui.tsx'
-import { TrendChart } from '../components/TrendChart.tsx'
+import { TrendChart, type Series } from '../components/TrendChart.tsx'
 import { ageOn, bpAverage, bpCategory, fatRanges, HOME_LIMIT, trendDays } from '../../../core/health.ts'
 import type { BpValue, WeightValue } from '../../../core/measurements.ts'
-import { BP_NAMES, bpColor, RANGE_NAMES, TYPE_NAMES, weightIn, weightText, weightUnit, whenText } from '../lib/describe.ts'
+import { BP_NAMES, bpColor, dateText, RANGE_NAMES, TYPE_NAMES, weightIn, weightText, weightUnit, whenText } from '../lib/describe.ts'
 import { CompositionCard, METRICS, metricText, type Metric } from '../components/Composition.tsx'
-import { ShareSheet } from '../components/ShareSheet.tsx'
-import type { ChartCard, Ink } from '../lib/shareCard.ts'
-import { useToast } from '../components/ui.tsx'
+import { ShareButton } from '../components/ShareSheet.tsx'
+import type { ShareModel } from '../lib/shareCard.ts'
 import { ReadingRow, ReadingSheet, Tick } from './Reading.tsx'
 import { Fab, TYPE_COLORS, TYPE_ICONS } from './Add.tsx'
 import { VITAL_NAMES } from '../lib/bandText.ts'
@@ -26,17 +25,11 @@ const WARM_UP = 60 * DAY
 const startOfDay = (ms: number) => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime() }
 type Range = '30' | '90' | '365' | 'all' | 'dates'
 
-const INK: Record<Metric, Ink> = { kg: 'weight', fatPct: 'fat', muscleKg: 'muscle', waterPct: 'water', visceralFat: 'visceral', boneKg: 'bone' }
-
 /** "22 Sep – 21 Dec 2026": the range a card shows. */
 export function rangeText(from: number, to: number) {
   const f = (ms: number, y: boolean) => new Date(ms).toLocaleDateString(lang, { day: 'numeric', month: 'short', ...(y ? { year: 'numeric' } : {}) })
   return `${f(from, new Date(from).getFullYear() !== new Date(to).getFullYear())} – ${f(to, true)}`
 }
-
-const shareButton = (onClick: () => void) => (
-  <button className="icon-btn small chart-share" aria-label={t('Share')} onClick={onClick}><Icon.share /></button>
-)
 
 function useReadings(type: MeasurementType, from: number | undefined, to: number) {
   return useData(() => api.measurements({ type, from, to, limit: 1000 }), [type, from, to])
@@ -243,31 +236,30 @@ export function Weight() {
     : shown === 'fatPct' && fr ? [{ y: fr[1], label: t('Healthy up to {n} %', { n: fr[1] }), color: 'var(--lv-healthy)' }]
     : shown === 'visceralFat' ? [{ y: 10, label: t('High from 10'), color: 'var(--lv-high)' }] : []
   const metrics = (Object.keys(METRICS) as Metric[]).filter(k => k === 'kg' || list.some(m => (m.value as unknown as Record<string, unknown>)[k] !== undefined))
-  const [sharing, setSharing] = useState(false)
-  const [toast, say] = useToast()
+  const lines: Series[] = [
+    { name: t(METRICS[shown].name), color: METRICS[shown].color, dots: true, digits: METRICS[shown].digits, points: days.map(d => ({ x: noon(d.day), y: conv(d.value) })) },
+    { name: t('Trend'), color: 'var(--d-trend)', line: true, dots: false, digits: METRICS[shown].digits, points: days.map(d => ({ x: noon(d.day), y: conv(d.trend) })) },
+  ]
   // Without numbers: which way the trend went over the range, steady within what counts as a real change for the measure
   const [numbers] = useChartNumbers()
   const STEADY: Record<Metric, number> = { kg: 0.3, fatPct: 0.3, muscleKg: 0.3, waterPct: 0.3, visceralFat: 0.5, boneKg: 0.05 }
   const way = direction(last && first ? last.trend - first.trend : 0, STEADY[shown])
-  const card = (): ChartCard | null => {
-    if (!last || !first) return null
-    const d = last.trend - first.trend
-    const start = from ?? noon(first.day)
+  const signed = (d: number) => `${d > 0 ? '+' : d < 0 ? '−' : ''}${metricText(shown, Math.abs(d), imperial)}`
+  const share = (): ShareModel => {
     const latest = list[0]?.value as WeightValue | undefined
-    const figures: [string, string][] = shown === 'kg'
-      ? [[t('Change'), `${d > 0 ? '+' : d < 0 ? '−' : ''}${metricText('kg', Math.abs(d), imperial)}`], ...(latest?.fatPct !== undefined ? [[t('Body fat'), metricText('fatPct', latest.fatPct, imperial)] as [string, string]] : []),
-        ...(latest?.muscleKg !== undefined ? [[t('Muscle'), metricText('muscleKg', latest.muscleKg, imperial)] as [string, string]] : [])]
-      : [[t('Change'), `${d > 0 ? '+' : d < 0 ? '−' : ''}${metricText(shown, Math.abs(d), imperial)}`], [t('Readings'), String(days.length)]]
+    const start = from ?? noon(first!.day)
     return {
-      kicker: t(METRICS[shown].name), ink: INK[shown], value: metricText(shown, latestValue ?? last.trend, imperial).replace(/\s*(kg|lb|%)$/, ''), unit,
-      sub: `${t('Trend {w}', { w: metricText(shown, last.trend, imperial) })} · ${d > 0 ? '▲' : d < 0 ? '▼' : ''} ${metricText(shown, Math.abs(d), imperial)} · ${R.custom ? t('in that time') : R.name}`,
-      range: rangeText(start, R.to), from: start, to: R.to, digits: METRICS[shown].digits,
-      series: [
-        { ink: INK[shown], dots: true, points: days.map(x => ({ x: noon(x.day), y: conv(x.value) })) },
-        { ink: 'trend', line: true, dots: false, points: days.map(x => ({ x: noon(x.day), y: conv(x.trend) })) },
+      title: t(METRICS[shown].name), color: METRICS[shown].color, date: rangeText(start, R.to),
+      value: metricText(shown, latestValue ?? last!.trend, imperial).replace(/\s*(kg|lb|%)$/, ''), unit,
+      note: t('Trend {w}', { w: metricText(shown, last!.trend, imperial) }),
+      figures: [
+        { label: t('Change'), value: signed(last!.trend - first!.trend) },
+        ...(shown === 'kg' && latest?.fatPct !== undefined ? [{ label: t('Body fat'), value: metricText('fatPct', latest.fatPct, imperial) }] : []),
+        ...(shown === 'kg' && latest?.muscleKg !== undefined ? [{ label: t('Muscle'), value: metricText('muscleKg', latest.muscleKg, imperial) }] : []),
+        ...(shown !== 'kg' ? [{ label: t('Readings'), value: String(days.length) }] : []),
       ],
-      refs: refs.map(r => ({ y: r.y, label: r.label, ink: shown === 'visceralFat' ? 'high' as const : 'good' as const })),
-      figures,
+      chart: { from: start, to: R.to, refs, series: lines },
+      rows: list.flatMap(m => { const v = (m.value as unknown as Record<string, number | undefined>)[shown]; return v === undefined ? [] : [{ label: dateText(m.at, true), value: metricText(shown, v, imperial) }] }),
     }
   }
 
@@ -299,14 +291,10 @@ export function Weight() {
                   {last.trend - first.trend > 0 ? '▲' : last.trend < first.trend ? '▼' : ''} {metricText(shown, Math.abs(last.trend - first.trend), imperial)}
                 </span>
               )}
-              {shareButton(() => setSharing(true))}
+              <ShareButton model={share} name={shown === 'kg' ? 'weight' : shown} />
             </div>
             {numbers && <div className="small muted" style={{ marginBottom: 6 }}>{t('Trend {w}', { w: metricText(shown, last.trend, imperial) })}</div>}
-            <TrendChart unit={unit} from={from} to={R.to} height={220} refs={refs}
-              series={[
-                { name: t(METRICS[shown].name), color: METRICS[shown].color, dots: true, digits: METRICS[shown].digits, points: days.map(d => ({ x: noon(d.day), y: conv(d.value) })) },
-                { name: t('Trend'), color: 'var(--d-trend)', line: true, dots: false, digits: METRICS[shown].digits, points: days.map(d => ({ x: noon(d.day), y: conv(d.trend) })) },
-              ]} />
+            <TrendChart unit={unit} from={from} to={R.to} height={220} refs={refs} series={lines} />
             <div className="note" style={{ marginTop: 8 }}>
               {t('{n} days with a reading.', { n: days.length })} {t('The line is the trend: it follows where you are going and how fast, without trailing behind like an average, and water or a big dinner barely move it.')}
             </div>
@@ -315,8 +303,6 @@ export function Weight() {
           <List list={list} reload={data.reload} />
         </>
       )}
-      {sharing && card() && <ShareSheet card={card()!} name={`openhealth-${shown}-${new Date().toISOString().slice(0, 10)}`} onClose={() => setSharing(false)} say={say} />}
-      {toast}
       <Fab what={{ is: 'type', type: 'weight' }} />
     </Screen>
   )
@@ -334,26 +320,23 @@ export function Pressure() {
   // Newest first
   const latest = (list[0]?.value ?? { sys: 0, dia: 0 }) as BpValue
   const { category } = bpCategory(latest.sys, latest.dia)
-  const [sharing, setSharing] = useState(false)
-  const [toast, say] = useToast()
-  const card = (): ChartCard | null => {
-    if (!list.length) return null
-    const start = from ?? Math.min(...list.map(m => m.at))
-    const shownAvg = week ?? all!
+  const refs = [{ y: HOME_LIMIT.sys, label: String(HOME_LIMIT.sys), color: 'var(--d-sys)' }, { y: HOME_LIMIT.dia, label: String(HOME_LIMIT.dia), color: 'var(--d-dia)' }]
+  const lines: Series[] = [
+    { name: t('Systolic'), color: 'var(--d-sys)', dots: true, points: list.map(m => ({ x: m.at, y: (m.value as BpValue).sys })) },
+    { name: t('Diastolic'), color: 'var(--d-dia)', dots: true, points: list.map(m => ({ x: m.at, y: (m.value as BpValue).dia })) },
+  ]
+  const share = (): ShareModel => {
+    const start = from ?? Math.min(...list.map(m => m.at)), mean = week ?? all!
     return {
-      kicker: t('Blood pressure'), ink: 'sys', value: `${shownAvg.sys}/${shownAvg.dia}`, unit: 'mmHg',
-      sub: week ? `${R.custom ? weekName : t('Last 7 days at home')} · ${t('{n} readings', { n: week.n })}` : `${t('Whole range')} · ${t('{n} readings', { n: all!.n })}`,
-      range: rangeText(start, R.to), from: start, to: R.to, digits: 0,
-      series: [
-        { ink: 'sys', dots: true, points: list.map(m => ({ x: m.at, y: (m.value as BpValue).sys })) },
-        { ink: 'dia', dots: true, points: list.map(m => ({ x: m.at, y: (m.value as BpValue).dia })) },
-      ],
-      refs: [{ y: HOME_LIMIT.sys, label: '135', ink: 'sys' }, { y: HOME_LIMIT.dia, label: '85', ink: 'dia' }],
+      title: t('Blood pressure'), color: 'var(--d-sys)', date: rangeText(start, R.to), value: `${mean.sys}/${mean.dia}`, unit: 'mmHg',
+      note: `${week ? weekName : t('Average')} · ${tn(mean.n, '{n} reading', '{n} readings')}`,
       figures: [
-        ...(week ? [[weekName, `${week.sys}/${week.dia}`] as [string, string]] : []),
-        ...(all ? [[t('Whole range'), `${all.sys}/${all.dia}`] as [string, string]] : []),
-        ...(all?.pulse ? [[t('Pulse'), `${all.pulse} ${t('bpm')}`] as [string, string]] : []),
+        ...(week && all ? [{ label: t('Whole range'), value: `${all.sys}/${all.dia}` }] : []),
+        { label: t('Latest'), value: `${latest.sys}/${latest.dia}` },
+        ...(mean.pulse ? [{ label: t('Pulse'), value: `${mean.pulse} ${t('bpm')}` }] : []),
       ],
+      chart: { from: start, to: R.to, refs, series: lines },
+      rows: list.map(m => { const v = m.value as BpValue; return { label: dateText(m.at, true), value: `${v.sys}/${v.dia}` } }),
     }
   }
 
@@ -368,15 +351,10 @@ export function Pressure() {
             <div className="metric-head">
               <span className="reading"><span className="big" style={{ fontSize: 30 }}>{latest.sys}/{latest.dia}</span><span className="unit">mmHg</span></span>
               <span className="pill" style={{ background: bpColor(category) }}>{t(BP_NAMES[category])}</span>
-              {shareButton(() => setSharing(true))}
+              <ShareButton model={share} name="pressure" />
             </div>
             <div className="small muted" style={{ marginBottom: 6 }}>{whenText(list[0].at)}{latest.pulse ? ` · ${latest.pulse} ${t('bpm')}` : ''}</div>
-            <TrendChart unit="mmHg" from={from} to={R.to} height={220}
-              refs={[{ y: HOME_LIMIT.sys, label: '135', color: 'var(--d-sys)' }, { y: HOME_LIMIT.dia, label: '85', color: 'var(--d-dia)' }]}
-              series={[
-                { name: t('Systolic'), color: 'var(--d-sys)', dots: true, points: list.map(m => ({ x: m.at, y: (m.value as BpValue).sys })) },
-                { name: t('Diastolic'), color: 'var(--d-dia)', dots: true, points: list.map(m => ({ x: m.at, y: (m.value as BpValue).dia })) },
-              ]} />
+            <TrendChart unit="mmHg" from={from} to={R.to} height={220} refs={refs} series={lines} />
             <div className="mass-legend">
               <span><i style={{ background: 'var(--d-sys)' }} />{t('Systolic')}</span><span><i style={{ background: 'var(--d-dia)' }} />{t('Diastolic')}</span>
             </div>
@@ -389,8 +367,6 @@ export function Pressure() {
           <List list={list} reload={data.reload} />
         </>
       )}
-      {sharing && card() && <ShareSheet card={card()!} name={`openhealth-pressure-${new Date().toISOString().slice(0, 10)}`} onClose={() => setSharing(false)} say={say} />}
-      {toast}
       <Fab what={{ is: 'type', type: 'bp' }} />
     </Screen>
   )
@@ -405,6 +381,19 @@ export function Readings({ type }: { type: 'resting_hr' | 'spo2' }) {
   const Mark = TYPE_ICONS[type], unit = type === 'spo2' ? '%' : t('bpm')
   const values = list.map(single)
   const band = type === 'spo2' ? 'spo2' as const : 'hr' as const
+  const lines: Series[] = [{ name: t(TYPE_NAMES[type]), color: TYPE_COLORS[type], dots: true, digits: 0, points: list.map(m => ({ x: m.at, y: single(m) })) }]
+  const share = (): ShareModel => {
+    const start = R.from ?? Math.min(...list.map(m => m.at)), said = (v: number) => `${num(v, 0)} ${unit}`
+    return {
+      title: t(TYPE_NAMES[type]), color: TYPE_COLORS[type], date: rangeText(start, R.to), value: num(values[0], 0), unit, note: dateText(list[0].at, true),
+      figures: [
+        { label: t('Average'), value: said(values.reduce((a, v) => a + v, 0) / values.length) },
+        { label: t('Lowest'), value: said(Math.min(...values)) }, { label: t('Highest'), value: said(Math.max(...values)) },
+      ],
+      chart: { from: start, to: R.to, series: lines },
+      rows: list.map(m => ({ label: dateText(m.at, true), value: said(single(m)) })),
+    }
+  }
   return (
     <Screen title={t(TYPE_NAMES[type])} back={() => goBack('/health')}>
       {R.chips}
@@ -416,8 +405,9 @@ export function Readings({ type }: { type: 'resting_hr' | 'spo2' }) {
           <div className="metric-head">
             <span className="reading"><span className="big" style={{ fontSize: 30 }}>{num(values[0], 0)}</span><span className="unit">{unit}</span></span>
             <span className="small muted">{whenText(list[0].at)}</span>
+            <ShareButton model={share} name={type} />
           </div>
-          <TrendChart unit={unit} from={R.from} to={R.to} height={200} series={[{ name: t(TYPE_NAMES[type]), color: TYPE_COLORS[type], dots: true, digits: 0, points: list.map(m => ({ x: m.at, y: single(m) })) }]} />
+          <TrendChart unit={unit} from={R.from} to={R.to} height={200} series={lines} />
           <div className="row3" style={{ marginTop: 10 }}>
             <Tile label={t('Average')} value={num(values.reduce((a, v) => a + v, 0) / values.length, 0)} unit={unit} />
             <Tile label={t('Lowest')} value={num(Math.min(...values), 0)} unit={unit} />

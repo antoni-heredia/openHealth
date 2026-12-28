@@ -72,7 +72,19 @@ no connection or the server is older (`lib/todayCards.ts`).
 - One curve, `--ease`; 140 ms for a press, 220 ms for a change on screen, 420 ms for a screen. Nothing keeps moving on a screen
   that stays open, except what is being measured. `prefers-reduced-motion` stops it all.
 
+## The image to share
+
+`ShareButton` (`components/ShareSheet.tsx`) goes at the end of the heading of a card with a chart, and takes a `ShareModel`: what the
+image can say, already written (title, value, figures, chart, readings). `lib/shareCard.ts` places it for each template and size
+and paints it; `lib/shareColors.ts` has the colours, those of `styles.css` again because a canvas knows no variables
+(`shareCard.test.ts` compares them, and checks that nothing overlaps or leaves the image).
+
+- The measure's colour is the highlight, or the whole paper in the look "in colour"; there everything else goes in shades of the
+  text. Whatever is picked, a highlight that would vanish into the paper goes in the text's colour.
+- A story keeps its top and bottom free: Instagram puts its own things there. Over a photo, the text stays in the lower half.
+- The dates are written whole, never "today": the image is seen later. What a band estimates says it is the band's.
+
 ## Without numbers
 
 The eye on a chart hides the figures of all of them (`lib/chartNumbers.ts`): the shape and the dates stay, and the cards say which
-way it goes. A new chart or card has to respect it.
+way it goes. A new chart or card has to respect it. An image to share starts without them too, and there they can be put back.

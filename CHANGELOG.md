@@ -6,6 +6,15 @@ release's notes say what its betas brought too.
 
 ## Unreleased
 
+- Sharing as an image, as openGym does it. Five templates: classic, over a photo, a list of the readings, a see-through sticker, and
+  a complete one as long as it takes. Three sizes (story, 4:5, square) and three looks: dark, light, and painted in the
+  measure's own colour. The background, the text and the highlights can each be picked, also a colour of one's own, and each
+  thing on it switched off; what does not fit at a size is said. The photo can be taken there and then.
+- Everything with a chart can be shared, not only weight and blood pressure: what a band measures through the day and day by day,
+  the night by its stages and the nights, the steps, the energy, the resting heart rate and the oxygen.
+- With the figures of the charts hidden, the image starts without them too.
+- The scale beside a chart no longer rounds its own lines: 7.5 said 8.
+
 ## 0.4.0-beta.11 — 2026-12-28
 
 - The day's steps put the band's and Health Connect's together through the day, not only by its total: of each stretch, the

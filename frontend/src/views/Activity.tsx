@@ -8,13 +8,15 @@ import { lang, num, t, tn } from '../i18n.ts'
 import { Icon } from '../components/icons.tsx'
 import { Card, Chips, Empty, Row, Screen, Sheet, Spinner, Tile, useData } from '../components/ui.tsx'
 import { DaySteps } from '../components/DaySteps.tsx'
-import { TrendChart } from '../components/TrendChart.tsx'
-import { useRange } from './History.tsx'
-import { whenText } from '../lib/describe.ts'
+import { ShareButton } from '../components/ShareSheet.tsx'
+import { TrendChart, type Series } from '../components/TrendChart.tsx'
+import { rangeText, useRange } from './History.tsx'
+import { dayText, whenText } from '../lib/describe.ts'
 import { distanceText, durationText, paceText, SPORT_COLORS, SPORT_ICONS, SPORT_NAMES } from '../lib/activityText.tsx'
 import { originName, SPORTS } from '../../../core/sessions.ts'
 import { ACTIVITY_FACTORS, DEFAULT_LEVEL } from '../../../core/energy.ts'
 import { isNative } from '../lib/native.ts'
+import type { ShareModel } from '../lib/shareCard.ts'
 import { ActivityCalendar } from './ActivityCalendar.tsx'
 
 const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -111,6 +113,33 @@ export function Activity() {
   const sessions = sport === 'all' ? all : all.filter(s => s.sport === sport)
   const steps = (days.data?.days ?? []).filter(d => d.steps !== null)
   const energy = (days.data?.days ?? []).filter(d => d.totalKcal !== null || d.activeKcal !== null)
+  const COLOR = 'var(--d-activity)'
+  const noon = (day: string) => new Date(day + 'T12:00:00').getTime()
+  const mean = (of: number[]) => num(of.reduce((a, v) => a + v, 0) / of.length)
+  const energyLines: Series[] = [
+    { name: t('Total'), color: 'var(--label-2)', dots: false, line: true, digits: 0, points: energy.filter(d => d.totalKcal !== null).map(d => ({ x: noon(d.day), y: d.totalKcal! })) },
+    { name: t('Active'), color: COLOR, dots: false, line: true, digits: 0, points: energy.filter(d => d.activeKcal !== null).map(d => ({ x: noon(d.day), y: d.activeKcal! })) },
+  ]
+  const stepBars: Series[] = [{ name: t('Steps'), color: COLOR, bars: true, digits: 0, points: steps.map(d => ({ x: noon(d.day), y: d.steps! })) }]
+  const shareSteps = (): ShareModel => {
+    const start = from ?? noon(steps[0].day), n = steps.map(d => d.steps!)
+    return {
+      title: t('Steps'), color: COLOR, date: rangeText(start, to), value: mean(n), unit: t('a day'), note: `${t('Average')} · ${tn(n.length, '{n} day', '{n} days')}`,
+      figures: [{ label: t('Total'), value: num(n.reduce((a, v) => a + v, 0)) }, { label: t('Highest'), value: num(Math.max(...n)) }],
+      chart: { from: start, to, series: stepBars }, rows: steps.map(d => ({ label: dayText(d.day), value: num(d.steps!) })).reverse(),
+    }
+  }
+  const shareEnergy = (): ShareModel => {
+    const start = from ?? noon(energy[0].day), [total, active] = energyLines.map(s => s.points.map(p => p.y))
+    // Estimated days say it, as everywhere
+    const about = energy.some(d => d.totalEstimated) ? '≈ ' : '', main = total.length ? total : active
+    return {
+      title: t('Energy'), color: COLOR, date: rangeText(start, to), value: (total.length ? about : '') + mean(main), unit: 'kcal', note: total.length ? t('Total a day') : t('Active a day'),
+      figures: total.length && active.length ? [{ label: t('Active a day'), value: `${mean(active)} kcal` }] : [],
+      chart: { from: start, to, series: energyLines.filter(s => s.points.length) },
+      rows: energy.map(d => ({ label: dayText(d.day), value: d.totalKcal !== null ? `${d.totalEstimated ? '≈ ' : ''}${num(d.totalKcal)} kcal` : `${num(d.activeKcal!)} kcal` })).reverse(),
+    }
+  }
   const w = week.data?.week
   const nothing = list.data && days.data && !all.length && !steps.length
 
@@ -157,11 +186,8 @@ export function Activity() {
       {energy.length > 1 && (
         <Card>
           <div className="card-head"><span className="kicker">{t('Energy')}</span>
-            <span className="legend"><span><i style={{ background: 'var(--label-2)' }} />{t('Total')}</span><span><i style={{ background: 'var(--d-activity)' }} />{t('Active')}</span></span></div>
-          <TrendChart height={150} from={from} to={to} unit="kcal" series={[
-            { name: t('Total'), color: 'var(--label-2)', dots: false, line: true, digits: 0, points: energy.filter(d => d.totalKcal !== null).map(d => ({ x: new Date(d.day + 'T12:00:00').getTime(), y: d.totalKcal! })) },
-            { name: t('Active'), color: 'var(--d-activity)', dots: false, line: true, digits: 0, points: energy.filter(d => d.activeKcal !== null).map(d => ({ x: new Date(d.day + 'T12:00:00').getTime(), y: d.activeKcal! })) },
-          ]} />
+            <span className="legend"><span><i style={{ background: 'var(--label-2)' }} />{t('Total')}</span><span><i style={{ background: 'var(--d-activity)' }} />{t('Active')}</span></span><ShareButton model={shareEnergy} name="energy" /></div>
+          <TrendChart height={150} from={from} to={to} unit="kcal" series={energyLines} />
           {energy.some(d => d.totalEstimated) && week.data?.bmr && (
             <div className="small muted" style={{ marginTop: 8 }}>
               {t('≈ estimated: basal {bmr} kcal ({source}) × {factor} for your day, plus the sessions. Change your day in You, under Body composition and energy.', {
@@ -175,10 +201,8 @@ export function Activity() {
       {steps.length > 1 && (
         <Card>
           <div className="card-head"><span className="kicker">{t('Steps')}</span>
-            <span className="small muted num">{t('{n} a day', { n: num(steps.reduce((a, d) => a + (d.steps ?? 0), 0) / steps.length) })}</span></div>
-          <TrendChart height={140} from={from} to={to} series={[
-            { name: t('Steps'), color: 'var(--d-activity)', bars: true, digits: 0, points: steps.map(d => ({ x: new Date(d.day + 'T12:00:00').getTime(), y: d.steps! })) },
-          ]} />
+            <span className="small muted num">{t('{n} a day', { n: num(steps.reduce((a, d) => a + (d.steps ?? 0), 0) / steps.length) })}</span><ShareButton model={shareSteps} name="steps-days" /></div>
+          <TrendChart height={140} from={from} to={to} series={stepBars} />
         </Card>
       )}
       {present.length > 1 && (

@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Only the app's cache: a share card before it goes to the share sheet, and an update before the installer -->
+<!-- The app's cache: an image before it goes to the share sheet, and an update before the installer. And the photo the camera
+     app takes for that image, where Capacitor asks for it: deleted when the app starts (share/SharePlugin.kt) -->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="share" path="share/" />
     <cache-path name="update" path="update/" />
+    <external-files-path name="camera" path="Pictures/" />
 </paths>

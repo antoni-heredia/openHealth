@@ -384,18 +384,44 @@ textarea.input { height: auto; min-height: 80px; padding: 10px 12px; resize: ver
 .group-title.split .num { font-size: 13px; font-weight: 400; color: var(--label-2); white-space: nowrap; }
 body:has(.select-foot) .fab { display: none; }
 
-/* ---------- Sharing a chart ---------- */
-.share-sheet { display: flex; flex-direction: column; gap: 12px; }
-.share-frame { height: min(46dvh, 420px); display: flex; align-items: center; justify-content: center; overflow: hidden; flex: none; }
-.share-preview { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; border-radius: 14px; }
+/* ---------- Sharing a measure as an image ---------- */
 .chart-share { margin-left: auto; }
-/* A see-through card: a checkerboard behind it, as image editors show transparency */
-.share-frame.see-through .share-preview { background: repeating-conic-gradient(var(--surface-3) 0% 25%, var(--surface-2) 0% 50%) 50% / 24px 24px; }
+.cal-head .chart-share, .card-head .chart-share { margin-left: 0; }
+.cal-head:has(.chart-share) .cal-title { flex: 1; text-align: center; }
+.card-head:has(.chart-share) .kicker { margin-right: auto; }
+.share-sheet { display: flex; flex-direction: column; gap: 12px; }
+/* What the options and the buttons leave: everything in sight without scrolling */
+.share-frame { height: clamp(200px, calc(92dvh - 372px - env(safe-area-inset-bottom)), 420px); display: flex; align-items: center; justify-content: center; overflow: hidden; flex: none; }
+.share-preview { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; border-radius: 14px; box-shadow: 0 0 0 1px var(--sep); }
+/* The complete one is as long as it takes: at its width, and it scrolls */
+.share-frame.full { display: block; overflow-y: auto; border-radius: 14px; overscroll-behavior: contain; }
+.share-frame.full .share-preview { width: min(100%, 320px); max-height: none; margin: 0 auto; }
+/* A see-through one: a checkerboard behind it, as image editors show transparency; halfway, so white and black both read on it */
+.share-frame.see-through .share-preview { background: repeating-conic-gradient(#6a7286 0% 25%, #788094 0% 50%) 50% / 24px 24px; }
 .share-preview.movable { touch-action: none; cursor: grab; }
 .share-preview.movable:active { cursor: grabbing; }
-canvas.share-preview { max-width: 100%; max-height: 100%; width: auto; height: 100%; }
+/* As tall as the tallest of its three parts: the buttons do not jump when changing between them */
+.share-options { display: flex; flex-direction: column; gap: 10px; min-height: 212px; }
+.share-options .chip { background: var(--surface-2); }
+.share-options > .chips { gap: 6px; }
+.share-options > .chips .chip { padding: 0 11px; }
+.share-options .chip.on { background: var(--acc); }
+.share-h { margin-bottom: 4px; }
+.share-hint { text-align: center; }
+.share-hint.out { color: var(--orange); }
+.share-parts { display: flex; flex-wrap: wrap; gap: 8px; }
+.share-parts .chip.out { box-shadow: inset 0 0 0 1.5px var(--orange); color: var(--orange); }
+.chip.swatch { position: relative; padding: 0 12px 0 7px; }
+.chip.swatch i { width: 22px; height: 22px; border-radius: 50%; flex: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--label) 25%, transparent); }
+.chip.swatch i.auto { background: linear-gradient(135deg, #0b0d12 50%, #f4f6fb 50%); }
+.chip.swatch i.clear { background: repeating-conic-gradient(var(--surface-3) 0% 25%, var(--label-3) 0% 50%) 50% / 11px 11px; }
+.chip.swatch i.any { background: conic-gradient(#ff5650, #ffb340, #c0e63c, #30d158, #64d2ff, #4f8dff, #a78bfa, #f564c6, #ff5650); }
+.chip.swatch.on { background: var(--surface-3); color: var(--label); box-shadow: inset 0 0 0 2px var(--acc); }
+.chip.swatch input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.chip.swatch:focus-within { outline: 2px solid var(--acc); outline-offset: 2px; }
+.share-do { display: flex; gap: 8px; }
 .photo-tools { display: flex; align-items: center; gap: 10px; }
-.photo-tools input[type=range] { flex: 1; accent-color: var(--acc); }
+.photo-tools input[type=range] { flex: 1; min-width: 60px; accent-color: var(--acc); }
 .photo-tools .btn.small { flex: none; }
 .date-range { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .date-range .input { height: 40px; background: var(--surface); }

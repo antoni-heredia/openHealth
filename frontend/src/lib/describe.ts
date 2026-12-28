@@ -71,6 +71,13 @@ export const lowerOf = (m: Latest, all: Latest[]) => (m.metric === 'bp_sys' ? al
 /** "23:25", where it happened. */
 export const timeText = (ms: number, tz?: string) => new Date(ms).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit', timeZone: tz })
 
+/** "Mon 28 Dec", with its year when it is another, and "08:15" after it with [time]: on what is shared, where "today" is soon untrue. */
+export const dateText = (ms: number, time = false) => {
+  const d = new Date(ms), other = d.getFullYear() !== new Date().getFullYear()
+  const s = d.toLocaleDateString(lang, { ...(other ? { year: 'numeric' } : { weekday: 'short' }), day: 'numeric', month: 'short', ...(time ? { hour: '2-digit', minute: '2-digit' } : {}) })
+  return s.charAt(0).toUpperCase() + s.slice(1)
+}
+
 /** "Mon 28 Dec" of a YYYY-MM-DD. */
 export const dayText = (day: string) => {
   const s = new Date(day + 'T12:00:00Z').toLocaleDateString(lang, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })

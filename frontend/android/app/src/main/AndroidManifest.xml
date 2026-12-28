@@ -81,5 +81,9 @@
 
     <queries>
         <package android:name="com.google.android.apps.healthdata" />
+        <!-- The camera app takes the photo behind a shared image: openHealth itself asks for no camera -->
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
     </queries>
 </manifest>

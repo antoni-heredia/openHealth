@@ -3,10 +3,11 @@
 
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api, type Night, type Sleep as SleepRow } from '../api.ts'
-import { lang, t } from '../i18n.ts'
+import { lang, t, tn } from '../i18n.ts'
 import { goBack, navigate } from '../router.ts'
 import { Icon } from '../components/icons.tsx'
 import { Card, Empty, Group, Row, Screen, Spinner, Tile, useData } from '../components/ui.tsx'
+import { ShareButton } from '../components/ShareSheet.tsx'
 import { TrendChart, ZoomBack, ZoomPlace } from '../components/TrendChart.tsx'
 import { StageLegend } from '../components/Stages.tsx'
 import { STAGE_COLORS, STAGE_NAMES, STAGE_ORDER } from '../lib/bandText.ts'
@@ -17,9 +18,10 @@ import { useChartNumbers } from '../lib/chartNumbers.ts'
 import { useZoom } from '../lib/useZoom.ts'
 import { hourTicks } from '../lib/zoom.ts'
 import { isNative } from '../lib/native.ts'
+import type { ShareModel } from '../lib/shareCard.ts'
 import { zoneOffset } from '../../../core/gatt.ts'
 import { sleepStats, type SleepStats } from '../../../core/sleep.ts'
-import { useRange } from './History.tsx'
+import { rangeText, useRange } from './History.tsx'
 
 const MINUTE = 60_000
 const DAY = 86400_000
@@ -186,6 +188,36 @@ export function Sleep() {
   const start = list.length ? chartStart(first, list[0].day, last) : last
   const span = Math.round((Date.parse(last) - Date.parse(start)) / DAY) + 1
 
+  const COLOR = 'var(--d-sleep)'
+  const shareNight = (): ShareModel => {
+    const s = night!.sleeps[0], total = night!.total
+    let at = s.start
+    const spans = s.stages.map(([m, stage]) => { const from = at; at += m * MINUTE; return { from, to: at, lane: STAGE_ORDER.indexOf(stage as never) } })
+    return {
+      title: t('Sleep'), color: COLOR, date: dayText(night!.day), value: minutes(total.asleep), note: `${timeText(s.start, s.tz)} – ${timeText(s.end, s.tz)}`,
+      figures: (['deep', 'light', 'rem', 'awake'] as const).filter(x => total[x] > 0).map(x => ({ label: t(STAGE_NAMES[x]), value: minutes(total[x]) })),
+      chart: spans.length ? { series: [], from: s.start, to: s.end, lanes: { tz: s.tz, spans, names: STAGE_ORDER.map(x => ({ name: t(STAGE_NAMES[x]), color: STAGE_COLORS[x] })) } } : null,
+      rows: [],
+    }
+  }
+  const shareNights = (): ShareModel => {
+    const staged = (s: SleepStats) => s.deep + s.light + s.rem > 0
+    const bars = (stage: 'deep' | 'light' | 'rem' | 'awake' | 'asleep', of: (s: SleepStats) => number) => ({
+      name: t(STAGE_NAMES[stage]), color: stage === 'asleep' ? COLOR : STAGE_COLORS[stage], bars: true, stack: true,
+      points: list.map(n => ({ x: Date.parse(n.day + 'T12:00:00Z'), y: of(n.total) / 60 })).filter(p => p.y > 0),
+    })
+    const from = Date.parse(start + 'T12:00:00Z'), to = Date.parse(last + 'T12:00:00Z')
+    return {
+      title: t('Sleep'), color: COLOR, date: rangeText(from, to), value: minutes(mean(s => s.asleep)), note: `${t('Average')} · ${tn(list.length, '{n} night', '{n} nights')}`,
+      figures: (['deep', 'light', 'rem'] as const).filter(x => mean(s => s[x]) > 0).map(x => ({ label: t(STAGE_NAMES[x]), value: minutes(mean(s => s[x])) })),
+      chart: { from, to, unit: 'h', series: [
+        bars('deep', s => s.deep), bars('light', s => (staged(s) ? s.asleep - s.deep - s.rem : 0)), bars('rem', s => s.rem),
+        bars('asleep', s => (staged(s) ? 0 : s.asleep)), bars('awake', s => (staged(s) ? s.awake : 0)),
+      ].filter(s => s.points.length) },
+      rows: list.map(n => ({ label: dayText(n.day), value: minutes(n.total.asleep) })).reverse(),
+    }
+  }
+
   const remove = async () => {
     if (!night || !confirm(t('Delete this night?'))) return
     await api.deleteSleeps(night.sleeps.map(s => s.id))
@@ -207,6 +239,7 @@ export function Sleep() {
             <button className="icon-btn small" aria-label={t('Previous night')} disabled={i <= 0} onClick={() => setPicked(list[i - 1].day)}><Icon.back /></button>
             <div className="cal-title">{dayText(night.day)}</div>
             <button className="icon-btn small" aria-label={t('Next night')} disabled={i >= list.length - 1} onClick={() => setPicked(list[i + 1].day)}><Icon.chevron /></button>
+            <ShareButton model={shareNight} name="night" />
           </div>
           <div className="reading"><span className="big">{minutes(night.total.asleep)}</span><span className="unit">{t('asleep')}</span></div>
           <div className="small muted" style={{ margin: '2px 0 10px' }}>{timeText(night.sleeps[0].start, night.sleeps[0].tz)} – {timeText(night.sleeps[0].end, night.sleeps[0].tz)}</div>
@@ -221,7 +254,7 @@ export function Sleep() {
       )}
       {list.length > 1 && (
         <Card>
-          <div className="card-head"><span className="kicker">{t('Night by night')}</span></div>
+          <div className="card-head"><span className="kicker">{t('Night by night')}</span><ShareButton model={shareNights} name="sleep" /></div>
           {span <= 92
             ? <NightBars nights={list} from={start} to={last} open={night!.day} onOpen={setPicked} />
             : <TrendChart height={180} unit="h" from={Date.parse(start + 'T12:00:00Z')} to={Date.parse(last + 'T12:00:00Z')}

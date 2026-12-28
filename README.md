@@ -24,9 +24,10 @@ order (test data):
 
 ## Sharing a chart
 
-Any chart as an image, story or square, dark or light (test data):
+Any chart as an image: five templates, also over a photo or see-through, story, 4:5 or square, with the colours and the things on
+it that you choose (test data):
 
-<p><img src="docs/images/share-fat-story.png" width="240" alt="Body fat over three months, as a story"> <img src="docs/images/share-pressure-square.png" width="320" alt="Blood pressure over a month, square and light"></p>
+<p><img src="docs/images/share-fat-story.png" width="190" alt="Body fat over three months, as a story"> <img src="docs/images/share-sleep-story.png" width="190" alt="A night by its stages, painted in the colour of sleep"> <img src="docs/images/share-steps-list.png" width="190" alt="The steps of each day, as a list"> <img src="docs/images/share-pressure-square.png" width="190" alt="Blood pressure over a month, square and light"></p>
 
 ## Run it
 

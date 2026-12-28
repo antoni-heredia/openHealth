@@ -2,6 +2,7 @@ package com.toniheredia.openhealth.share
 
 import android.content.ContentValues
 import android.content.Intent
+import android.os.Environment
 import android.provider.MediaStore
 import android.util.Base64
 import androidx.core.content.FileProvider
@@ -18,6 +19,11 @@ import java.io.File
  */
 @CapacitorPlugin(name = "Share")
 class SharePlugin : Plugin() {
+    /** The photos the camera app took for an image: used once, and nobody else would delete them. */
+    override fun load() {
+        context.getExternalFilesDir(Environment.DIRECTORY_PICTURES)?.listFiles { f -> f.name.startsWith("JPEG_") }?.forEach { it.delete() }
+    }
+
     private fun nameOf(call: PluginCall) = (call.getString("name") ?: "openhealth").replace(Regex("[^A-Za-z0-9._-]"), "-").take(60)
 
     /** { png: base64, name }: into Pictures/openHealth, without asking for any permission (Android 10 and later). */

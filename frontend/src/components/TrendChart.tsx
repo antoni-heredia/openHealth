@@ -8,6 +8,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import { lang, num, t } from '../i18n.ts'
 import { useChartNumbers } from '../lib/chartNumbers.ts'
 import { stillness, useZoom, type Zoom } from '../lib/useZoom.ts'
+import { niceStep, scaleOf, tickText } from '../lib/scale.ts'
 import { dayTicks, hourTicks } from '../lib/zoom.ts'
 import { zoneOffset } from '../../../core/gatt.ts'
 import { Icon } from './icons.tsx'
@@ -22,12 +23,6 @@ const HOUR = 3600_000
 /** What is left, in days, beside the first and the last column. */
 const EDGE = 0.6
 
-function niceStep(span: number, ticks: number) {
-  const raw = span / ticks
-  const p = 10 ** Math.floor(Math.log10(raw))
-  return [1, 2, 2.5, 5, 10].map(m => m * p).find(s => s >= raw) ?? raw
-}
-
 /** The points in runs with no more than [gap] ms between one and the next; all in one without it. */
 function stretches<T extends { x: number }>(points: T[], gap = Infinity): T[][] {
   const out: T[][] = []
@@ -36,14 +31,6 @@ function stretches<T extends { x: number }>(points: T[], gap = Infinity): T[][] 
     if (last && p.x - last[last.length - 1].x <= gap) last.push(p); else out.push([p])
   }
   return out
-}
-
-/** The scale of some values: from a round one below them to a round one above. */
-function scaleOf(ys: number[]) {
-  let lo = Math.min(...ys), hi = Math.max(...ys)
-  if (hi - lo < 1) { lo -= 1; hi += 1 }
-  const step = niceStep(hi - lo, 4)
-  return { lo: Math.floor(lo / step) * step, hi: Math.ceil(hi / step) * step, step }
 }
 
 /** The points that show between two times, and the ones right before and after: the line goes on past the edge. */
@@ -184,7 +171,7 @@ export function TrendChart({ series, refs = [], height = 200, unit = '', from, t
           {g.yTicks.map(v => (
             <g key={v}>
               <line className="grid" x1={P.l} x2={P.l + w} y1={g.sy(v)} y2={g.sy(v)} />
-              {numbers && <text className="axis" x={P.l - 6} y={g.sy(v) + 4} textAnchor="end">{num(v, g.step < 1 ? 1 : 0)}</text>}
+              {numbers && <text className="axis" x={P.l - 6} y={g.sy(v) + 4} textAnchor="end">{tickText(v, g.step)}</text>}
             </g>
           ))}
           {g.xTicks.map((v, i) => (

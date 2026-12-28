@@ -7,13 +7,15 @@ import { num, t, tn } from '../i18n.ts'
 import { goBack, linkTo } from '../router.ts'
 import { Icon, VITAL_ICONS } from '../components/icons.tsx'
 import { MeasureSheet } from '../components/MeasureSheet.tsx'
+import { ShareButton } from '../components/ShareSheet.tsx'
 import { Card, Empty, Group, Row, Screen, Spinner, Tile, useData } from '../components/ui.tsx'
 import { TrendChart, type Series } from '../components/TrendChart.tsx'
 import { SECOND, VITAL_COLORS, VITAL_DIGITS, VITAL_NAMES, VITAL_NOTES, VITAL_UNITS, type VitalMetric } from '../lib/bandText.ts'
 import { modelOf, useBand } from '../lib/bands.ts'
 import { chartStart, dayStart, dayText, timeText, vitalText } from '../lib/describe.ts'
 import { isNative, phoneSettings } from '../lib/native.ts'
-import { useRange } from './History.tsx'
+import type { ShareModel } from '../lib/shareCard.ts'
+import { rangeText, useRange } from './History.tsx'
 
 const localDay = (ms: number) => new Intl.DateTimeFormat('en-CA').format(ms)
 const noon = (day: string) => Date.parse(day + 'T12:00:00Z')
@@ -69,6 +71,47 @@ export function Vital({ metric }: { metric: VitalMetric }) {
   const typed = metric === 'spo2' && summary.data?.spo2 ? '/readings/spo2' : metric === 'hr' && summary.data?.restingHr ? '/readings/resting_hr' : null
   const MetricIcon = VITAL_ICONS[metric]
   const pts = (points?: [number, number][]) => (points ?? []).map(p => ({ x: p[0] * 60_000, y: p[1] }))
+  // Without a cuff: an image goes about on its own, and it says where it comes from
+  const ours = pair ? ` · ${t('From the band')}` : ''
+  const said = (v: number, dia?: number | null) => vitalText(metric, v, dia) + (unit ? ` ${unit}` : '')
+  const dayChart = c && {
+    from: dayStart(c.day, c.tz), to: dayStart(c.day, c.tz, 1), hours: { tz: c.tz, gap: metric === 'hr' ? HOUR / 2 : 2 * HOUR },
+    series: [
+      { name: t(pair ? 'Systolic' : VITAL_NAMES[metric]), color, line: !pair, dots: pair, digits, points: pts(c.points) },
+      ...(second ? [{ name: t(pair ? 'Diastolic' : 'Lowest'), color: 'var(--label-2)', dots: true, digits, points: pts(second.points) }] : []),
+    ] as Series[],
+  }
+  const shareDay = (): ShareModel => {
+    const hours = new Map<string, [number, number][]>()
+    for (const p of c!.points ?? []) { const h = timeText(p[0] * 60_000, c!.tz).replace(/:\d\d/, ':00'); hours.set(h, [...(hours.get(h) ?? []), p]) }
+    const dia = new Map(second?.points ?? [])
+    return {
+      title: t(VITAL_NAMES[metric]), color, date: dayText(c!.day), value: vitalText(metric, c!.avg, pair ? second?.avg : null), unit,
+      note: `${t('Average')} · ${tn(c!.n, '{n} reading', '{n} readings')}${ours}`,
+      figures: pair ? (latest ? [{ label: t('Latest'), value: vitalText(metric, latest[1], dia.get(latest[0])) }] : []) : [
+        { label: t('Lowest'), value: said(lowest!) }, { label: t('Highest'), value: said(c!.max) },
+      ],
+      chart: dayChart!,
+      // One by one the few of a day; the many, by the hour
+      rows: pair || c!.n <= 24
+        ? (c!.points ?? []).map(p => ({ label: timeText(p[0] * 60_000, c!.tz), value: said(p[1], pair ? dia.get(p[0]) : null) })).reverse()
+        : [...hours].map(([label, of]) => ({ label, value: said(of.reduce((n, p) => n + p[1], 0) / of.length) })).reverse(),
+    }
+  }
+  const shareRange = (): ShareModel => {
+    const mean = (of: { avg: number }[]) => of.reduce((n, x) => n + x.avg, 0) / of.length
+    const lows = new Map((days.data?.low ?? []).map(x => [x.day, x])), dia = whole.flatMap(x => lows.get(x.day) ?? [])
+    const start = noon(chartStart(first, whole[0].day, last))
+    return {
+      title: t(VITAL_NAMES[metric]), color, date: rangeText(start, noon(last)), value: vitalText(metric, mean(whole), pair && dia.length ? mean(dia) : null), unit,
+      note: `${t('Average')} · ${tn(whole.length, '{n} day', '{n} days')}${ours}`,
+      figures: pair ? [] : [
+        { label: t('Lowest'), value: said(Math.min(...(dia.length ? dia : whole).map(x => x.min))) }, { label: t('Highest'), value: said(Math.max(...whole.map(x => x.max))) },
+      ],
+      chart: { from: start, to: noon(last), series: range },
+      rows: whole.map(x => ({ label: dayText(x.day), value: said(x.avg, pair ? lows.get(x.day)?.avg : null) })).reverse(),
+    }
+  }
 
   return (
     <Screen title={t(VITAL_NAMES[metric])} back={() => goBack('/health')}>
@@ -85,12 +128,10 @@ export function Vital({ metric }: { metric: VitalMetric }) {
             <button className="icon-btn small" aria-label={t('Previous day')} disabled={i <= 0} onClick={() => setPicked(list[i - 1].day)}><Icon.back /></button>
             <div className="cal-title">{dayText(day)}</div>
             <button className="icon-btn small" aria-label={t('Next day')} disabled={i >= list.length - 1} onClick={() => setPicked(list[i + 1].day)}><Icon.chevron /></button>
+            <ShareButton model={shareDay} name={metric} />
           </div>
           <div>
-            <TrendChart height={200} unit={unit} from={dayStart(c.day, c.tz)} to={dayStart(c.day, c.tz, 1)} hours={{ tz: c.tz, gap: metric === 'hr' ? HOUR / 2 : 2 * HOUR }} series={[
-              { name: t(pair ? 'Systolic' : VITAL_NAMES[metric]), color, line: !pair, dots: pair, digits, points: pts(c.points) },
-              ...(second ? [{ name: t(pair ? 'Diastolic' : 'Lowest'), color: 'var(--label-2)', dots: true, digits, points: pts(second.points) }] : []),
-            ]} />
+            <TrendChart height={200} unit={unit} {...dayChart!} />
           </div>
           {pair ? (
             <div className="row2" style={{ marginTop: 10 }}>
@@ -111,7 +152,8 @@ export function Vital({ metric }: { metric: VitalMetric }) {
       {whole.length > 1 && (
         <Card>
           <div className="card-head"><span className="kicker">{t('Day by day')}</span>
-            {range.length > 1 && <span className="legend">{range.map(s => <span key={s.name}><i style={{ background: s.color }} />{s.name}</span>)}</span>}</div>
+            {range.length > 1 && <span className="legend">{range.map(s => <span key={s.name}><i style={{ background: s.color }} />{s.name}</span>)}</span>}
+            <ShareButton model={shareRange} name={`${metric}-days`} /></div>
           <div><TrendChart height={180} unit={unit} from={noon(chartStart(first, whole[0].day, last))} to={noon(last)} series={range} /></div>
         </Card>
       )}
