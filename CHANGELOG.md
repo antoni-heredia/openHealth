@@ -6,6 +6,8 @@ release's notes say what its betas brought too.
 
 ## Unreleased
 
+## 0.4.0-beta.8 — 2026-12-28
+
 - The H59 Ultra, the other band sold as LIGE's H59: it speaks like GloryFit's, ported from Gadgetbridge. On connecting, both ways
   of talking are tried, QWatch Pro's first; the one that hands something over stays, and the band's
   screen says which it was. Tried with a real one; a whole night is still to be compared.
