@@ -11,8 +11,8 @@ together and **how to add one**.
 
 Two bands that look the same, sold with the same photo, may speak differently, and it cannot be changed: it is in the band.
 The Bluetooth name says which it may be (`recognise`), and when a name may be of two families the band itself decides on
-connecting (`speaks`): the first whose channels it has and that it answers to. The H59 Ultra is asked in QWatch Pro's way
-first, then in GloryFit's. Its screen says which it was ("Speaks like").
+connecting: of the ways whose channels it has and that it answers to (`speaks`), the first that hands something over. The
+H59 Ultra is asked in QWatch Pro's way first, then in GloryFit's. Its screen says which it was ("Speaks like").
 
 ## Three layers
 

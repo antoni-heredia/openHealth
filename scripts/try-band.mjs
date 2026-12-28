@@ -193,6 +193,30 @@ await step('one called H59 Ultra: not the way of QWatch Pro, GloryFit\'s', async
 })
 await ultra.close()
 
+// QWatch Pro connects to it but gets nothing: it has the channels of both, and only one of them hands anything over
+const [empty, full] = [new FakeH59({ now: Date.now, days: {} }), new FakeUltra({ now: Date.now })]
+const both = await open({ radio: { band: {
+  name: 'H59 Ultra', channels: [...empty.channels, ...full.channels], listen: f => { empty.listen(f); full.listen(f) }, read: c => empty.read(c),
+  write: (c, b) => (empty.channels.some(s => s.chars.includes(c)) ? empty : full).write(c, b),
+} } })
+await step('one that answers in both ways: the one that hands something over', async () => {
+  await both.go('/you/band')
+  await row(both.page, 'H59 Ultra').click()
+  const b = await both.read()
+  assert.deepEqual([b.driver, b.proven], ['gloryfit', true])
+  assert.ok(empty.asked.length > 10, 'it was tried as QWatch Pro too')
+  await both.go('/sleep')
+  assert.match(await both.page.locator('.reading').first().innerText(), /\d h \d\d/)
+  // The next time, straight to it
+  empty.asked = []
+  await both.go('/you/band')
+  await row(both.page, 'Leer ahora').click()
+  await both.page.waitForTimeout(3000)
+  await row(both.page, 'Leer ahora').waitFor()
+  assert.equal(empty.asked.length, 0)
+})
+await both.close()
+
 const mute = await open({ radio: { band: new FakeUltra({ now: Date.now, silent: [0xa1, 0xa2] }) } })
 await step('one that does not answer is not added, and what went by can be copied', async () => {
   await mute.go('/you/band')

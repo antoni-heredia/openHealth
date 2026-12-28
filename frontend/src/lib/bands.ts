@@ -111,7 +111,7 @@ async function reach(band: { address: string; name: string }): Promise<Connected
   return Gatt.connect({ address, seconds: 15 })
 }
 
-async function open(band: { address: string; name: string; driver?: string }) {
+async function open(band: PhoneBand) {
   talk = []
   about = [band.name]
   const c = createLink({
@@ -127,9 +127,10 @@ async function open(band: { address: string; name: string; driver?: string }) {
     const r = await reach(band)
     const chars = new Set(r.services.flatMap(s => s.chars))
     about.push(`mtu ${r.mtu}`, ...r.services.map(s => `service ${s.uuid}: ${s.chars.join(' ')}`))
-    const way = await speaks(recognise(band.name, band.driver), chars, char => Gatt.subscribe({ char }), c.link, x => about.push(x))
-    if (typeof way === 'string') throw new Error(way === 'silent' ? 'silent' : 'not-this-band')
-    return { ...way, link: c.link, address: r.address, close }
+    const known = band.proven ? recognise(band.name, band.driver).slice(0, 1) : recognise(band.name)
+    const ways = await speaks(known, chars, char => Gatt.subscribe({ char }), c.link, x => about.push(x))
+    if (typeof ways === 'string') throw new Error(ways === 'silent' ? 'silent' : 'not-this-band')
+    return { ways, link: c.link, address: r.address, close }
   } catch (e) { await close(); throw e }
 }
 
@@ -163,31 +164,57 @@ async function session(start: PhoneBand, isNew: boolean) {
   if (!modelOf(start)) throw new Error('not-this-band')
   set({ phase: 'connecting' })
   const c = await open(start)
-  const { driver, model } = c
   try {
     set({ phase: 'reading' })
-    const now = Date.now()
-    const ctx: BandContext = { now, tz: tz(), model, clocks: start.clocks, since: w => start.until[w] ?? 0 }
-    const info = await driver.setup(c.link, ctx)
-    // A new band is kept from here on: it has answered as one of its kind
-    if (isNew) setPhoneSettings({ band: { ...start, address: c.address } })
-    else if (c.address !== start.address && phoneSettings().band?.address === start.address) setPhoneSettings({ band: { ...phoneSettings().band!, address: c.address } })
-    patch(c.address, { driver: driver.id, clocks: keepClocks(start.clocks, { at: now, tz: ctx.tz }), battery: info.battery, charging: info.charging, firmware: info.firmware ?? start.firmware })
-    const between = extras(c.link, driver, c.address)
-    await between()
-    const save: BandSink = {
-      curve: async x => { await keep({ curve: x }); await between() },
-      sleeps: async x => { await keep({ sleeps: x }); flushBand().catch(() => {}); await between() },
-      read: async (what, upTo) => { patch(c.address, { until: { ...phoneSettings().band?.until, [what]: upTo } }); await between() },
+    // One may answer and hand over nothing: then the next is tried, and none is settled on yet
+    let kept = isNew
+    for (const way of c.ways) {
+      const got = await readAs(way, c.link, c.address, start, kept)
+      kept = false
+      about.push(`${way.driver.app}: ${got.points} values and ${got.sleeps} nights`)
+      if (start.proven || got.points || got.sleeps) break
     }
-    await readBand(driver, c.link, start.name, ctx, save)
-    await between()
     patch(c.address, { lastRead: Date.now() })
     if (phoneSettings().band?.alarmsPending) throw new Error('alarms-not-taken')
   } finally {
     await c.close()
     await flushBand().catch(() => {})
   }
+}
+
+/** The band read whole in one of the ways it answers to. */
+async function readAs({ driver, model }: Known, link: BandLink, address: string, start: PhoneBand, isNew: boolean) {
+  const now = Date.now()
+  const ctx: BandContext = { now, tz: tz(), model, clocks: start.clocks, since: w => start.until[w] ?? 0 }
+  const info = await driver.setup(link, ctx)
+  // A new band is kept from here on: it has answered as one of its kind
+  if (isNew) setPhoneSettings({ band: { ...start, address } })
+  else if (address !== start.address && phoneSettings().band?.address === start.address) setPhoneSettings({ band: { ...phoneSettings().band!, address } })
+  if (!start.proven) patch(address, { driver: driver.id })
+  patch(address, { clocks: keepClocks(start.clocks, { at: now, tz: ctx.tz }), battery: info.battery, charging: info.charging, firmware: info.firmware ?? start.firmware })
+  const between = extras(link, driver, address)
+  await between()
+  // Until it hands over something, that there is nothing says nothing: it is asked for whole again
+  let proven = !!start.proven
+  const marks: PhoneBand['until'] = {}
+  const something = () => {
+    if (proven) return
+    proven = true
+    // The alarms went to whichever was tried before
+    patch(address, { proven, ...(start.driver && start.driver !== driver.id && phoneSettings().band?.alarms.length ? { alarmsPending: true } : {}) })
+  }
+  const save: BandSink = {
+    curve: async x => { await keep({ curve: x }); something(); await between() },
+    sleeps: async x => { await keep({ sleeps: x }); something(); flushBand().catch(() => {}); await between() },
+    read: async (what, upTo) => {
+      marks[what] = upTo
+      if (proven) patch(address, { until: { ...phoneSettings().band?.until, ...marks } })
+      await between()
+    },
+  }
+  const got = await readBand(driver, link, start.name, ctx, save)
+  await between()
+  return got
 }
 
 const current = () => { const band = phoneSettings().band; return band && { band, isNew: false } }

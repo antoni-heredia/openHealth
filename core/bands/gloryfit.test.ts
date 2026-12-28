@@ -125,7 +125,7 @@ test('its three alarms, and finding it', async () => {
 })
 
 // Two bands are sold as the same one: the name does not say which way it talks, the band does
-test('a band called H59 Ultra: QWatch Pro first, GloryFit if not', async t => {
+test('a band called H59 Ultra: which of the two ways it answers to', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const tryOn = async (band: FakeH59 | FakeUltra, channels = band.channels.flatMap(s => s.chars)) => {
     const c = createLink({ read: x => band.read(x), write: async (ch, b) => { await band.write(ch, b).catch(() => {}) } }, { pause: async () => {} })
@@ -134,7 +134,7 @@ test('a band called H59 Ultra: QWatch Pro first, GloryFit if not', async t => {
     let r: Awaited<ReturnType<typeof speaks>> | undefined
     speaks(recognise('H59 Ultra'), new Set(channels), async ch => { heard.add(ch) }, c.link, x => notes.push(x)).then(x => { r = x })
     while (r === undefined) { await new Promise(f => setImmediate(f)); t.mock.timers.tick(1000) }
-    return { r: typeof r === 'string' ? r : r.driver.id, notes }
+    return { r: typeof r === 'string' ? r : r.map(w => w.driver.id).join(' '), notes }
   }
   const now = () => NOW
   assert.equal((await tryOn(new FakeH59({ now }))).r, 'yawell')

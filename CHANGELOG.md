@@ -7,7 +7,7 @@ release's notes say what its betas brought too.
 ## Unreleased
 
 - The H59 Ultra, the other band sold as LIGE's H59: it speaks like GloryFit's, ported from Gadgetbridge. On connecting, both ways
-  of talking are tried, QWatch Pro's first, and the band's screen says which it was. Not tried with a real one yet.
+  of talking are tried, QWatch Pro's first; the one that hands something over stays, and the band's screen says which it was. Not tried with a real one yet.
 - A band that answers in no known way is no longer added empty: it says so, and Diagnostics has its channels and what was tried.
 
 ## 0.4.0-beta.7 — 2026-12-28

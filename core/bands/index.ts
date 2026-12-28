@@ -20,17 +20,20 @@ export function recognise(name: string | null | undefined, spoke?: string | null
 }
 
 /**
- * How a band just connected to talks: the first of its [ways] whose channels it has ([chars]) and that it answers to.
- * [listen] subscribes to a channel; [note] is told why each of the others was not it, for the diagnostics.
+ * How a band just connected to talks: those of its [ways] whose channels it has ([chars]) and that it answers to, in
+ * order. More than one is possible: which is the good one is known when it hands over something. [listen] subscribes to a
+ * channel; [note] is told what came of each, for the diagnostics.
  */
-export async function speaks(ways: Known[], chars: Set<string>, listen: (char: string) => Promise<void>, link: BandLink, note: (text: string) => void = () => {}): Promise<Known | 'no-channels' | 'silent'> {
+export async function speaks(ways: Known[], chars: Set<string>, listen: (char: string) => Promise<void>, link: BandLink, note: (text: string) => void = () => {}): Promise<Known[] | 'no-channels' | 'silent'> {
   let had = false
+  const out: Known[] = []
   for (const way of ways) {
     if (!way.driver.notify.every(c => chars.has(c))) { note(`${way.driver.app}: it does not have its channels`); continue }
     had = true
     for (const c of way.driver.notify) await listen(c)
-    if (await way.driver.answers(link)) { note(`${way.driver.app}: it answers`); return way }
-    note(`${way.driver.app}: it has its channels but does not answer`)
+    const yes = await way.driver.answers(link)
+    note(`${way.driver.app}: ${yes ? 'it answers' : 'it has its channels but does not answer'}`)
+    if (yes) out.push(way)
   }
-  return had ? 'silent' : 'no-channels'
+  return out.length ? out : had ? 'silent' : 'no-channels'
 }
