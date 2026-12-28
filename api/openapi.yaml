@@ -41,6 +41,8 @@ tags:
     description: Lab tests, read from a lab's PDF (never kept) or typed in.
   - name: ecg
     description: Single-lead ECG strips (openHealth's ESP32 device, a Polar H10), analysed as they arrive (core/ecg.ts).
+  - name: vitals
+    description: What a band measures through the day and the night (core/curves.ts, core/sleep.ts).
   - name: links
     description: The sister apps openHealth reads (openGym first), with their own scoped tokens.
   - name: admin
@@ -965,6 +967,184 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Summary' }
 
+  /api/v1/vitals:
+    get:
+      operationId: getVitals
+      tags: [vitals]
+      summary: The last night and each metric's last day, for Today and Health
+      responses:
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200':
+          description: The latest a band gave
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  night: { oneOf: [{ $ref: '#/components/schemas/Night' }, { type: 'null' }] }
+                  metrics:
+                    type: array
+                    items:
+                      allOf:
+                        - { $ref: '#/components/schemas/CurveStats' }
+                        - { type: object, properties: { last: { $ref: '#/components/schemas/Point' } } }
+
+  /api/v1/curves:
+    get:
+      operationId: listCurves
+      tags: [vitals]
+      summary: A curve per metric and day, from the device worn that day
+      parameters:
+        - { name: metric, in: query, schema: { type: string }, description: 'hr, spo2, spo2_low, hrv, stress, temp, steps; every one when left out' }
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+        - { name: points, in: query, schema: { enum: ['0', '1'], default: '1' }, description: "0: only each day's numbers, without its points" }
+        - { name: all, in: query, schema: { enum: ['0', '1'], default: '0' }, description: '1: the curves of every device (to copy them)' }
+      responses:
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200':
+          description: The curves, oldest day first
+          content:
+            application/json:
+              schema: { type: object, properties: { curves: { type: array, items: { $ref: '#/components/schemas/Curve' } } } }
+    put:
+      operationId: saveCurves
+      tags: [vitals]
+      summary: Points laid over what there was, minute by minute; sent again, nothing changes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [curves]
+              properties:
+                curves:
+                  type: array
+                  maxItems: 100
+                  items:
+                    type: object
+                    required: [device, metric, tz, points]
+                    properties:
+                      device: { type: string, maxLength: 80, description: "The band's Bluetooth name" }
+                      metric: { type: string }
+                      tz: { type: string, description: "The zone of the band's clock" }
+                      points: { type: array, maxItems: 5000, items: { $ref: '#/components/schemas/Point' } }
+      responses:
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema: { type: object, properties: { changed: { type: integer, description: Days that changed } } }
+
+  /api/v1/sleeps:
+    get:
+      operationId: listSleeps
+      tags: [vitals]
+      summary: The nights, by the day the person woke up, from the device worn
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+        - { name: all, in: query, schema: { enum: ['0', '1'], default: '0' }, description: '1: every sleep of every device, as sleeps (to copy them)' }
+      responses:
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200':
+          description: The days with their sleeps, oldest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  nights: { type: array, items: { $ref: '#/components/schemas/Night' } }
+                  sleeps: { type: array, items: { $ref: '#/components/schemas/Sleep' } }
+    post:
+      operationId: addSleeps
+      tags: [vitals]
+      summary: Stretches of sleep; one that overlaps another of the same device replaces it (a deleted one stays deleted)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sleeps]
+              properties:
+                sleeps:
+                  type: array
+                  maxItems: 500
+                  items:
+                    type: object
+                    required: [start, end, tz, device]
+                    properties:
+                      id: { type: string, format: uuid }
+                      start: { type: integer }
+                      end: { type: integer }
+                      tz: { type: string }
+                      device: { type: string, maxLength: 80 }
+                      stages: { type: array, maxItems: 1000, items: { $ref: '#/components/schemas/StageSpan' } }
+      responses:
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { description: That id belongs to another sleep }
+        '200': { description: Nothing new, content: { application/json: { schema: { $ref: '#/components/schemas/SleepsSaved' } } } }
+        '201': { description: Saved, content: { application/json: { schema: { $ref: '#/components/schemas/SleepsSaved' } } } }
+
+  /api/v1/sleeps/delete:
+    post:
+      operationId: deleteSleeps
+      tags: [vitals]
+      summary: Sleeps deleted (reading the band again does not bring them back); answers them, for an undo
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, required: [ids], properties: { ids: { type: array, maxItems: 1000, items: { type: string } } } }
+      responses:
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200':
+          description: The ids deleted
+          content:
+            application/json:
+              schema: { type: object, properties: { deleted: { type: array, items: { type: string } } } }
+
+  /api/v1/sleeps/restore:
+    post:
+      operationId: restoreSleeps
+      tags: [vitals]
+      summary: Deleted sleeps back
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, required: [ids], properties: { ids: { type: array, maxItems: 1000, items: { type: string } } } }
+      responses:
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200':
+          description: How many came back
+          content:
+            application/json:
+              schema: { type: object, properties: { restored: { type: integer } } }
+
+  /api/v1/bands/delete:
+    post:
+      operationId: deleteBandData
+      tags: [vitals]
+      summary: Everything a band gave, for good
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, required: [device], properties: { device: { type: string } } }
+      responses:
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200':
+          description: How many days of curves and sleeps went
+          content:
+            application/json:
+              schema: { type: object, properties: { curves: { type: integer }, sleeps: { type: integer } } }
+
   /api/v1/links:
     get:
       operationId: listLinks
@@ -1727,6 +1907,77 @@ components:
         totalEstimated: { type: boolean, description: "With tz: the total is openHealth's estimate" }
         bmrKcal: { type: [integer, 'null'], description: 'With tz: the basal metabolism that day' }
         updatedAt: { type: integer }
+
+    Point:
+      type: array
+      description: '[minute since the epoch, value]; for steps, those taken from that minute until the next point'
+      minItems: 2
+      maxItems: 2
+      items: { type: number }
+
+    CurveStats:
+      type: object
+      properties:
+        metric: { type: string }
+        day: { type: string, format: date }
+        device: { type: string }
+        tz: { type: string }
+        n: { type: integer }
+        min: { type: number }
+        max: { type: number }
+        avg: { type: number }
+        sum: { type: number, description: "The day's steps" }
+
+    Curve:
+      allOf:
+        - { $ref: '#/components/schemas/CurveStats' }
+        - type: object
+          properties:
+            updatedAt: { type: integer }
+            points: { type: array, items: { $ref: '#/components/schemas/Point' } }
+
+    StageSpan:
+      type: array
+      description: '[minutes, deep | light | rem | awake | asleep], one after the other from the start of the sleep'
+      minItems: 2
+      maxItems: 2
+      items: {}
+
+    Sleep:
+      type: object
+      properties:
+        id: { type: string }
+        day: { type: string, format: date, description: The day the person woke up }
+        start: { type: integer }
+        end: { type: integer }
+        tz: { type: string }
+        stages: { type: array, items: { $ref: '#/components/schemas/StageSpan' } }
+        device: { type: string }
+        createdAt: { type: integer }
+        updatedAt: { type: integer }
+
+    Night:
+      type: object
+      properties:
+        day: { type: string, format: date }
+        sleeps: { type: array, description: The night first and then the naps, items: { $ref: '#/components/schemas/Sleep' } }
+        total:
+          type: object
+          description: Minutes
+          properties:
+            asleep: { type: integer }
+            inBed: { type: integer }
+            deep: { type: integer }
+            light: { type: integer }
+            rem: { type: integer }
+            awake: { type: integer }
+
+    SleepsSaved:
+      type: object
+      properties:
+        created: { type: integer }
+        updated: { type: integer }
+        existing: { type: integer }
 
     EcgInput:
       type: object

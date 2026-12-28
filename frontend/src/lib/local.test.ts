@@ -81,6 +81,45 @@ describe('sessions on the phone, as on the server', () => {
   })
 })
 
+// A band's morning: a night, the pulse on both sides of midnight in Madrid, and steps
+const TZ = 'Europe/Madrid'
+const minute = (iso: string) => Date.parse(iso) / 60_000
+const band = {
+  curves: [
+    { device: 'H59_0A1B', metric: 'hr', tz: TZ, points: [[minute('2026-12-20T22:55:00Z'), 60], [minute('2026-12-20T23:00:00Z'), 58], [minute('2026-12-21T07:00:00Z'), 64]] as [number, number][] },
+    { device: 'H59_0A1B', metric: 'steps', tz: TZ, points: [[minute('2026-12-21T07:00:00Z'), 900], [minute('2026-12-21T07:15:00Z'), 1200]] as [number, number][] },
+  ],
+  sleeps: [{ start: Date.parse('2026-12-20T22:30:00Z'), end: Date.parse('2026-12-21T06:30:00Z'), tz: TZ, device: 'H59_0A1B', stages: [[200, 'light'], [80, 'deep'], [100, 'rem']] as [number, 'light' | 'deep' | 'rem'][] }],
+}
+
+describe('a band on the phone, as on the server', () => {
+  test('curves by day, once; nights; steps by the higher count; the latest; and all of it gone', async () => {
+    const api = phone()
+    expect(await api.vitals()).toEqual({ night: null, metrics: [] })
+    expect((await api.saveCurves(band.curves)).changed).toBe(3)
+    expect((await api.saveCurves(band.curves)).changed).toBe(0)
+    expect((await api.curves({ metric: 'hr' })).curves.map(c => [c.day, c.n, c.points?.length])).toEqual([['2026-12-20', 1, 1], ['2026-12-21', 2, 2]])
+    expect((await api.curves({ metric: 'hr', from: '2026-12-21', points: false })).curves[0].points).toBeUndefined()
+    expect(await api.addSleeps(band.sleeps)).toEqual({ created: 1, updated: 0, existing: 0 })
+    expect(await api.addSleeps(band.sleeps)).toEqual({ created: 0, updated: 0, existing: 1 })
+    expect(await api.addSleeps([{ ...band.sleeps[0], end: Date.parse('2026-12-21T07:00:00Z') }])).toEqual({ created: 0, updated: 1, existing: 0 })
+    const v = await api.vitals()
+    expect(v.night?.total).toMatchObject({ asleep: 380, inBed: 510, deep: 80 })
+    expect(v.metrics.map(m => [m.metric, m.day, m.last[1]])).toEqual([['hr', '2026-12-21', 64], ['steps', '2026-12-21', 1200]])
+    await api.saveDaily([{ day: '2026-12-21', steps: 500, activeKcal: 100 }])
+    expect((await api.energy(TZ, '2026-12-21', '2026-12-21')).days[0].steps).toBe(2100)
+    expect((await api.daily('2026-12-21', '2026-12-21')).days[0].steps).toBe(500)
+    const id = v.night!.sleeps[0].id
+    await api.deleteSleeps([id])
+    expect((await api.addSleeps(band.sleeps)).existing).toBe(1)
+    expect((await api.nights()).nights).toHaveLength(0)
+    expect((await api.restoreSleeps([id])).restored).toBe(1)
+    expect(await api.deleteBandData('H59_0A1B')).toEqual({ curves: 3, sleeps: 1 })
+    expect(await api.vitals()).toEqual({ night: null, metrics: [] })
+    await expect(api.saveCurves([{ ...band.curves[0], tz: 'Mars/Base' }])).rejects.toBeInstanceOf(ApiError)
+  })
+})
+
 describe('moving between the phone and a server', () => {
   let t: any
   let server: Api
@@ -149,6 +188,37 @@ describe('moving between the phone and a server', () => {
     const gone = await p.deleteEcg([s.id])
     expect(gone.deleted).toEqual([s.id])
     expect((await p.restoreEcg([s.id])).restored).toBe(1)
+  })
+
+  test('what a band gave: every device\'s, with the nights\' ids, once, and back', async () => {
+    const p = phone()
+    await p.saveCurves([...band.curves, { ...band.curves[0], device: 'other', points: band.curves[0].points.slice(0, 1) }])
+    await p.addSleeps(band.sleeps)
+    await copyAll(p, server)
+    await copyAll(p, server)
+    const plain = (x: { curves: { updatedAt: number }[] }) => x.curves.map(({ updatedAt: _, ...c }) => c)
+    expect(plain(await server.curves({ all: true }))).toEqual(plain(await p.curves({ all: true })))
+    expect((await server.allSleeps()).sleeps.map(s => s.id)).toEqual((await p.allSleeps()).sleeps.map(s => s.id))
+    const v = await server.vitals()
+    expect(v.metrics).toEqual((await p.vitals()).metrics)
+    const q = phone()
+    await copyAll(server, q)
+    expect(plain(await q.curves({ all: true }))).toEqual(plain(await p.curves({ all: true })))
+    expect((await q.nights()).nights[0].total).toEqual(v.night!.total)
+  })
+
+  test('a server from before bands: nothing to do without a band, and said with one', async () => {
+    const oldLocal = createLocal(memoryKv())
+    const old = makeApi(async <T,>(m: string, path: string, body?: unknown) => {
+      if (/^\/api\/v1\/(curves|sleeps|vitals|bands)/.test(path)) throw new ApiError(404, 'not-found', 'no such route')
+      return oldLocal.call<T>(m, path, body)
+    })
+    const p = phone()
+    await p.addMeasurement({ type: 'weight', at: Date.now() - HOUR, value: { kg: 80 } })
+    expect((await copyAll(p, old)).readings).toBe(1)
+    expect((await copyAll(old, phone())).readings).toBe(1)
+    await p.saveCurves(band.curves)
+    await expect(copyAll(p, old)).rejects.toMatchObject({ code: 'old-server' })
   })
 
   test('the profile: empty fields filled, set ones only when newer', () => {

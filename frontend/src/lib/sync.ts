@@ -2,7 +2,7 @@
 // on its own goes up when it is connected to a server, and the server's comes down when it is disconnected. Safe to
 // run again after a failure: readings keep their ids, so nothing is copied twice.
 
-import type { Api, Measurement, Profile, Session } from '../endpoints.ts'
+import { ApiError, type Api, type Measurement, type Profile, type Session } from '../endpoints.ts'
 import { PROFILE_KEYS } from '../../../core/profile.ts'
 
 export interface CopyProgress { done: number; total: number }
@@ -38,6 +38,31 @@ export function profilePatch(from: Profile, to: Profile): Partial<Profile> {
     if (b === null || b === undefined || newer) patch[k] = a
   }
   return patch as Partial<Profile>
+}
+
+const noRoute = (e: unknown) => e instanceof ApiError && e.status === 404
+
+/**
+ * What bands gave: curves a month at a time (saved again, they change nothing) and nights, with their ids. A server from
+ * before bands (0.3) has none to give; asked to take some, it cannot, and that is said instead of leaving them behind.
+ */
+async function copyVitals(from: Api, to: Api): Promise<void> {
+  let index
+  try { index = (await from.curves({ points: false, all: true })).curves } catch (e) { if (noRoute(e)) return; throw e }
+  const { sleeps } = await from.allSleeps()
+  if (!index.length && !sleeps.length) return
+  try { await to.saveCurves([]) } catch (e) { throw noRoute(e) ? new ApiError(501, 'old-server', 'the server is from before bands: update it') : e }
+  const days = [...new Set(index.map(c => c.day))]
+  for (let i = 0; i < days.length; i += 31) {
+    const part = days.slice(i, i + 31)
+    const { curves } = await from.curves({ from: part[0], to: part[part.length - 1], all: true })
+    for (let j = 0; j < curves.length; j += 100) {
+      await to.saveCurves(curves.slice(j, j + 100).map(c => ({ device: c.device, metric: c.metric, tz: c.tz, points: c.points ?? [] })))
+    }
+  }
+  for (let i = 0; i < sleeps.length; i += 500) {
+    await to.addSleeps(sleeps.slice(i, i + 500).map(({ createdAt: _c, updatedAt: _u, day: _d, ...s }) => s))
+  }
 }
 
 /** Everything in [from] that [to] lacks: the profile, every reading and session, and the days, in batches of 500. */
@@ -76,6 +101,7 @@ export async function copyAll(from: Api, to: Api, onProgress?: (p: CopyProgress)
     await to.addEcg({ id: full.id, start: full.start, hz: full.hz, unitUv: full.unitUv, lead: full.lead, source: full.source, device: full.device,
       note: full.note, leadOff: full.leadOff, samples: full.samples })
   }
+  await copyVitals(from, to)
   const { days } = await from.daily()
   for (let i = 0; i < days.length; i += 2000) await to.saveDaily(days.slice(i, i + 2000).map(({ updatedAt: _, ...d }) => d))
   return { readings: done }

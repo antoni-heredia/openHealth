@@ -1,7 +1,7 @@
 # Data model
 
 SQLite through `node:sqlite`, one file: `data/openhealth.db`. The schema is [api/schema.sql](../api/schema.sql);
-`PRAGMA user_version` is its version (3), and each later change is a numbered file in `api/migrations/`.
+`PRAGMA user_version` is its version (8), and each later change is a numbered file in `api/migrations/`.
 
 Times are UTC epoch milliseconds. Weights in kilograms, pressures in mmHg, heights in centimetres.
 
@@ -65,7 +65,8 @@ watch's heart rate for a workout logged in openGym), without counting a source t
 ## daily_activity
 
 Each day's `steps` and `active_kcal` (YYYY-MM-DD where the person was), as Health Connect adds them up from every app.
-The latest read wins.
+The latest read wins. A band's own count is not here but in its `steps` curve; a day shows the higher of the two, never
+both added (`withBandSteps`).
 
 ## lab_reports
 
@@ -80,6 +81,28 @@ A single-lead ECG strip (`core/ecg.ts`): `start_at`, `duration_ms`, `hz`, `unit_
 device said) and `summary`, JSON, what `analyseEcg` found when it arrived: `{ hr, beats, rrMs, rmssd, sdnn, quality, sqi,
 offRhythm, peaks }`. The samples are not in the table: `data/ecg/<user>/<id>.i16.gz`, int16 little-endian, gzipped
 (a 30 s strip at 500 Hz is 30 kB raw). Deleted ones are tombstones; their file stays until the account goes.
+
+## curves
+
+What a band measures through the day (`core/curves.ts`): one row per person, `metric`, `day` (where the person was) and
+`device` (the band's Bluetooth name).
+
+| Column | |
+|---|---|
+| `metric` | `hr` (bpm), `spo2` and `spo2_low` (%, the mean and the lowest of each stretch), `hrv` (ms), `stress` (1–100, the band's own scale), `temp` (°C at the skin), `steps`. Not checked by the table: a new one is a line in `METRICS` |
+| `tz` | the zone the band's clock was in; bands keep local times without one |
+| `points` | JSON, `[[minute since the epoch, value], …]` in order |
+| `n`, `min`, `max`, `avg`, `sum` | the day in five numbers, so a list of months reads no points |
+
+Reading a band again lays its points over the day's, minute by minute: nothing is added twice and nothing goes
+(`mergeDay`). A day with two bands answers the one with more points (`bestCurves`); they are never mixed.
+
+## sleeps
+
+A stretch of sleep, a night or a nap (`core/sleep.ts`): `start_at`, `end_at`, `tz`, `device`, `day` (the one the person woke
+up in) and `stages`, JSON, `[[minutes, deep | light | rem | awake | asleep], …]` from the start. One that overlaps another of
+the same device replaces it (a night read half way, and then whole); a deleted one (`deleted_at`) is not brought back by
+reading the band again (`sleepDecision`). Forgetting a band with its data deletes its rows here and in `curves` for good.
 
 ## links
 

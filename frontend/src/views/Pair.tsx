@@ -40,8 +40,10 @@ export function Pair({ onUser, onBack }: { onUser: (u: User) => void; onBack?: (
     try {
       await moveToServer(setCopying)
       onUser(user)
-    } catch {
-      setError(t('Could not copy everything to the server. Nothing is lost: try again.'))
+    } catch (e) {
+      setError(e instanceof ApiError && e.code === 'old-server'
+        ? t('The server is an older version, with no room for what your band measured. Update it and try again: nothing is lost.')
+        : t('Could not copy everything to the server. Nothing is lost: try again.'))
     } finally { setBusy(false); setCopying(null) }
   }
 

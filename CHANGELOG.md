@@ -6,6 +6,9 @@ release's notes say what its betas brought too.
 
 ## Unreleased
 
+- Room for what a band measures: curves through the day (heart rate, oxygen, HRV, stress, temperature, steps) and nights
+  with their stages, on the server or on the phone alone. A day's steps are the higher of the band's and Health Connect's.
+
 ## 0.4.0-beta.6 — 2026-12-27
 
 - Weight: the big number is the latest weigh-in, with the trend small under it, on Today, Weight and Health.

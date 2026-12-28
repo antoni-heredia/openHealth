@@ -60,6 +60,7 @@ export const es: Record<string, string> = {
   "Copied: {code}": "Copiado: {code}",
   "Copying to the server: {done} of {total}…": "Copiando al servidor: {done} de {total}…",
   "Could not confirm it is you.": "No se pudo confirmar que eres tú.",
+  "The server is an older version, with no room for what your band measured. Update it and try again: nothing is lost.": "El servidor es una versión anterior, sin sitio para lo que midió tu pulsera. Actualízalo y vuelve a intentarlo: no se pierde nada.",
   "Could not copy everything to the server. Nothing is lost: try again.": "No se pudo copiar todo al servidor. No se ha perdido nada: inténtalo otra vez.",
   "Could not load. Try again.": "No se pudo cargar. Inténtalo de nuevo.",
   "Could not read Health Connect": "No se pudo leer Health Connect",

@@ -13,9 +13,10 @@ test('a migration leaves a copy of the database as it was', () => {
     const old = openDb(dir)
     const current = old.prepare('PRAGMA user_version').get().user_version
     const sql = fs.readFileSync(new URL(`../migrations/${current}.sql`, import.meta.url), 'utf8')
-    const table = /CREATE TABLE (\w+)/.exec(sql)?.[1]
+    const tables = [...sql.matchAll(/CREATE TABLE (\w+)/g)].map(m => m[1])
+    const [table] = tables
     assert.ok(table, `migrations/${current}.sql makes a table (otherwise this test needs another way to go one back)`)
-    old.exec(`DROP TABLE ${table}`)
+    for (const x of tables) old.exec(`DROP TABLE ${x}`)
     old.exec(`PRAGMA user_version = ${current - 1}`)
     old.close()
     const has = (d, name) => !!d.prepare('SELECT 1 FROM sqlite_master WHERE name = ?').get(name)

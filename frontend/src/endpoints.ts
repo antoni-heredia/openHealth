@@ -9,8 +9,11 @@ import type { ActivitySummary, DailyActivity, Session, SessionInput, Sport } fro
 import type { DayEnergy } from '../../core/energy.ts'
 import type { LabReport, LabResult } from '../../core/labs.ts'
 import type { EcgSource, EcgSummary } from '../../core/ecg.ts'
+import type { Curve, CurveInput } from '../../core/curves.ts'
+import type { Night, Sleep, SleepInput } from '../../core/sleep.ts'
+import type { Vitals } from '../../core/vitals.ts'
 
-export type { Measurement, MeasurementInput, MeasurementType, Summary, ActivitySummary, DailyActivity, Session, SessionInput, Sport, LabReport, LabResult, EcgSummary }
+export type { Measurement, MeasurementInput, MeasurementType, Summary, ActivitySummary, DailyActivity, Session, SessionInput, Sport, LabReport, LabResult, EcgSummary, Curve, CurveInput, Night, Sleep, SleepInput, Vitals }
 
 /** An ECG strip as the api answers it (api/ecg.js): with its samples (base64 int16) only when asked for one. */
 export interface EcgStrip {
@@ -142,6 +145,24 @@ export function makeApi(call: Call) {
     noteEcg: (id: string, note: string) => call<EcgStrip>('PATCH', `/api/v1/ecg/${encodeURIComponent(id)}`, { note }),
     deleteEcg: (ids: string[]) => call<{ deleted: string[] }>('POST', '/api/v1/ecg/delete', { ids }),
     restoreEcg: (ids: string[]) => call<{ restored: number }>('POST', '/api/v1/ecg/restore', { ids }),
+    /** What a band measures: its curves by day (points: false, only their numbers), its nights, the latest of each. */
+    curves: (q: { metric?: string; from?: string; to?: string; points?: boolean; all?: boolean } = {}) => {
+      const s = new URLSearchParams([...(q.metric ? [['metric', q.metric]] : []), ...(q.from ? [['from', q.from]] : []), ...(q.to ? [['to', q.to]] : []),
+        ...(q.points === false ? [['points', '0']] : []), ...(q.all ? [['all', '1']] : [])])
+      return call<{ curves: Curve[] }>('GET', `/api/v1/curves${s.size ? '?' + s : ''}`)
+    },
+    saveCurves: (curves: CurveInput[]) => call<{ changed: number }>('PUT', '/api/v1/curves', { curves }),
+    nights: (from?: string, to?: string) => {
+      const s = new URLSearchParams([...(from ? [['from', from]] : []), ...(to ? [['to', to]] : [])])
+      return call<{ nights: Night[] }>('GET', `/api/v1/sleeps${s.size ? '?' + s : ''}`)
+    },
+    /** Every sleep of every device, to copy them. */
+    allSleeps: () => call<{ sleeps: Sleep[] }>('GET', '/api/v1/sleeps?all=1'),
+    addSleeps: (sleeps: SleepInput[]) => call<{ created: number; updated: number; existing: number }>('POST', '/api/v1/sleeps', { sleeps }),
+    deleteSleeps: (ids: string[]) => call<{ deleted: string[] }>('POST', '/api/v1/sleeps/delete', { ids }),
+    restoreSleeps: (ids: string[]) => call<{ restored: number }>('POST', '/api/v1/sleeps/restore', { ids }),
+    vitals: () => call<Vitals>('GET', '/api/v1/vitals'),
+    deleteBandData: (device: string) => call<{ curves: number; sleeps: number }>('POST', '/api/v1/bands/delete', { device }),
     importZepp: (csv: string, tz: string) => call<{ found: number; created: number; merged: number; skipped: number }>('POST', '/api/v1/import/zepp', { csv, tz }),
     links: () => call<{ links: Link[] }>('GET', '/api/v1/links'),
     linkOpenGym: (url: string, token: string, tz: string) =>

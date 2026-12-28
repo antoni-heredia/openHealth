@@ -1,4 +1,4 @@
--- openHealth database, schema version 3 (api/migrations/ brings older databases here).
+-- openHealth database, schema version 8 (api/migrations/ brings older databases here).
 --
 -- SQLite through node:sqlite (Node 24). api/db.js applies this file to an empty database; every later change is a
 -- numbered migration in api/migrations/ and bumps PRAGMA user_version. docs/DATA_MODEL.md explains each table.
@@ -221,6 +221,43 @@ CREATE TABLE ecg_strips (
   deleted_at  INTEGER
 );
 CREATE INDEX ecg_strips_user ON ecg_strips (user_id, start_at DESC) WHERE deleted_at IS NULL;
+
+-- ---------- What a band measures ----------
+
+-- A device's curve of a day (core/curves.ts): heart rate, oxygen, HRV, stress, temperature, steps, a point every few
+-- minutes. Whatever a band gives fits: a new metric is a line in core/curves.ts, not a migration. The five numbers beside
+-- the points let a list of months read none of them.
+CREATE TABLE curves (
+  user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  metric     TEXT NOT NULL,                       -- hr, spo2, spo2_low, hrv, stress, temp, steps
+  day        TEXT NOT NULL,                       -- YYYY-MM-DD where the person was
+  device     TEXT NOT NULL,                       -- the band's Bluetooth name
+  tz         TEXT NOT NULL,                       -- IANA zone the band's clock was in
+  points     TEXT NOT NULL,                       -- JSON: [[minute since the epoch, value], …] in order
+  n          INTEGER NOT NULL,
+  min        REAL NOT NULL,
+  max        REAL NOT NULL,
+  avg        REAL NOT NULL,
+  sum        REAL NOT NULL,                       -- the day's steps
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, metric, day, device)
+) WITHOUT ROWID;
+
+-- A stretch of sleep (core/sleep.ts): the night, or a nap, and its stages as the band estimates them.
+CREATE TABLE sleeps (
+  id         TEXT PRIMARY KEY,
+  user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  day        TEXT NOT NULL,                       -- YYYY-MM-DD the person woke up in
+  start_at   INTEGER NOT NULL,
+  end_at     INTEGER NOT NULL,
+  tz         TEXT NOT NULL,
+  stages     TEXT NOT NULL DEFAULT '[]',          -- JSON: [[minutes, deep | light | rem | awake | asleep], …] from the start
+  device     TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  deleted_at INTEGER                              -- tombstone: reading the band again does not bring it back
+);
+CREATE INDEX sleeps_user ON sleeps (user_id, day);
 
 -- ---------- Links to the sister apps ----------
 

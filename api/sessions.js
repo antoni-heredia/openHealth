@@ -6,6 +6,7 @@ import { HttpError, json, readJson } from './http.js'
 import { activitySummary, checkDaily, checkSession, isSport, shiftDay, sessionDecision, SPORTS } from '../core/sessions.ts'
 import { dayOf, validZone } from '../core/measurements.ts'
 import { bmrOn, energyFor } from '../core/energy.ts'
+import { withBandSteps } from '../core/curves.ts'
 
 const MAX_BATCH = 500
 const DAY = 86400_000
@@ -31,6 +32,8 @@ export function createSessions({ db, auth, profile }) {
     inRange: db.prepare('SELECT * FROM sessions WHERE user_id = ? AND deleted_at IS NULL AND start_at BETWEEN ? AND ?'),
     weighIns: db.prepare("SELECT type, at, value FROM measurements WHERE user_id = ? AND type = 'weight' AND deleted_at IS NULL ORDER BY at"),
     days: db.prepare('SELECT * FROM daily_activity WHERE user_id = ? AND day BETWEEN ? AND ? ORDER BY day'),
+    // A band's own count of each day (its steps curve): the highest of the bands that day
+    bandSteps: db.prepare("SELECT day, CAST(MAX(sum) AS INTEGER) AS steps FROM curves WHERE user_id = ? AND metric = 'steps' AND day BETWEEN ? AND ? GROUP BY day"),
     recent: db.prepare('SELECT * FROM sessions WHERE user_id = ? AND deleted_at IS NULL AND start_at >= ? ORDER BY start_at'),
   }
 
@@ -41,6 +44,8 @@ export function createSessions({ db, auth, profile }) {
   })
   const dayView = r => ({ day: r.day, steps: r.steps, activeKcal: r.active_kcal, totalKcal: r.total_kcal, updatedAt: r.updated_at })
   const weighIns = userId => q.weighIns.all(userId).map(r => ({ type: r.type, at: r.at, value: JSON.parse(r.value) }))
+  /** The stored days with the band's steps (core/curves.ts withBandSteps). */
+  const daysOf = (userId, from, to) => withBandSteps(q.days.all(userId, from, to).map(dayView), q.bandSteps.all(userId, from, to))
   const kept = r => r && { ...view(r), deletedAt: r.deleted_at }
 
   /** One checked session: inserted, updated, or left (core/sessions.ts sessionDecision). Answers [row, created]. */
@@ -177,19 +182,19 @@ export function createSessions({ db, auth, profile }) {
       json(res, 200, { saved: days.length })
     },
 
-    // ?from=YYYY-MM-DD&to=YYYY-MM-DD&tz=<zone>: what was stored, and with a zone each day's energy (core/energy.ts)
+    // ?from=YYYY-MM-DD&to=YYYY-MM-DD&tz=<zone>: what Health Connect gave, and with a zone each day's energy
+    // (core/energy.ts) and the band's steps when they are more
     'GET /api/v1/daily': async (req, res, _p, url) => {
       const user = auth.requireUser(req)
       const from = url.searchParams.get('from') ?? '1990-01-01'
       const to = url.searchParams.get('to') ?? '9999-12-31'
       if (![from, to].every(d => /^\d{4}-\d{2}-\d{2}$/.test(d))) throw new HttpError(400, 'invalid', 'from and to are YYYY-MM-DD')
       const tz = url.searchParams.get('tz')
-      const stored = q.days.all(user.id, from, to).map(dayView)
-      if (!tz) return json(res, 200, { days: stored })
+      if (!tz) return json(res, 200, { days: q.days.all(user.id, from, to).map(dayView) })
       if (!validZone(tz)) throw new HttpError(400, 'invalid', 'tz must be an IANA time zone')
       const span = [Date.parse(from + 'T00:00:00Z') - DAY, Math.min(Date.parse(to + 'T23:59:59Z') + DAY, 8.64e15)]
       const sessions = q.inRange.all(user.id, ...span).map(view)
-      json(res, 200, { days: energyFor(stored, sessions, weighIns(user.id), profile.fields(user.id), tz, Date.now(), { from, to }) })
+      json(res, 200, { days: energyFor(daysOf(user.id, from, to), sessions, weighIns(user.id), profile.fields(user.id), tz, Date.now(), { from, to }) })
     },
 
     // Today and the last 7 days (core/sessions.ts activitySummary), in the person's zone: ?tz=Europe/Madrid
@@ -203,7 +208,7 @@ export function createSessions({ db, auth, profile }) {
       const p = profile.fields(user.id)
       const w = weighIns(user.id)
       const range = { from: shiftDay(today, -7), to: today }
-      const days = energyFor(q.days.all(user.id, range.from, range.to).map(dayView), sessions, w, p, tz, now, range)
+      const days = energyFor(daysOf(user.id, range.from, range.to), sessions, w, p, tz, now, range)
       json(res, 200, activitySummary(sessions, days, today, (at, z) => dayOf(at, z || tz), { bmr: bmrOn(now, w, p), activityLevel: p.activityLevel }))
     },
   }
