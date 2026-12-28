@@ -167,6 +167,34 @@ AD8232, 500 Hz) or a Polar H10 chest strap (130 Hz). `core/ecg.ts` measures it w
 fibrillation) or diagnose anything, and every ECG screen says so. **Safety**: the device runs on its battery only;
 never with the electrodes on while it is plugged into a charger, a computer or the mains.
 
+## Sleep
+
+The hours asleep and the stages are the band's own estimate, from movement and pulse; openHealth adds them up and does not
+work them out again. The night belongs to the day the person woke up in; a nap is its own stretch, added to the day.
+
+**How far to trust them**: compared at home with a sleep EEG headband, four devices of this kind (none of them the bands read
+here) got the night's totals right on most nights, were better at detecting sleep than wake, and varied a lot in the stages:
+"these devices, in their current form, are still best utilized for tracking sleep-wake outcomes and not sleep stages" (Chinoy
+ED, Cuellar JA, Jameson JT, Markwald RR. *Performance of Four Commercial Wearable Sleep-Tracking Devices Tested Under
+Unrestricted Conditions at Home in Healthy Young Adults*. Nat Sci Sleep 2022;14:493–516,
+[doi:10.2147/NSS.S348795](https://doi.org/10.2147/NSS.S348795)). The Sleep screen says so, and no stage has a "good" amount.
+
+## A band's readings
+
+Heart rate, oxygen, variability, stress and skin temperature through the day are shown as the band gives them, with their day's
+average, lowest and highest. There are no thresholds, colours or alerts on them.
+
+- **Oxygen** from the wrist is harder than from a finger: less blood reaches the skin there and the signal is noisier (e.g.
+  *Prospective clinical validation of the Empatica EmbracePlus wristband as a reflective pulse oximeter*, Front Digit Health 2023,
+  [PMC10726006](https://pmc.ncbi.nlm.nih.gov/articles/PMC10726006/)), and any pulse
+  oximeter is affected by poor circulation and skin temperature
+  ([FDA](https://www.fda.gov/consumers/consumer-updates/pulse-oximeters-and-oxygen-concentrators-what-know-about-home-oxygen-therapy)).
+  A low value alone means little. It is not mixed with the SpO2 readings of a finger oximeter.
+- **Stress** is a score of the band's maker, unpublished: shown as such.
+- **Steps**: the day's are the higher of the band's own count and Health Connect's, never both.
+- **Days**: an average is only drawn for days that are over.
+- **Not kept**: blood pressure without a cuff and blood sugar, which some bands claim to give.
+
 ## Devices
 
 - **Blood-pressure monitors** with the standard Bluetooth Blood Pressure service (0x1810): each Blood Pressure

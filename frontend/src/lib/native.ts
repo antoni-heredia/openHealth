@@ -3,6 +3,7 @@
 
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import type { MeasurementInput } from '../../../core/measurements.ts'
+import type { BandAlarm, BandClock, What } from '../../../core/bands/driver.ts'
 
 export const isNative = Capacitor.isNativePlatform()
 
@@ -70,6 +71,28 @@ export async function bluetoothReady(): Promise<'permission' | 'off' | 'none' | 
   const s = await Ble.status()
   return s.bluetooth === 'on' ? null : s.bluetooth
 }
+
+// ---------- Bluetooth: a plain radio for the bands (lib/bands.ts) ----------
+
+export interface Nearby { address: string; name: string; rssi: number; services: string[] }
+export interface Connected { address: string; name: string; mtu: number; services: { uuid: string; chars: string[] }[] }
+
+/** One connection at a time; characteristics by their whole UUID, bytes as hex. Rejects with a code (lib/deviceText.ts). */
+interface GattPlugin {
+  scan(o?: { seconds?: number }): Promise<void>
+  stopScan(): Promise<void>
+  connect(o: { address: string; mtu?: number; seconds?: number }): Promise<Connected>
+  disconnect(): Promise<void>
+  subscribe(o: { char: string }): Promise<void>
+  read(o: { char: string }): Promise<{ data: string }>
+  write(o: { char: string; data: string }): Promise<void>
+  addListener(e: 'found', f: (e: Nearby) => void): Promise<PluginListenerHandle>
+  addListener(e: 'scanned', f: (e: { problem?: string }) => void): Promise<PluginListenerHandle>
+  addListener(e: 'notify', f: (e: { char: string; data: string }) => void): Promise<PluginListenerHandle>
+  addListener(e: 'gone', f: (e: { status: number }) => void): Promise<PluginListenerHandle>
+}
+
+export const Gatt = registerPlugin<GattPlugin>('Gatt')
 
 // ---------- Health Connect ----------
 
@@ -145,8 +168,27 @@ export interface PhoneSettings {
   healthHistory: boolean
   /** The ECG device this phone records with, once found. */
   ecg: { address: string; name: string } | null
+  /** The band this phone reads (lib/bands.ts). */
+  band: PhoneBand | null
 }
-const DEFAULTS: PhoneSettings = { health: false, healthSince: 0, monitor: null, healthHistory: false, ecg: null }
+
+export interface PhoneBand {
+  address: string
+  /** Its Bluetooth name: which band it is (core/bands/index.ts), and how what it measures is kept. */
+  name: string
+  clocks: BandClock[]
+  /** Up to when each thing has been read. */
+  until: Partial<Record<What, number>>
+  battery: number | null
+  charging: boolean
+  firmware: string | null
+  /** The last time it was read whole; 0, never. */
+  lastRead: number
+  /** The phone's list is the good one: the band is told on connecting when it changed (pending). */
+  alarms: BandAlarm[]
+  alarmsPending: boolean
+}
+const DEFAULTS: PhoneSettings = { health: false, healthSince: 0, monitor: null, healthHistory: false, ecg: null, band: null }
 export function phoneSettings(): PhoneSettings {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(SETTINGS) || '{}') } } catch { return { ...DEFAULTS } }
 }

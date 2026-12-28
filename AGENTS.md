@@ -17,7 +17,8 @@ they do, and read the matching openRunning file first (`~/src/openRunning` on th
 ```
 core/       shared TypeScript, no dependencies: measurements.ts (types, checks), health.ts (blood-pressure categories,
             weight trend, BMI, age), summary.ts (the Today screen), profile.ts; gatt.ts (standard Bluetooth health
-            devices), xiaomi.ts (the scale's advertisements), body.ts (composition from impedance). Erasable syntax only: Node 24 runs it
+            devices), xiaomi.ts (the scale's advertisements), body.ts (composition from impedance);
+            curves.ts and sleep.ts (what a band measures), bands/ (a driver per brand of band: docs/BANDS.md). Erasable syntax only: Node 24 runs it
             as it is, Vite bundles it. Tests: *.test.ts with node:test
 api/        server.js (node:http, routes as keys of one object), db.js (node:sqlite), auth.js and friends (ported
             from openGym through openRunning), profile.js, measurements.js; schema.sql, openapi.yaml; test/
@@ -25,7 +26,7 @@ frontend/   React 19 + Vite + TypeScript: src/views (one per screen), src/compon
             src/lib/local.ts answers the api's routes on the phone (standalone mode), lib/sync.ts moves everything to
             a server and back, lib/devices.ts turns the radio's bytes into readings, lib/native.ts is the bridge
 frontend/android/  the Capacitor app; its Kotlin in app/src/main/java/com/toniheredia/openhealth/: ble/ (the scale's
-            advertisements, the monitor's GATT; raw bytes only, read in core/) and health/ (Health Connect)
+            advertisements, the monitor's GATT, a plain radio for the bands; raw bytes only, read in core/) and health/ (Health Connect)
 firmware/ecg/  the ECG device (ESP32 + AD8232, PlatformIO): one environment and one boards/<board>.h per board;
             src/protocol.h is docs/ECG_BLE.md in C; its own version (OH_FW_VERSION), images on every release
 web/        nginx image: builds the frontend, serves it at BASE_PATH, proxies /api
@@ -47,7 +48,7 @@ The Android app: `scripts/android.sh build | test | install [IP:PORT] | apk` (a 
 the signed one a release carries). Without
 the devices, try the phone screens in a browser by mocking Capacitor's bridge (`window.androidBridge` and
 `window.Capacitor.PluginHeaders`, then Capacitor's native-bridge.js), with a fake scale and monitor that send the bytes
-the real ones would.
+the real ones would. `scripts/try-band.sh` does it for the band, against the test copy, and leaves screenshots.
 
 ## Branches, versions and releases
 
@@ -71,7 +72,7 @@ The whole process is [docs/RELEASING.md](docs/RELEASING.md). In short:
 ## Rules
 
 - **Centralise, don't duplicate.** Training belongs to openGym, runs to openRunning, food to openNutrition: read
-  them, never copy their logic or keep a second editable copy. openHealth owns body readings, the ECG and identity.
+  them, never copy their logic or keep a second editable copy. openHealth owns body readings, the band's, the ECG and identity.
 - **Health data is private to its person.** Every route that reads readings filters by the signed-in user. Admin
   routes never return readings or anything derived from them. Never log a reading's value.
 - **Not a medical device.** Show readings with the published thresholds and their source (docs/HEALTH.md); never
@@ -85,7 +86,7 @@ The whole process is [docs/RELEASING.md](docs/RELEASING.md). In short:
   also when a key is no longer used.
 - **`core/` stays erasable TypeScript** with `.ts` imports and no dependencies.
 - **Bytes are read in `core/`, never in Kotlin.** The plugins hand over raw advertisements and indications; the
-  parsers live in core/gatt.ts and core/xiaomi.ts with tests, so they are the same everywhere.
+  parsers live in core/gatt.ts, core/xiaomi.ts and core/bands/ with tests, so they are the same everywhere.
 - **Few dependencies.** Prefer what Node 24 ships. The planned exception is `oidc-provider` for the sign-in of the
   other apps (docs/dev/DECISIONS.md).
 - **Secrets and data never in the repo**: `.env`, `data/`. `.gitignore` covers them.

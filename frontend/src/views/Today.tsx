@@ -16,8 +16,10 @@ import { AddSheet } from './Add.tsx'
 import { DeviceButtons } from './Devices.tsx'
 import { isNative } from '../lib/native.ts'
 import { typedIn } from '../lib/devices.ts'
+import { useBand } from '../lib/bands.ts'
 import { UpdateCard } from '../components/AppUpdate.tsx'
 import { ActivityToday } from './Activity.tsx'
+import { BandToday } from './Sleep.tsx'
 import { DIRECTION_ARROWS, DIRECTION_NAMES, direction, useChartNumbers } from '../lib/chartNumbers.ts'
 
 const DAY = 86400_000
@@ -32,7 +34,10 @@ export function Today() {
   const [adding, setAdding] = useState(false)
   const s = summary.data
   const today = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })
-  const nothing = s && !s.weight && !s.bp && !s.restingHr && !s.spo2
+  const { news } = useBand()
+  const band = useData(() => api.vitals(), [news])
+  const banded = !!band.data && (band.data.night !== null || band.data.metrics.length > 0)
+  const nothing = s && !s.weight && !s.bp && !s.restingHr && !s.spo2 && !banded
 
   const w = s?.weight
   const b = s?.bp
@@ -50,6 +55,7 @@ export function Today() {
       {summary.error && <Card><div className="error">{t('Could not load. Try again.')}</div></Card>}
       {isNative && <UpdateCard />}
       {isNative && <DeviceButtons onSaved={summary.reload} />}
+      <BandToday vitals={band.data} />
       {nothing && (
         <Empty icon={<Icon.health />} title={t('Nothing here yet')} text={isNative ? t('Step on the scale or read the monitor with the buttons above, or type a reading in with +.') : t('Weigh yourself or take your blood pressure, and type it in with +.')}
           action={<button className="btn small" onClick={() => setAdding(true)}><Icon.plus />{t('New reading')}</button>} />

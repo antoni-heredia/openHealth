@@ -27,3 +27,16 @@ fallback, so openHealth being down never locks anyone out of a session they have
 body-composition scales broadcast weight and impedance in their advertisements (read without connecting); the
 composition is worked out from the impedance with published formulas and the impedance is kept. Other scales go
 through openScale and Health Connect.
+
+**D8. Bands: read by openHealth itself, one file per brand.** The phone talks to the band directly, without its
+maker's app or cloud (docs/BANDS.md). Health Connect as the way in was left out: it needs the maker's app and its
+account anyway, and gives only what that app chooses to write. The bytes are read in `core/bands/`, as every device's
+are, and the radio in Kotlin knows no brand: a band is added without touching the app's native side, and is tested
+without a phone. What they give is kept neutral (curves and nights), so changing band changes nothing above.
+
+**D9. The band is read on opening the app, not in the background.** The H59 keeps about a week, so nothing is lost by
+opening the app now and then, and there is no service to keep alive, no notification and no battery spent. The phone's
+list of alarms is the good one: the band is told when it changed.
+
+**D10. One device a day for each measure.** With two bands (or a band and Health Connect's steps) the day is the one's
+that has most of it: never mixed, never added up.

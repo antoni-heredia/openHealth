@@ -28,6 +28,8 @@
   --d-sys: #ff6b6b;
   --d-dia: #5e9cff;
   --d-hr: #ff453a;
+  /* sleep stages, told apart by any eye (checked together, on each theme's surface) */
+  --sl-deep: #6a5be0; --sl-light: #4a9bff; --sl-rem: #1fa3a0; --sl-awake: #d97f16; --sl-kicker: #8f84f5;
   /* blood-pressure categories, optimal to grade 3 */
   --bp-0: #30d158; --bp-1: #8bd346; --bp-2: #ffd60a; --bp-3: #ff9f0a; --bp-4: #ff453a; --bp-5: #bf5af2;
   --r-sm: 8px; --r: 12px; --r-card: 14px; --r-lg: 16px; --r-xl: 22px;
@@ -64,6 +66,7 @@
     --d-sys: #d92d2d;
     --d-dia: #1f6fe0;
     --d-hr: #ff3b30;
+    --sl-deep: #4a3aa7; --sl-light: #2a78d6; --sl-rem: #12997a; --sl-awake: #d8651f; --sl-kicker: #4a3aa7;
     --bp-0: #248a3d; --bp-1: #5c9d1c; --bp-2: #b38f00; --bp-3: #c96a00; --bp-4: #d70015; --bp-5: #8944ab;
     color-scheme: light;
   }
@@ -263,6 +266,15 @@ textarea.input { height: auto; min-height: 80px; padding: 10px 12px; resize: ver
 .big-input .sep { font-size: 36px; color: var(--label-3); }
 .big-input .unit { font-size: 17px; color: var(--label-2); }
 .note { font-size: 13px; color: var(--label-2); line-height: 1.4; }
+
+/* ---------- The band ---------- */
+.band-line { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 13px; color: var(--label-2); }
+.band-line .spinner { width: 14px; height: 14px; margin: 0; border-width: 2px; }
+.day-picks { display: flex; justify-content: center; gap: 6px; }
+.day-picks .chip { width: 40px; height: 40px; padding: 0; justify-content: center; border-radius: 50%; }
+.alarm-time { font-size: 22px; font-weight: 600; color: var(--label); }
+.plain-left { padding: 0; text-align: left; }
+.uuids { white-space: pre; font-family: ui-monospace, monospace; font-size: 11px; }
 
 /* ---------- Body composition ---------- */
 .mass-bar { display: flex; gap: 3px; height: 14px; border-radius: 7px; overflow: hidden; margin-top: 4px; }

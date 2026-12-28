@@ -7,6 +7,7 @@ import {
   ecgCommands, parseEcgInfo, parseEcgPacket, parseEcgStatus, parseHeartRate, StripAssembler,
   type EcgDeviceInfo, type EcgDeviceStatus, type HeartRate,
 } from '../../../core/ecgBle.ts'
+import { yieldBand } from './bands.ts'
 import { Ble, phoneSettings, setPhoneSettings, type EcgEvent } from './native.ts'
 
 export interface EcgHandlers {
@@ -30,6 +31,7 @@ export interface EcgConnection {
 export class EcgError extends Error {}
 
 export async function connectEcg(on: EcgHandlers): Promise<EcgConnection> {
+  yieldBand()
   let strip: StripAssembler | null = null
   let finish: ((a: StripAssembler) => void) | null = null
   let fail: ((e: Error) => void) | null = null

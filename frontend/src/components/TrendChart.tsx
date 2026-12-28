@@ -1,6 +1,6 @@
 // Readings over time: each series as dots (the readings) and/or a 2 px line (a trend), quiet grid lines, optional
 // reference lines (the home blood-pressure limits) and a crosshair that reads the nearest day. Without numbers
-// (lib/chartNumbers.ts, the eye in its corner): the same shape and dates, no values.
+// (lib/chartNumbers.ts, the eye in its corner): the same shape and dates, no values. With [hours], one day by its hours.
 
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { lang, num, t } from '../i18n.ts'
@@ -20,7 +20,17 @@ function niceStep(span: number, ticks: number) {
   return [1, 2, 2.5, 5, 10].map(m => m * p).find(s => s >= raw) ?? raw
 }
 
-export function TrendChart({ series, refs = [], height = 200, unit = '', from, to }: {
+/** The points in runs with no more than [gap] ms between one and the next; all in one without it. */
+function stretches<T extends { x: number }>(points: T[], gap = Infinity): T[][] {
+  const out: T[][] = []
+  for (const p of points) {
+    const last = out[out.length - 1]
+    if (last && p.x - last[last.length - 1].x <= gap) last.push(p); else out.push([p])
+  }
+  return out
+}
+
+export function TrendChart({ series, refs = [], height = 200, unit = '', from, to, hours }: {
   series: Series[]
   /** Horizontal lines: a limit and its label. */
   refs?: { y: number; label: string; color?: string }[]
@@ -28,6 +38,8 @@ export function TrendChart({ series, refs = [], height = 200, unit = '', from, t
   unit?: string
   from?: number
   to?: number
+  /** A day by its hours, in the zone it was measured in. A line is cut where nothing was measured for [gap] ms. */
+  hours?: { tz: string; gap: number }
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(600)
@@ -62,12 +74,13 @@ export function TrendChart({ series, refs = [], height = 200, unit = '', from, t
     const yTicks: number[] = []
     for (let v = lo; v <= hi + step / 2; v += step) yTicks.push(Number(v.toFixed(6)))
     // About one date label per 90 px
-    const n = Math.max(2, Math.min(6, Math.floor(w / 90)))
+    const n = hours ? 5 : Math.max(2, Math.min(6, Math.floor(w / 90)))
     const xTicks = Array.from({ length: n }, (_, i) => x0 + ((x1 - x0) * i) / (n - 1))
     return { x0, x1, sx, sy, yTicks, xTicks, w, h, step }
-  }, [series, refs, width, height, from, to, P])
+  }, [series, refs, width, height, from, to, P, hours])
 
-  const fmtDate = (ms: number, span: number) =>
+  const fmtTime = (ms: number) => new Date(ms).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit', timeZone: hours?.tz })
+  const fmtDate = (ms: number, span: number) => hours ? fmtTime(ms) :
     new Date(ms).toLocaleDateString(lang, span > 300 * DAY ? { month: 'short', year: '2-digit' } : { day: 'numeric', month: 'short' })
 
   // The readings nearest the pointer, one per series
@@ -111,10 +124,10 @@ export function TrendChart({ series, refs = [], height = 200, unit = '', from, t
           ))}
           {series.map(s => (
             <g key={s.name}>
-              {s.line && s.points.length > 1 && (
-                <polyline fill="none" stroke={s.color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round"
-                  points={s.points.map(p => `${g.sx(p.x).toFixed(1)},${g.sy(p.y).toFixed(1)}`).join(' ')} />
-              )}
+              {s.line && stretches(s.points, hours?.gap).map((part, i) => (
+                <polyline key={i} fill="none" stroke={s.color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round"
+                  points={(part.length > 1 ? part : [part[0], part[0]]).map(p => `${g.sx(p.x).toFixed(1)},${g.sy(p.y).toFixed(1)}`).join(' ')} />
+              ))}
               {(s.dots ?? !s.line) && s.points.map((p, i) => <circle key={i} cx={g.sx(p.x)} cy={g.sy(p.y)} r={s.points.length > 120 ? 2 : 3} fill={s.color} opacity={s.line ? 0.5 : 0.9} />)}
             </g>
           ))}
@@ -124,7 +137,7 @@ export function TrendChart({ series, refs = [], height = 200, unit = '', from, t
       )}
       {read?.length ? (
         <div className="read">
-          {new Date(read[0].p.x).toLocaleDateString(lang, { day: 'numeric', month: 'short' })}{numbers ? ' · ' : ''}
+          {hours ? fmtTime(read[0].p.x) : new Date(read[0].p.x).toLocaleDateString(lang, { day: 'numeric', month: 'short' })}{numbers ? ' · ' : ''}
           {numbers ? <>{read.map(({ s, p }) => `${num(p.y, s.digits ?? 0)}`).join(' / ')} {unit}</> : null}
         </div>
       ) : null}

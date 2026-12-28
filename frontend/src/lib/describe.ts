@@ -2,6 +2,7 @@
 
 import { lang, num, t } from '../i18n.ts'
 import type { BpCategory } from '../../../core/health.ts'
+import { zoneOffset } from '../../../core/gatt.ts'
 import type { Measurement } from '../../../core/measurements.ts'
 
 const LB = 0.45359237
@@ -51,6 +52,28 @@ export function whenText(at: number): string {
   if (day(d) === day(yesterday)) return t('Yesterday {time}', { time })
   const sameYear = d.getFullYear() === now.getFullYear()
   return `${d.toLocaleDateString(lang, { weekday: 'short', day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) })} ${time}`
+}
+
+/** When a day (YYYY-MM-DD) begins in [tz], and [plus] days later. */
+export function dayStart(day: string, tz: string, plus = 0): number {
+  const wall = Date.parse(day + 'T00:00:00Z') + plus * 86400_000
+  return wall - zoneOffset(wall - zoneOffset(wall, tz), tz)
+}
+
+/** "23:25", where it happened. */
+export const timeText = (ms: number, tz?: string) => new Date(ms).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit', timeZone: tz })
+
+/** "Mon 28 Dec" of a YYYY-MM-DD. */
+export const dayText = (day: string) => {
+  const s = new Date(day + 'T12:00:00Z').toLocaleDateString(lang, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
+  return s.charAt(0).toUpperCase() + s.slice(1)
+}
+
+/** Where a chart of days begins: at the range's [first] day, or at the first with something, two weeks at least before [last]. */
+export function chartStart(first: string | undefined, something: string, last: string): string {
+  const twoWeeks = new Date(Date.parse(last + 'T12:00:00Z') - 13 * 86400_000).toISOString().slice(0, 10)
+  const from = something < twoWeeks ? something : twoWeeks
+  return first !== undefined && first > from ? first : from
 }
 
 /** "3 days ago" and the like, for how old a reading is. */

@@ -22,13 +22,16 @@ export interface BandModel {
   finds: boolean
 }
 
+/** The band's clock, set by openHealth to the local time of [tz] at [at]. */
+export interface BandClock { at: number; tz: string }
+
 export interface BandContext {
   now: number
   /** Where the phone is. */
   tz: string
   model: BandModel
-  /** The last time openHealth set the band's clock, and to which zone; null the first time. */
-  clock: { at: number; tz: string } | null
+  /** The times openHealth has set the band's clock lately, and to which zone, oldest first. */
+  clocks: BandClock[]
   /** Up to when each thing has been read already (epoch ms; 0, never). */
   since: (what: What) => number
 }
@@ -67,12 +70,13 @@ const DAY = 86400_000
 /**
  * The band's clock into real time. Bands keep local times without saying where: a slot is "10:35 of today". That clock is
  * the one openHealth set the last time, and it does not move with the phone: after a flight, or the night the clocks
- * change, what was measured since then is still in the old hour. What is older than that is read as local time there.
+ * change, what was measured until the next setting is still in the old hour. So each slot goes by the last setting it can
+ * belong to: after it was made, and not in the future. What is older than all of them is read as local time.
  */
-export function bandClock(ctx: Pick<BandContext, 'now' | 'tz' | 'clock'>) {
+export function bandClock(ctx: Pick<BandContext, 'now' | 'tz' | 'clocks'>) {
   const today = dayOf(ctx.now, ctx.tz)
-  const kept = ctx.clock ? zoneOffset(ctx.clock.at, ctx.clock.tz) : 0
-  const zone = ctx.clock?.tz ?? ctx.tz
+  const set = ctx.clocks.map(c => ({ at: c.at, ahead: zoneOffset(c.at, c.tz) })).reverse()
+  const zone = ctx.clocks[0]?.tz ?? ctx.tz
   return {
     today,
     /** YYYY-MM-DD, [n] days before the band's today. */
@@ -84,10 +88,20 @@ export function bandClock(ctx: Pick<BandContext, 'now' | 'tz' | 'clock'>) {
     /** A minute of a day on the band (it may be negative: the evening before) as epoch ms. */
     at(day: string, minuteOfDay: number): number {
       const wall = Date.parse(day + 'T00:00:00Z') + minuteOfDay * 60_000
-      if (ctx.clock && wall - kept >= ctx.clock.at) return wall - kept
+      for (const c of set) if (wall - c.ahead >= c.at && wall - c.ahead <= ctx.now) return wall - c.ahead
       return wall - zoneOffset(wall - zoneOffset(wall, zone), zone)
     },
   }
+}
+
+/** The settings of the clock to remember, with the one made now: those of the band's memory (a week and a bit) and one before. */
+export function keepClocks(clocks: BandClock[], now: BandClock): BandClock[] {
+  const last = clocks[clocks.length - 1]
+  // The same hour as the last one: nothing the band keeps changes
+  if (last && zoneOffset(last.at, last.tz) === zoneOffset(now.at, now.tz) && last.tz === now.tz) return clocks
+  const all = [...clocks, now]
+  const from = all.findLastIndex(c => c.at < now.at - 9 * DAY)
+  return all.slice(Math.max(0, from))
 }
 
 /** How many days back to ask for, today included (0): from the day of the last read on, [max] at most. */

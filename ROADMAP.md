@@ -70,7 +70,7 @@ Where openHealth is going, in order. Version numbers are milestones, not dates.
 - [ ] openNutrition: its `summary:read` link; energy balance (eaten − basal − active)
 - [ ] Calendar of everything, a day's sheet with links to each app; "Connected apps" to see and revoke every link
 
-## v0.4: ECG
+## v0.4: ECG and bands
 
 - [x] `core/ecg.ts`: filters, R peaks (Pan-Tompkins), heart rate, RR, RMSSD, signal quality; tested on PhysioNet
 - [x] Strips stored (`ecg_strips`, samples in `data/ecg/<user>/`), on the phone alone too; Health → ECG
@@ -80,6 +80,12 @@ Where openHealth is going, in order. Version numbers are milestones, not dates.
       boards (a header and a PlatformIO environment per board): AD8232 at 250/500 Hz, electrodes-off, the standard
       Heart Rate Service (0x180D) and its own documented service for the trace (docs/ECG_BLE.md); battery only
 - [x] The app records strips from it: `core/ecgBle.ts`, the Bluetooth plugin, Health → ECG → Record an ECG
+- [x] Bands (docs/BANDS.md): a layer that reads any of them, one file per brand; the H59 (LIGE, QWatch Pro) and the Colmi
+      and Yawell rings, ported from Gadgetbridge. Read on opening the app; its alarms, and making it buzz to find it
+- [x] Sleep by its stages, and heart rate, oxygen, variability and stress through the day
+- [ ] Tried with a real H59 (what 0.4.0 waits for)
+- [ ] Later: writing sleep and heart rate to Health Connect, and reading them from there for bands without a driver; the
+      resting heart rate from the night's curve
 - [ ] Later: upload over Wi-Fi with a device token; Generic Health Sensor (0x1840) once phones and libraries take it
 
 ## v0.5: One account for every app

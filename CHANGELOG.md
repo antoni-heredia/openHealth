@@ -8,6 +8,12 @@ release's notes say what its betas brought too.
 
 - Room for what a band measures: curves through the day (heart rate, oxygen, HRV, stress, temperature, steps) and nights
   with their stages, on the server or on the phone alone. A day's steps are the higher of the band's and Health Connect's.
+- Bands (docs/BANDS.md): the phone reads one without its maker's app: the H59 (LIGE and others, QWatch Pro) and the Colmi and
+  Yawell rings, ported from Gadgetbridge; not tried with a real one yet. You → Add a band; it is read on opening the app.
+- Sleep: the night by its stages and the nights of the weeks behind it. Heart rate, oxygen, variability and stress by the
+  hours of a day and day by day. Last night and the pulse on Today.
+- The band's alarms (it vibrates, with the phone off too) and making it buzz to find it.
+- Diagnostics for bands openHealth does not know: what is around by Bluetooth and its services, to copy.
 
 ## 0.4.0-beta.6 — 2026-12-27
 

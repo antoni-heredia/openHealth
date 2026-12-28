@@ -38,7 +38,8 @@ async function serverCall<T>(method: string, path: string, body?: unknown): Prom
   return data as T
 }
 
-const kv = indexedDbKv()
+/** The phone's storage (also what a band gave and is not saved yet: lib/bands.ts). */
+export const kv = indexedDbKv()
 export const local = createLocal(kv)
 
 // ---------- The server's last answers, for when the phone can't reach it ----------

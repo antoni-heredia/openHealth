@@ -16,14 +16,19 @@ import { Health } from './views/Health.tsx'
 import { LabMarker, LabReportView, Labs } from './views/Labs.tsx'
 import { EcgList, EcgView } from './views/Ecg.tsx'
 import { EcgRecord } from './views/EcgRecord.tsx'
+import { Sleep } from './views/Sleep.tsx'
+import { Vital } from './views/Vital.tsx'
+import { Band, BandNearby } from './views/Band.tsx'
 import { Pair, Welcome } from './views/Pair.tsx'
 import { forgetToken, isNative, mode } from './lib/native.ts'
 import { flushQueue, healthSync } from './lib/devices.ts'
+import { readOnOpening } from './lib/bands.ts'
+import { VITALS, type VitalMetric } from './lib/bandText.ts'
 
-// Health holds the body's measures: weight, blood pressure, lab tests and the ECG
+// Health holds the body's measures: weight, blood pressure, lab tests, the ECG and what a band gives
 const TABS = [
   { path: '/', label: 'Today', icon: Icon.health, also: [] as string[] },
-  { path: '/health', label: 'Health', icon: Icon.pulse, also: ['/weight', '/pressure', '/labs', '/ecg'] },
+  { path: '/health', label: 'Health', icon: Icon.pulse, also: ['/weight', '/pressure', '/labs', '/ecg', '/sleep', '/vitals'] },
   { path: '/activity', label: 'Activity', icon: Icon.activity, also: [] },
   { path: '/you', label: 'You', icon: Icon.user, also: [] },
 ]
@@ -59,7 +64,12 @@ function Routes() {
   if (path === '/ecg/record') return <EcgRecord />
   const strip = matchPath('/ecg/:id', path)
   if (strip) return <EcgView id={strip.id} />
+  if (path === '/sleep') return <Sleep />
+  const vital = matchPath('/vitals/:metric', path)
+  if (vital && VITALS.includes(vital.metric as VitalMetric)) return <Vital key={vital.metric} metric={vital.metric as VitalMetric} />
   if (path === '/you') return <You />
+  if (isNative && path === '/you/band') return <Band />
+  if (isNative && path === '/you/band/nearby') return <BandNearby />
   if (path === '/you/connect') return <Connect />
   return <Redirect to="/" />
 }
@@ -93,6 +103,14 @@ export function App() {
   }
   useEffect(boot, [])
   useEffect(() => { if (user && isNative) phoneStart() }, [user])
+  // The band, each time the app comes to the front: Android keeps it open for days
+  useEffect(() => {
+    if (!user || !isNative) return
+    const read = () => { if (document.visibilityState === 'visible') readOnOpening().catch(() => {}) }
+    read()
+    document.addEventListener('visibilitychange', read)
+    return () => document.removeEventListener('visibilitychange', read)
+  }, [user])
   useEffect(() => { if (user) api.profile().then(setProfile, () => {}) }, [user])
   // openGym's weigh-ins, read again when the last read is older than 6 hours (not on a phone on its own)
   useEffect(() => {

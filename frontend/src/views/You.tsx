@@ -12,7 +12,7 @@ import { Icon } from '../components/icons.tsx'
 import { Group, Row, Screen, Segmented, useData, useToast } from '../components/ui.tsx'
 import { LINK_ERRORS, SIGNIN_ERRORS } from '../lib/errors.ts'
 import { LangPicker } from '../components/LangPicker.tsx'
-import { weightFrom, weightIn, weightUnit } from '../lib/describe.ts'
+import { weightFrom, weightIn, weightUnit, whenText } from '../lib/describe.ts'
 import { ActivityLog, People } from './Admin.tsx'
 import { Tick } from './Reading.tsx'
 import { METHOD_NAMES, METHOD_NOTES } from '../lib/compositionText.ts'
@@ -21,6 +21,7 @@ import { clock } from '../../../core/format.ts'
 import { linkTo } from '../router.ts'
 import { dequeue, forgetToken, Health, isNative, mode, pairingQr, phoneSettings, queued, server, setMode, setPhoneSettings } from '../lib/native.ts'
 import { healthSync } from '../lib/devices.ts'
+import { flushBand, modelOf } from '../lib/bands.ts'
 import { MonitorSheet } from './Devices.tsx'
 import { copyAll, type CopyProgress } from '../lib/sync.ts'
 import { AndroidAppGroup, AppVersionGroup } from '../components/AppUpdate.tsx'
@@ -214,6 +215,12 @@ function ThisPhone({ say }: { say: (s: string) => void }) {
             <Row icon={<Icon.health />} color="var(--label-3)" title={t('Open Health Connect')} onClick={() => Health.openSettings()} />
           </>}
       </Group>
+      <Group title={t('Band')}>
+        {p.band
+          ? <Row icon={<Icon.band />} color="var(--indigo)" title={modelOf(p.band.name)?.model.label ?? p.band.name} href={linkTo('/you/band')}
+            sub={p.band.lastRead ? t('Read {date}', { date: whenText(p.band.lastRead) }) : t('Not read yet')} value={p.band.battery !== null ? `${p.band.battery} %` : undefined} />
+          : <Row icon={<Icon.band />} color="var(--indigo)" title={t('Add a band')} href={linkTo('/you/band')} />}
+      </Group>
       <Group title={t('Devices')} foot={t('The Xiaomi scale needs no pairing: step on it with the app open. The monitor is remembered the first time it is read.')}>
         <Row plain icon={<Icon.pressure />} color="var(--d-sys)" title={t('Blood-pressure monitor')} sub={p.monitor ? p.monitor.name : t('None yet')}
           right={p.monitor ? <button className="icon-btn small plain" aria-label={t('Forget')} onClick={() => set({ monitor: null })}><Icon.trash /></button> : undefined} />
@@ -257,6 +264,7 @@ function ServerGroup({ say }: { say: (s: string) => void }) {
     forgetToken()
     await forgetCache().catch(() => {})
     setMode('local')
+    await flushBand().catch(() => {})
     say(t('On this phone only'))
     restart()
   }

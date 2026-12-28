@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { byDay, mergeDay, type CurveInput } from '../curves.ts'
 import { hexBytes } from '../gatt.ts'
 import { nights, sleepStats, type SleepInput } from '../sleep.ts'
-import { bandClock, daysToRead, type BandContext, type BandDriver, type What } from './driver.ts'
+import { bandClock, daysToRead, keepClocks, type BandContext, type BandDriver, type What } from './driver.ts'
 import { FakeH59, sampleDay, type FakeOptions } from './fake.ts'
 import { recognise } from './index.ts'
 import { BandError, createLink, type Radio } from './link.ts'
@@ -14,7 +14,7 @@ const TZ = 'Europe/Madrid'
 // 29 December 2026, 9:20 in Madrid
 const NOW = Date.UTC(2026, 11, 29, 8, 20)
 const model = yawell.models[0]
-const ctx = (o: Partial<BandContext> = {}): BandContext => ({ now: NOW, tz: TZ, model, clock: null, since: () => 0, ...o })
+const ctx = (o: Partial<BandContext> = {}): BandContext => ({ now: NOW, tz: TZ, model, clocks: [], since: () => 0, ...o })
 const local = (ms: number, tz = TZ) => new Date(ms).toLocaleString('sv-SE', { timeZone: tz }).slice(0, 16)
 const noPause = { pause: async () => {} }
 
@@ -106,18 +106,39 @@ test('oxygen: lowest and highest of each hour', () => {
 
 test("the band's clock: a flight, and the night the clocks change", () => {
   // Set in Madrid at 9:20; now it is 20:00 in New York (UTC−5) and the band still counts from Madrid
-  const flight = bandClock({ now: Date.UTC(2026, 11, 30, 1), tz: 'America/New_York', clock: { at: NOW, tz: TZ } })
+  const flight = bandClock({ now: Date.UTC(2026, 11, 30, 1), tz: 'America/New_York', clocks: [{ at: NOW, tz: TZ }] })
   assert.equal(flight.at('2026-12-29', 15 * 60), Date.UTC(2026, 11, 29, 14))
   // Before that setting, the time there was: Madrid's
   assert.equal(flight.at('2026-12-29', 60), Date.UTC(2026, 11, 29, 0))
   // Autumn: set on Saturday in summer time (+2), read on Sunday (+1). The band did not change its hour
-  const autumn = bandClock({ now: Date.UTC(2026, 9, 25, 9), tz: TZ, clock: { at: Date.UTC(2026, 9, 24, 8), tz: TZ } })
+  const autumn = bandClock({ now: Date.UTC(2026, 9, 25, 9), tz: TZ, clocks: [{ at: Date.UTC(2026, 9, 24, 8), tz: TZ }] })
   assert.equal(autumn.at('2026-10-25', 7 * 60), Date.UTC(2026, 9, 25, 5))
   // Spring, the other way: set in winter time (+1), read in summer time (+2)
-  const spring = bandClock({ now: Date.UTC(2026, 2, 29, 9), tz: TZ, clock: { at: Date.UTC(2026, 2, 28, 9), tz: TZ } })
+  const spring = bandClock({ now: Date.UTC(2026, 2, 29, 9), tz: TZ, clocks: [{ at: Date.UTC(2026, 2, 28, 9), tz: TZ }] })
   assert.equal(spring.at('2026-03-29', 7 * 60), Date.UTC(2026, 2, 29, 6))
+  // Set again in New York on landing, and read the day after: each slot goes by the clock it was written with
+  const landed = Date.UTC(2026, 11, 30, 1)
+  const both = bandClock({ now: landed + 14 * 3600_000, tz: 'America/New_York', clocks: [{ at: NOW, tz: TZ }, { at: landed, tz: 'America/New_York' }] })
+  assert.equal(both.at('2026-12-29', 15 * 60), Date.UTC(2026, 11, 29, 14))
+  assert.equal(both.at('2026-12-30', 7 * 60), Date.UTC(2026, 11, 30, 12))
+  // 23:00 on the 29th was written twice: the last one stays (New York's)
+  assert.equal(both.at('2026-12-29', 23 * 60), Date.UTC(2026, 11, 30, 4))
   // Never set by openHealth: local time as it is
   assert.equal(bandClock(ctx()).at('2026-12-29', 60), Date.UTC(2026, 11, 29, 0))
+})
+
+test('which settings of the clock are remembered', () => {
+  const day = 86400_000
+  const a = keepClocks([], { at: NOW, tz: TZ })
+  assert.equal(a.length, 1)
+  // Every day at home: the first says it all
+  assert.deepEqual(keepClocks(a, { at: NOW + day, tz: TZ }), a)
+  const b = keepClocks(a, { at: NOW + 2 * day, tz: 'America/New_York' })
+  assert.equal(b.length, 2)
+  // Back home after ten days: Madrid's first one is over, New York's is still in the band's memory
+  assert.deepEqual(keepClocks(b, { at: NOW + 12 * day, tz: TZ }).map(c => c.tz), ['America/New_York', TZ])
+  // The clocks change at home: another setting
+  assert.equal(keepClocks([{ at: Date.UTC(2026, 9, 24, 8), tz: TZ }], { at: Date.UTC(2026, 9, 25, 9), tz: TZ }).length, 2)
 })
 
 test('how far back to ask', () => {

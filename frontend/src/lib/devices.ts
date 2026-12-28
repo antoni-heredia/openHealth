@@ -9,6 +9,7 @@ import { appRefOf, checkDaily, checkSession, isSport, type SessionInput } from '
 import { currentTimeBytes, deviceTimeToMs, hexBytes, bytesHex, parseBloodPressure, type BpReading } from '../../../core/gatt.ts'
 import { MI_NAMES, MiWeighInTracker, miSourceRef, parseMiAdvert, type MiWeighIn } from '../../../core/xiaomi.ts'
 import { withComposition } from '../../../core/composition.ts'
+import { yieldBand } from './bands.ts'
 import { Ble, dequeue, enqueue, Health, mode, phoneSettings, queued, setPhoneSettings, type HcSession, type MonitorEvent, type Queued } from './native.ts'
 
 const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -90,6 +91,7 @@ export interface MonitorResult { readings: (Queued & { userId: number | null })[
 
 /** Connects to the monitor (the remembered one, or the first that shows up) and reads what it sends. */
 export async function readMonitor(onPhase: (p: MonitorEvent) => void): Promise<MonitorResult> {
+  yieldBand()
   const remembered = phoneSettings().monitor
   const h = await Ble.addListener('monitor', onPhase)
   try {
