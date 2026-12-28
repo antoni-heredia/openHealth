@@ -6,6 +6,8 @@ release's notes say what its betas brought too.
 
 ## Unreleased
 
+## 0.4.0-beta.9 — 2026-12-28
+
 - Pulling the screen down looks for the band and reads what it has kept, whenever the last read was, and says how it went; with
   it, what waited on the phone and Health Connect. On Today, Health, Activity, sleep, each measure and the band's screen.
 - What the band measures by itself (heart rate, oxygen, variability, stress) can be turned off and on, one by one, in its screen;
