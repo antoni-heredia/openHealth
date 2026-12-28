@@ -15,6 +15,7 @@ release's notes say what its betas brought too.
   shine in theirs.
 - The H59 Ultra's heart rate variability and stress, every ten minutes; it is told to measure them, as its maker's app does, and
   asked what it can do before asking for it.
+- docs/BANDS.md says what the H59 Ultra's side button sends to the phone: nothing the app can use.
 - A band that answers in no known way is no longer added empty: it says so, and Diagnostics has its channels and what was tried.
 
 ## 0.4.0-beta.7 — 2026-12-28
