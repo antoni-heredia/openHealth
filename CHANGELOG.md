@@ -6,6 +6,8 @@ release's notes say what its betas brought too.
 
 ## Unreleased
 
+## 0.4.0-beta.7 — 2026-12-28
+
 - Room for what a band measures: curves through the day (heart rate, oxygen, HRV, stress, temperature, steps) and nights
   with their stages, on the server or on the phone alone. A day's steps are the higher of the band's and Health Connect's.
 - Bands (docs/BANDS.md): the phone reads one without its maker's app: the H59 (LIGE and others, QWatch Pro) and the Colmi and
