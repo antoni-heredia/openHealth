@@ -120,6 +120,8 @@ interface HealthPlugin {
   requestAccess(): Promise<{ granted: boolean; history?: boolean; activity?: boolean }>
   /** Each day's steps and active energy, YYYY-MM-DD here. */
   daily(o: { from: string; to: string }): Promise<{ days: { day: string; steps: number | null; activeKcal: number | null; totalKcal: number | null }[] }>
+  /** The steps every so many minutes, those with some, three months at most: [minute since the epoch, steps]. */
+  stepCurve(o: { from: string; to: string; minutes: number }): Promise<{ points: [number, number][] }>
   read(o: { since: number }): Promise<HcRead>
   write(o: { measurements: { id: string; type: string; at: number; value: unknown; manual: boolean; device?: string | null }[] }): Promise<{ saved: number }>
   openSettings(): Promise<void>
@@ -167,6 +169,8 @@ export interface PhoneSettings {
   monitor: { address: string; name: string; user?: number } | null
   /** Health Connect's whole history was imported once. */
   healthHistory: boolean
+  /** Its steps through the day were read once, three months back. */
+  healthSteps: boolean
   /** The ECG device this phone records with, once found. */
   ecg: { address: string; name: string } | null
   /** The band this phone reads (lib/bands.ts). */
@@ -199,7 +203,7 @@ export interface PhoneBand {
   warnings?: BandWarnings
   warningsPending?: boolean
 }
-const DEFAULTS: PhoneSettings = { health: false, healthSince: 0, monitor: null, healthHistory: false, ecg: null, band: null }
+const DEFAULTS: PhoneSettings = { health: false, healthSince: 0, monitor: null, healthHistory: false, healthSteps: false, ecg: null, band: null }
 export function phoneSettings(): PhoneSettings {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(SETTINGS) || '{}') } } catch { return { ...DEFAULTS } }
 }

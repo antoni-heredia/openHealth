@@ -6,7 +6,7 @@ import { HttpError, json, readJson } from './http.js'
 import { activitySummary, checkDaily, checkSession, isSport, shiftDay, sessionDecision, SPORTS } from '../core/sessions.ts'
 import { dayOf, validZone } from '../core/measurements.ts'
 import { bmrOn, energyFor } from '../core/energy.ts'
-import { withBandSteps } from '../core/curves.ts'
+import { stepsOfDays, withBandSteps } from '../core/curves.ts'
 
 const MAX_BATCH = 500
 const DAY = 86400_000
@@ -32,8 +32,8 @@ export function createSessions({ db, auth, profile }) {
     inRange: db.prepare('SELECT * FROM sessions WHERE user_id = ? AND deleted_at IS NULL AND start_at BETWEEN ? AND ?'),
     weighIns: db.prepare("SELECT type, at, value FROM measurements WHERE user_id = ? AND type = 'weight' AND deleted_at IS NULL ORDER BY at"),
     days: db.prepare('SELECT * FROM daily_activity WHERE user_id = ? AND day BETWEEN ? AND ? ORDER BY day'),
-    // A band's own count of each day (its steps curve): the highest of the bands that day
-    bandSteps: db.prepare("SELECT day, CAST(MAX(sum) AS INTEGER) AS steps FROM curves WHERE user_id = ? AND metric = 'steps' AND day BETWEEN ? AND ? GROUP BY day"),
+    // What a band counted through the day, and what Health Connect did
+    counted: db.prepare("SELECT metric, day, tz, sum, points FROM curves WHERE user_id = ? AND metric IN ('steps', 'steps_hc') AND day BETWEEN ? AND ?"),
     recent: db.prepare('SELECT * FROM sessions WHERE user_id = ? AND deleted_at IS NULL AND start_at >= ? ORDER BY start_at'),
   }
 
@@ -44,8 +44,8 @@ export function createSessions({ db, auth, profile }) {
   })
   const dayView = r => ({ day: r.day, steps: r.steps, activeKcal: r.active_kcal, totalKcal: r.total_kcal, updatedAt: r.updated_at })
   const weighIns = userId => q.weighIns.all(userId).map(r => ({ type: r.type, at: r.at, value: JSON.parse(r.value) }))
-  /** The stored days with the band's steps (core/curves.ts withBandSteps). */
-  const daysOf = (userId, from, to) => withBandSteps(q.days.all(userId, from, to).map(dayView), q.bandSteps.all(userId, from, to))
+  /** The stored days with the band's steps, stretch by stretch (core/curves.ts stepsOfDays). */
+  const daysOf = (userId, from, to) => withBandSteps(q.days.all(userId, from, to).map(dayView), stepsOfDays(q.counted.all(userId, from, to), c => JSON.parse(c.points)))
   const kept = r => r && { ...view(r), deletedAt: r.deleted_at }
 
   /** One checked session: inserted, updated, or left (core/sessions.ts sessionDecision). Answers [row, created]. */

@@ -38,8 +38,9 @@ without a phone. What they give is kept neutral (curves and nights), so changing
 opening the app now and then, and there is no service to keep alive, no notification and no battery spent. The phone's
 list of alarms is the good one: the band is told when it changed.
 
-**D10. One device a day for each measure.** With two bands (or a band and Health Connect's steps) the day is the one's
-that has most of it: never mixed, never added up.
+**D10. One device a day for each measure.** With two bands the day is the one's that has most of it: never mixed, never
+added up. The steps of a band and of Health Connect are the exception: people carry one and then the other, so each
+stretch of the day is the one's that counted more in it, the shortest stretch both tell (docs/HEALTH.md).
 
 **D11. A colour is a measure, and the interface is ink.** With ten measures on one screen, an accent of its own for the
 buttons was one more colour that meant nothing, and measures sharing one could not be told apart. Now each has its own

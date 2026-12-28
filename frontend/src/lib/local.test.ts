@@ -109,6 +109,11 @@ describe('a band on the phone, as on the server', () => {
     await api.saveDaily([{ day: '2026-12-21', steps: 500, activeKcal: 100 }])
     expect((await api.energy(TZ, '2026-12-21', '2026-12-21')).days[0].steps).toBe(2100)
     expect((await api.daily('2026-12-21', '2026-12-21')).days[0].steps).toBe(500)
+    // Health Connect's through the day: the quarter it counted more, and one the band did not
+    await api.saveCurves([{ device: 'Health Connect', metric: 'steps_hc', tz: TZ, points: [[minute('2026-12-21T07:00:00Z'), 1000], [minute('2026-12-21T18:30:00Z'), 400]] }])
+    expect((await api.energy(TZ, '2026-12-21', '2026-12-21')).days[0].steps).toBe(2600)
+    expect((await api.vitals()).metrics.map(m => m.metric)).toEqual(['hr', 'steps'])
+    await api.deleteBandData('Health Connect')
     const id = v.night!.sleeps[0].id
     await api.deleteSleeps([id])
     expect((await api.addSleeps(band.sleeps)).existing).toBe(1)

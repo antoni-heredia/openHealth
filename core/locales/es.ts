@@ -617,6 +617,7 @@ export const es: Record<string, string> = {
   "Walking": "Andando",
   "Running": "Corriendo",
   "From the band": "De la pulsera",
+  "Band and Health Connect": "Pulsera y Health Connect",
   "Measures by itself": "Mide sola",
   "What is off is measured only when you ask.": "Lo apagado solo se mide cuando lo pides.",
   "Not on the band yet: it goes to it as soon as it is near.": "Aún no está en la pulsera: se le manda en cuanto esté cerca.",

@@ -1,4 +1,5 @@
-// A day's steps by the hour, as the band counted them, and the minutes walked and run when it tells them apart.
+// A day's steps by the hour, the band's and Health Connect's together (core/curves.ts stepsTogether), and the minutes walked and
+// run when the band tells them apart.
 
 import { useState } from 'react'
 import { api } from '../api.ts'
@@ -6,7 +7,7 @@ import { num, t } from '../i18n.ts'
 import { durationText } from '../lib/activityText.tsx'
 import { useBand } from '../lib/bands.ts'
 import { dayStart, dayText } from '../lib/describe.ts'
-import type { Curve } from '../../../core/curves.ts'
+import { stepsTogether, type Curve, type Point } from '../../../core/curves.ts'
 import { Icon } from './icons.tsx'
 import { TrendChart } from './TrendChart.tsx'
 import { Card, Tile, useData } from './ui.tsx'
@@ -14,41 +15,47 @@ import { Card, Tile, useData } from './ui.tsx'
 const HOUR = 3600_000
 
 /** What was counted in each hour, in the middle of it. */
-function byHour(c: Curve) {
-  const start = dayStart(c.day, c.tz), hours = new Map<number, number>()
-  for (const [minute, n] of c.points ?? []) { const h = Math.floor((minute * 60_000 - start) / HOUR); hours.set(h, (hours.get(h) ?? 0) + n) }
+function byHour(points: Point[], start: number) {
+  const hours = new Map<number, number>()
+  for (const [minute, n] of points) { const h = Math.floor((minute * 60_000 - start) / HOUR); hours.set(h, (hours.get(h) ?? 0) + n) }
   return [...hours].map(([h, y]) => ({ x: start + (h + 0.5) * HOUR, y }))
 }
 
-/** The days between two (YYYY-MM-DD) with steps of a band, the last one first to show; without any, nothing. */
+/** The days between two (YYYY-MM-DD) with steps through them, the last one first to show; without any, nothing. */
 export function DaySteps({ from, to }: { from?: string; to: string }) {
   const { news } = useBand()
   const [picked, setPicked] = useState<string | null>(null)
   // A server from before the bands has none
-  const days = useData(() => api.curves({ metric: 'steps', from, to, points: false }).catch(() => null), [from, to, news])
-  const list = days.data?.curves ?? []
-  const found = list.findIndex(c => c.day === picked)
+  const days = useData(async () => {
+    const of = await Promise.all(['steps', 'steps_hc'].map(metric => api.curves({ metric, from, to, points: false }).catch(() => null)))
+    return [...new Set(of.flatMap(r => r?.curves ?? []).map(c => c.day))].sort()
+  }, [from, to, news])
+  const list = days.data ?? []
+  const found = picked ? list.indexOf(picked) : -1
   const i = found < 0 ? list.length - 1 : found
-  const day = list[i]?.day
+  const day = list[i]
   const one = useData(async () => {
     if (!day) return null
-    const [steps, walk, run] = await Promise.all(['steps', 'walk_min', 'run_min'].map(metric => api.curves({ metric, from: day, to: day })))
-    return { steps: steps.curves[0] ?? null, walk: walk.curves[0]?.sum, run: run.curves[0]?.sum }
+    const [band, hc, walk, run] = (await Promise.all(['steps', 'steps_hc', 'walk_min', 'run_min'].map(metric => api.curves({ metric, from: day, to: day })))).map(r => r.curves[0])
+    const tz = (band ?? hc)?.tz
+    if (!tz) return null
+    const of = (c?: Curve) => (c ? { tz: c.tz, points: c.points ?? [] } : null)
+    return { day, tz, points: stepsTogether(of(band), of(hc)), note: !hc ? t('From the band') : band ? t('Band and Health Connect') : t('Health Connect'), walk: walk?.sum, run: run?.sum }
   }, [day, news])
-  const steps = one.data?.steps
-  if (!day || !steps) return null
-  const { walk, run } = one.data!
+  if (!day || !one.data) return null
+  const { tz, points, note, walk, run } = one.data
+  const start = dayStart(one.data.day, tz)
   return (
     <Card>
       <div className="cal-head">
-        <button className="icon-btn small" aria-label={t('Previous day')} disabled={i <= 0} onClick={() => setPicked(list[i - 1].day)}><Icon.back /></button>
-        <div className="cal-title">{dayText(day)}</div>
-        <button className="icon-btn small" aria-label={t('Next day')} disabled={i >= list.length - 1} onClick={() => setPicked(list[i + 1].day)}><Icon.chevron /></button>
+        <button className="icon-btn small" aria-label={t('Previous day')} disabled={i <= 0} onClick={() => setPicked(list[i - 1])}><Icon.back /></button>
+        <div className="cal-title">{dayText(one.data.day)}</div>
+        <button className="icon-btn small" aria-label={t('Next day')} disabled={i >= list.length - 1} onClick={() => setPicked(list[i + 1])}><Icon.chevron /></button>
       </div>
-      <TrendChart height={150} from={dayStart(steps.day, steps.tz)} to={dayStart(steps.day, steps.tz, 1)} hours={{ tz: steps.tz, gap: HOUR }}
-        series={[{ name: t('Steps'), color: 'var(--d-activity)', bars: true, digits: 0, points: byHour(steps) }]} />
+      <TrendChart height={150} from={start} to={dayStart(one.data.day, tz, 1)} hours={{ tz, gap: HOUR }}
+        series={[{ name: t('Steps'), color: 'var(--d-activity)', bars: true, digits: 0, points: byHour(points, start) }]} />
       <div className={walk && run ? 'row3' : 'row2'} style={{ marginTop: 10 }}>
-        <Tile label={t('Steps')} value={num(steps.sum)} note={t('From the band')} />
+        <Tile label={t('Steps')} value={num(points.reduce((n, p) => n + p[1], 0))} note={note} />
         {!!walk && <Tile label={t('Walking')} value={durationText(walk * 60_000)} />}
         {!!run && <Tile label={t('Running')} value={durationText(run * 60_000)} />}
       </div>

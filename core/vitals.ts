@@ -6,10 +6,10 @@ import type { Night } from './sleep.ts'
 export interface VitalMetric extends CurveStats { metric: string; day: string; tz: string; device: string; /** The day's last point. */ last: Point }
 export interface Vitals { night: Night | null; metrics: VitalMetric[] }
 
-/** [curves]: the last day of each metric, with its points. */
+/** [curves]: the last day of each metric, with its points. Health Connect's steps are no band's. */
 export function vitals(night: Night | null, curves: Curve[]): Vitals {
   return {
     night,
-    metrics: curves.filter(c => c.points?.length).map(({ points, updatedAt: _, ...c }) => ({ ...c, last: points![points!.length - 1] })),
+    metrics: curves.filter(c => c.points?.length && c.metric !== 'steps_hc').map(({ points, updatedAt: _, ...c }) => ({ ...c, last: points![points!.length - 1] })),
   }
 }

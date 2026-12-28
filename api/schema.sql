@@ -230,7 +230,7 @@ CREATE INDEX ecg_strips_user ON ecg_strips (user_id, start_at DESC) WHERE delete
 -- the points let a list of months read none of them.
 CREATE TABLE curves (
   user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  metric     TEXT NOT NULL,                       -- hr, spo2, spo2_low, hrv, stress, temp, bp_sys, bp_dia, steps, walk_min, run_min
+  metric     TEXT NOT NULL,                       -- hr, spo2, spo2_low, hrv, stress, temp, bp_sys, bp_dia, steps, steps_hc, walk_min, run_min
   day        TEXT NOT NULL,                       -- YYYY-MM-DD where the person was
   device     TEXT NOT NULL,                       -- the band's Bluetooth name
   tz         TEXT NOT NULL,                       -- IANA zone the band's clock was in

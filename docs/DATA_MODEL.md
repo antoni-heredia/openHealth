@@ -69,8 +69,9 @@ watch's heart rate for a workout logged in openGym), without counting a source t
 ## daily_activity
 
 Each day's `steps` and `active_kcal` (YYYY-MM-DD where the person was), as Health Connect adds them up from every app.
-The latest read wins. A band's own count is not here but in its `steps` curve; a day shows the higher of the two, never
-both added (`withBandSteps`).
+The latest read wins. A band's own count is not here but in its `steps` curve, and Health Connect's through the day in
+`steps_hc`: a day shows the higher of the two in each stretch (`stepsTogether`), or this total when it is higher
+(`withBandSteps`), never both added.
 
 ## lab_reports
 
@@ -93,7 +94,7 @@ What a band measures through the day (`core/curves.ts`): one row per person, `me
 
 | Column | |
 |---|---|
-| `metric` | `hr` (bpm), `spo2` and `spo2_low` (%, the mean and the lowest of each stretch), `hrv` (ms), `stress` (1–100, the band's own scale), `temp` (°C at the skin), `bp_sys` and `bp_dia` (mmHg, a band's estimate without a cuff, at the same minutes: never in `measurements`), `steps`, `walk_min` and `run_min` (minutes of each hour walking and running). Not checked by the table: a new one is a line in `METRICS` |
+| `metric` | `hr` (bpm), `spo2` and `spo2_low` (%, the mean and the lowest of each stretch), `hrv` (ms), `stress` (1–100, the band's own scale), `temp` (°C at the skin), `bp_sys` and `bp_dia` (mmHg, a band's estimate without a cuff, at the same minutes: never in `measurements`), `steps`, `steps_hc` (Health Connect's every quarter of an hour, device `Health Connect`: no band's, so not in the latest), `walk_min` and `run_min` (minutes of each hour walking and running). Not checked by the table: a new one is a line in `METRICS` |
 | `tz` | the zone the band's clock was in; bands keep local times without one |
 | `points` | JSON, `[[minute since the epoch, value], …]` in order |
 | `n`, `min`, `max`, `avg`, `sum` | the day in five numbers, so a list of months reads no points |

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { bestCurves, byDay, checkCurve, curveStats, mergeDay, withBandSteps, type Point } from './curves.ts'
+import { bestCurves, byDay, checkCurve, curveStats, mergeDay, stepsOfDays, stepsTogether, withBandSteps, type Point } from './curves.ts'
 
 const min = (iso: string) => Date.parse(iso) / 60_000
 const NOW = Date.parse('2027-01-20T12:00:00Z')
@@ -68,4 +68,28 @@ test('steps: the higher of the band and Health Connect, never the two added', ()
   const out = withBandSteps([d('2027-01-01', 8000), d('2027-01-02', 3000), d('2027-01-04', null)],
     [{ day: '2027-01-01', steps: 500 }, { day: '2027-01-02', steps: 9100 }, { day: '2027-01-03', steps: 4000 }, { day: '2027-01-04', steps: 10 }])
   assert.deepEqual(out.map(x => [x.day, x.steps, x.activeKcal]), [['2027-01-01', 8000, 300], ['2027-01-02', 9100, 300], ['2027-01-03', 4000, null], ['2027-01-04', 10, 300]])
+})
+
+test('steps through the day: of each stretch, the higher of the band and Health Connect', () => {
+  const at = (h: number, m = 0) => Date.UTC(2027, 0, 1, h, m) / 60_000
+  const madrid = (points: Point[]) => ({ tz: 'Europe/Madrid', points })
+  const sum = (points: Point[]) => points.reduce((n, p) => n + p[1], 0)
+  // The band in the morning, the phone in the afternoon, both at noon. This band counts by the hour, so the hours are compared
+  const byHour = madrid([[at(8), 1000], [at(11), 700]])
+  const phone = madrid([[at(11), 100], [at(11, 15), 200], [at(11, 45), 500], [at(16, 30), 2000]])
+  assert.deepEqual(stepsTogether(byHour, phone), [[at(8), 1000], [at(11), 800], [at(16), 2000]])
+  // One that counts by quarters: the quarters are
+  const byQuarter = madrid([[at(8, 15), 1000], [at(11), 600], [at(11, 15), 100]])
+  assert.deepEqual(stepsTogether(byQuarter, phone), [[at(8, 15), 1000], [at(11), 600], [at(11, 15), 200], [at(11, 45), 500], [at(16, 30), 2000]])
+  // One reading at a quarter past is enough to tell that it counts by quarters
+  assert.deepEqual(stepsTogether(madrid([[at(11, 15), 300]]), phone), [[at(11), 100], [at(11, 15), 300], [at(11, 45), 500], [at(16, 30), 2000]])
+  assert.deepEqual(stepsTogether(null, phone), phone.points)
+  assert.deepEqual(stepsTogether(byHour, madrid([])), byHour.points)
+  // Hours that begin at half past in UTC's clock
+  assert.deepEqual(stepsTogether({ tz: 'Asia/Kolkata', points: [[at(8, 30), 300]] }, { tz: 'Asia/Kolkata', points: [[at(8, 45), 100], [at(9, 15), 250]] }), [[at(8, 30), 350]])
+  // By days: together, each alone, and of two bands the one with more
+  const curve = (metric: string, day: string, points: Point[]) => ({ metric, day, tz: 'Europe/Madrid', sum: sum(points), points })
+  const days = stepsOfDays([curve('steps', '2027-01-01', byHour.points), curve('steps', '2027-01-01', [[at(8), 5]]), curve('steps_hc', '2027-01-01', phone.points),
+    curve('steps', '2027-01-02', [[at(32), 40]]), curve('steps_hc', '2027-01-03', [[at(56), 60]])], c => c.points)
+  assert.deepEqual(days, [{ day: '2027-01-01', steps: 3800 }, { day: '2027-01-02', steps: 40 }, { day: '2027-01-03', steps: 60 }])
 })

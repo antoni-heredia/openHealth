@@ -5,6 +5,7 @@
 import type { PluginListenerHandle } from '@capacitor/core'
 import { ApiError, localApi, serverApi, type Profile } from '../api.ts'
 import { checkMeasurement, dayOf, type BpValue, type WeightValue } from '../../../core/measurements.ts'
+import { MAX_POINTS, STEP_MINUTES, type CurveInput } from '../../../core/curves.ts'
 import { appRefOf, checkDaily, checkSession, isSport, type SessionInput } from '../../../core/sessions.ts'
 import { currentTimeBytes, deviceTimeToMs, hexBytes, bytesHex, parseBloodPressure, type BpReading } from '../../../core/gatt.ts'
 import { MI_NAMES, MiWeighInTracker, miSourceRef, parseMiAdvert, type MiWeighIn } from '../../../core/xiaomi.ts'
@@ -204,7 +205,23 @@ async function healthActivity(raw: HcSession[] | undefined, since: number): Prom
   const read = await Health.daily({ from: dayOf(since || Date.UTC(2010, 0, 1), tz()), to: dayOf(now, tz()) }).catch(() => null)
   const days = (read?.days ?? []).map(d => checkDaily(d)).flatMap(r => (r.ok ? [r.d] : []))
   for (let i = 0; i < days.length; i += 2000) await apiHere().saveDaily(days.slice(i, i + 2000))
+  await stepCurve(since, now)
   return created
+}
+
+/** The steps through each day, to go with the band's (core/curves.ts stepsTogether): the first time, three months. */
+async function stepCurve(since: number, now: number) {
+  const from = phoneSettings().healthSteps && since ? since : now - 90 * DAY
+  const read = await Health.stepCurve({ from: dayOf(from, tz()), to: dayOf(now, tz()), minutes: STEP_MINUTES }).catch(() => null)
+  if (!read?.points.length) return
+  const curves: CurveInput[] = []
+  for (let i = 0; i < read.points.length; i += MAX_POINTS) curves.push({ device: 'Health Connect', metric: 'steps_hc', tz: tz(), points: read.points.slice(i, i + MAX_POINTS) })
+  try { await apiHere().saveCurves(curves) } catch (e) {
+    // A server from before the bands has no room for them, and does without
+    if (e instanceof ApiError && e.status === 404) return
+    throw e
+  }
+  setPhoneSettings({ healthSteps: true })
 }
 
 /** Readings typed in on the phone go to Health Connect as well (the web cannot reach it). */

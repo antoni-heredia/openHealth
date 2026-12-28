@@ -202,8 +202,12 @@ average, lowest and highest. There are no thresholds or colours on them.
   ([FDA](https://www.fda.gov/consumers/consumer-updates/pulse-oximeters-and-oxygen-concentrators-what-know-about-home-oxygen-therapy)).
   A low value alone means little. It is not mixed with the SpO2 readings of a finger oximeter.
 - **Stress** is a score of the band's maker, unpublished: shown as such.
-- **Steps**: the day's are the higher of the band's own count and Health Connect's, never both. Those by the hour, and the minutes
-  walking and running, are the band's.
+- **Steps**: the band and Health Connect count the same steps, and each misses some, so they are never added: of each stretch of the
+  day the higher of the two counts, and the day is the sum of its stretches (`stepsTogether`). The stretch is the shortest that both
+  tell: a quarter of an hour, or an hour with a band that counts by the hour (the H59 Ultra). It can come out a little high (the
+  same steps on either side of a change of stretch) or low (both worn at different times of one stretch), and high for days whose
+  app wrote them into Health Connect as a single long record, which it spreads evenly. A day whose total in Health Connect is
+  higher keeps that total. The minutes walking and running are the band's.
 - **Days**: an average is only drawn for days that are over.
 - **Blood pressure without a cuff** is worked out by the band from the pulse, and its maker does not say how. It is called
   "Estimated blood pressure", it is kept and drawn apart, and it never counts in the readings of the blood-pressure monitor, their

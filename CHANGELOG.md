@@ -6,6 +6,11 @@ release's notes say what its betas brought too.
 
 ## Unreleased
 
+- The day's steps put the band's and Health Connect's together through the day, not only by its total: of each stretch, the
+  higher of the two, never both added. The stretch is the shortest that both tell: a quarter of an hour, or the hour with a band
+  that counts by the hour. With the band in the morning and the phone in the afternoon, both count. The first time, the last three
+  months are read. Activity's steps by the hour show them together too, also without a band.
+
 ## 0.4.0-beta.10 — 2026-12-28
 
 - Today's cards are chosen: which show and in what order, dragging them (You → Cards on Today, or the button on Today). The

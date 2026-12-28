@@ -23,6 +23,7 @@ import androidx.health.connect.client.records.WeightRecord
 import androidx.health.connect.client.records.metadata.Device
 import androidx.health.connect.client.records.metadata.Metadata
 import androidx.health.connect.client.aggregate.AggregateMetric
+import androidx.health.connect.client.request.AggregateGroupByDurationRequest
 import androidx.health.connect.client.request.AggregateGroupByPeriodRequest
 import androidx.health.connect.client.request.AggregateRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
@@ -42,6 +43,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.Period
@@ -275,6 +277,44 @@ class HealthPlugin : Plugin() {
                     start = end
                 }
                 call.resolve(JSObject().put("days", days))
+            } catch (e: SecurityException) {
+                call.reject("permission", "permission", e)
+            } catch (e: Exception) {
+                call.reject(e.message ?: "could not read", e)
+            }
+        }
+    }
+
+    /**
+     * { from, to, minutes } (YYYY-MM-DD, here; three months at most): the steps every so many minutes, those with some, without
+     * counting a source twice → { points: [[minute since the epoch, steps]] }.
+     */
+    @PluginMethod
+    fun stepCurve(call: PluginCall) {
+        if (!available()) return call.reject("Health Connect is not available")
+        val from = runCatching { LocalDate.parse(call.getString("from")) }.getOrNull() ?: return call.reject("from missing")
+        val to = runCatching { LocalDate.parse(call.getString("to")) }.getOrNull() ?: return call.reject("to missing")
+        val every = Duration.ofMinutes((call.getInt("minutes") ?: 60).coerceIn(5, 60).toLong())
+        scope.launch {
+            try {
+                val points = JSArray()
+                if (HealthPermission.getReadPermission(StepsRecord::class) in granted()) {
+                    val here = ZoneId.systemDefault()
+                    val end = to.plusDays(1)
+                    var start = maxOf(from, end.minusDays(93))
+                    // A few days per request: Health Connect answers a limited number of stretches at once
+                    while (start < end) {
+                        val stop = minOf(start.plusDays(14), end)
+                        val groups = client().aggregateGroupByDuration(AggregateGroupByDurationRequest(setOf(StepsRecord.COUNT_TOTAL),
+                            TimeRangeFilter.between(start.atStartOfDay(here).toInstant(), stop.atStartOfDay(here).toInstant()), every))
+                        for (g in groups) {
+                            val steps = g.result[StepsRecord.COUNT_TOTAL] ?: continue
+                            if (steps > 0) points.put(JSArray().put(g.startTime.epochSecond / 60).put(steps))
+                        }
+                        start = stop
+                    }
+                }
+                call.resolve(JSObject().put("points", points))
             } catch (e: SecurityException) {
                 call.reject("permission", "permission", e)
             } catch (e: Exception) {

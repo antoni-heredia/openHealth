@@ -15,7 +15,7 @@ import { dayOf, validZone } from '../../../core/measurements.ts'
 import { bmrOn, energyFor } from '../../../core/energy.ts'
 import { checkLabReport, type LabReport } from '../../../core/labs.ts'
 import { analyseEcg, checkEcg, encodeSamples, type EcgSummary } from '../../../core/ecg.ts'
-import { bestCurves, byDay, checkCurve, curveStats, mergeDay, withBandSteps, type Curve, type Point } from '../../../core/curves.ts'
+import { bestCurves, byDay, checkCurve, curveStats, mergeDay, stepsOfDays, withBandSteps, type Curve, type Point } from '../../../core/curves.ts'
 import { checkSleep, nights, sleepDecision, type Sleep } from '../../../core/sleep.ts'
 import { vitals } from '../../../core/vitals.ts'
 
@@ -130,9 +130,8 @@ export function createLocal(kv: Kv) {
   /** As api/sessions.js daysOf(): the days with the band's steps. */
   async function daysWithBand(from: string, to: string) {
     const days = (await kv.all<DailyActivity>('daily')).filter(d => d.day >= from && d.day <= to).map(d => ({ ...d, totalKcal: d.totalKcal ?? null }))
-    const steps = new Map<string, number>()
-    for (const c of await curvesIn(from, to, 'steps')) steps.set(c.day, Math.max(steps.get(c.day) ?? 0, c.sum))
-    return withBandSteps(days, [...steps].map(([day, n]) => ({ day, steps: n })))
+    const counted = (await Promise.all(['steps', 'steps_hc'].map(m => curvesIn(from, to, m)))).flat()
+    return withBandSteps(days, stepsOfDays(counted, c => c.points))
   }
 
   const idList = (body: any): string[] => {

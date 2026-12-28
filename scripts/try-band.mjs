@@ -37,7 +37,7 @@ function phone(names) {
 }
 const PLUGINS = {
   Ble: ['status', 'checkPermissions', 'requestPermissions'], Gatt: ['scan', 'stopScan', 'connect', 'disconnect', 'subscribe', 'read', 'write'],
-  Health: ['status'], Update: ['info'], Share: [], Scan: [], CapacitorHttp: ['request'],
+  Health: ['status', 'read', 'daily', 'stepCurve'], Update: ['info'], Share: [], Scan: [], CapacitorHttp: ['request'],
 }
 
 const browser = await chromium.launch()
@@ -58,6 +58,7 @@ async function open({ token = null, radio = {}, url = URL } = {}) {
   const answer = {
     'Ble.status': () => ({ bluetooth: 'on' }), 'Ble.checkPermissions': () => ({ bluetooth: 'granted' }), 'Ble.requestPermissions': () => ({ bluetooth: 'granted' }),
     'Health.status': () => ({ available: 'yes', granted: false }), 'Update.info': () => ({ versionName: '99.0.0', versionCode: 99 }),
+    'Health.read': () => ({ weight: [], fat: [], bp: [], restingHr: [], spo2: [], sessions: [] }), 'Health.daily': () => ({ days: [] }), 'Health.stepCurve': () => ({ points: world.steps ?? [] }),
     async 'CapacitorHttp.request'(o) {
       if (!o.url.startsWith(url)) return { status: 404, data: null, headers: {} }
       if (!world.online) throw 'network'
@@ -390,6 +391,24 @@ await step('the steps of each day by the hour, with what was walked and run', as
   await hand.page.locator('.tile', { hasText: 'Corriendo' }).getByText('44 min').waitFor()
   await hand.page.locator('.tile', { hasText: 'Andando' }).waitFor()
   await hand.shot('steps-day')
+  // The phone in the pocket yesterday from 23:30, more than the band counted in that hour: the hour is the phone's, not both added
+  const counted = () => hand.page.locator('.tile', { has: hand.page.getByText('Pasos', { exact: true }) }).locator('.big').innerText().then(x => Number(x.replace(/\D/g, '')))
+  const alone = await counted()
+  const [at, last] = await hand.page.evaluate(() => new Promise(r => {
+    const d = new Date(); d.setDate(d.getDate() - 1); d.setHours(23, 0, 0, 0)
+    const at = d / 60_000, q = indexedDB.open('openhealth')
+    q.onsuccess = () => { const c = q.result.transaction('curves').objectStore('curves').getAll(); c.onsuccess = () => { q.result.close(); r([at, c.result.filter(x => x.metric === 'steps').flatMap(x => x.points).find(p => p[0] === at)[1]]) } }
+  }))
+  hand.world.steps = [[at + 30, 9000]]
+  await hand.page.evaluate(() => localStorage.setItem('oh.phone', JSON.stringify({ ...JSON.parse(localStorage.getItem('oh.phone')), health: true })))
+  await hand.go('/activity')
+  await hand.page.waitForTimeout(1500)
+  await hand.go('/activity')
+  await hand.page.getByRole('button', { name: 'Día anterior' }).first().click()
+  await hand.page.getByText('Pulsera y Health Connect').waitFor()
+  assert.ok(last > 0)
+  assert.equal(await counted(), alone - last + 9000)
+  await hand.shot('steps-both')
 })
 await step('the charts open with two fingers, are dragged with one, and close with two taps', async () => {
   const { page } = hand

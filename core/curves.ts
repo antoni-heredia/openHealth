@@ -2,6 +2,7 @@
 // few minutes. One row per person, device, metric and day; whoever writes them, nothing here knows which band it was
 // (that is core/bands/). Shared by the server and the phone's standalone mode. docs/DATA_MODEL.md#curves.
 
+import { zoneOffset } from './gatt.ts'
 import { validZone } from './measurements.ts'
 
 /** A minute since the epoch and the value then. For steps, the ones taken from that minute until the next point. */
@@ -22,11 +23,16 @@ export const METRICS = {
   bp_sys: { min: 50, max: 300, step: 1 },
   bp_dia: { min: 20, max: 200, step: 1 },
   steps: { min: 1, max: 30_000, step: 1, adds: true },
+  /** What Health Connect counted (the phone, a watch), every STEP_MINUTES: apart from the band's, and put together by stepsTogether. */
+  steps_hc: { min: 1, max: 30_000, step: 1, adds: true },
   /** Of those steps' time, the minutes walking and the minutes running, from the bands that tell them apart. */
   walk_min: { min: 1, max: 60, step: 1, adds: true },
   run_min: { min: 1, max: 60, step: 1, adds: true },
 } satisfies Record<string, MetricRule>
 export type Metric = keyof typeof METRICS
+
+/** How often Health Connect is asked for the steps: as often as the band that counts them in most detail. */
+export const STEP_MINUTES = 15
 
 export const isMetric = (v: unknown): v is Metric => typeof v === 'string' && Object.hasOwn(METRICS, v)
 const METRIC_NAME = /^[a-z][a-z0-9_]{0,23}$/
@@ -122,9 +128,50 @@ export function bestCurves<T extends Pick<Curve, 'metric' | 'day' | 'device' | '
   return [...best.values()].sort((a, b) => a.day.localeCompare(b.day) || a.metric.localeCompare(b.metric))
 }
 
+type Counted = Pick<Curve, 'tz'> & { points: Point[] }
+const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a)
+
 /**
- * Each day's steps with the band's: the higher of the band's own count and Health Connect's, never both added. Both miss
- * steps (the phone left on a table, the band left charging) and neither makes them up.
+ * A day's steps, the band's and Health Connect's together: of each stretch, the higher of the two, never both added. They are
+ * the same steps, and each misses some (the phone left on a table, the band left charging).
+ *
+ * The stretch is the shortest that both tell: the quarters of an hour Health Connect is read by (STEP_MINUTES), or the whole
+ * hour with a band that counts by the hour. With less, two clocks a little apart would count the same steps twice.
+ */
+export function stepsTogether(band: Counted | null, hc: Counted | null): Point[] {
+  // The minute of the hour, on a clock there (India's is half an hour off UTC's)
+  const past = (c: Counted) => { const off = (zoneOffset(c.points[0][0] * 60_000, c.tz) / 60_000) % 60; return (m: number, every: number) => (m + off) % every }
+  let every = STEP_MINUTES
+  if (band?.points.length) {
+    const of = past(band), told = band.points.reduce((g, [m]) => gcd(g, of(m, 60)), 60)
+    every = (STEP_MINUTES * told) / gcd(STEP_MINUTES, told)
+  }
+  const best = new Map<number, number>()
+  for (const c of [band, hc]) {
+    if (!c?.points.length) continue
+    const of = past(c), mine = new Map<number, number>()
+    for (const [m, n] of c.points) { const from = m - of(m, every); mine.set(from, (mine.get(from) ?? 0) + n) }
+    for (const [from, n] of mine) best.set(from, Math.max(best.get(from) ?? 0, n))
+  }
+  return [...best].sort((a, b) => a[0] - b[0])
+}
+
+/** The steps of each day, from its curves of steps and steps_hc: the band's (of two, the one with more) together with Health Connect's. */
+export function stepsOfDays<T extends Pick<Curve, 'metric' | 'day' | 'tz' | 'sum'>>(curves: T[], points: (c: T) => Point[]): { day: string; steps: number }[] {
+  const days = new Map<string, { band?: T; hc?: T }>()
+  for (const c of curves) {
+    const of = days.get(c.day) ?? {}, k = c.metric === 'steps_hc' ? 'hc' : 'band'
+    if (!of[k] || c.sum > of[k].sum) of[k] = c
+    days.set(c.day, of)
+  }
+  return [...days].map(([day, { band, hc }]) => ({
+    day, steps: band && hc ? stepsTogether({ tz: band.tz, points: points(band) }, { tz: hc.tz, points: points(hc) }).reduce((n, p) => n + p[1], 0) : Math.round((band ?? hc)!.sum),
+  }))
+}
+
+/**
+ * Each day's steps with those counted through the day (stepsOfDays), when they are more than what Health Connect says of the
+ * whole day: of days from before it was read by stretches, that is all there is.
  */
 export function withBandSteps<T extends { day: string; steps: number | null; activeKcal: number | null; totalKcal?: number | null }>(
   days: T[], band: { day: string; steps: number }[],

@@ -54,6 +54,18 @@ test("a day's steps: the band's when they are more, never added to Health Connec
   assert.equal((await days('&tz=Europe/Madrid'))[0][1], 6500)
 })
 
+test("a day's steps: with Health Connect's through the day, the higher of each stretch", async () => {
+  const as = t.signedIn('hugo')
+  const at = min('2026-12-10T09:00:00Z')
+  await as('/api/v1/daily', { method: 'PUT', body: { days: [{ day: '2026-12-10', steps: 5000, activeKcal: 200 }, { day: '2026-12-11', steps: 9000 }] } })
+  // The band in the morning and the phone in the afternoon; the next day, only what Health Connect says of the whole of it
+  await put(as, hr([[at, 3000], [at + 60, 1000]], { metric: 'steps' }), hr([[at + 75, 1200], [at + 300, 3800]], { metric: 'steps_hc', device: 'Health Connect' }), hr([[at + 1440, 10]], { metric: 'steps_hc', device: 'Health Connect' }))
+  const { days } = (await as('/api/v1/daily?from=2026-12-09&to=2026-12-13&tz=Europe/Madrid')).body
+  assert.deepEqual(days.map(d => [d.day, d.steps]), [['2026-12-10', 8000], ['2026-12-11', 9000]])
+  // They are no band's
+  assert.deepEqual((await as('/api/v1/vitals')).body.metrics.map(m => m.metric), ['steps'])
+})
+
 test('nights: read half way and then whole, deleted and not brought back, the last one on Today', async () => {
   const as = t.signedIn('eva')
   const s = (start, end, over = {}) => ({ start: Date.parse(start), end: Date.parse(end), tz: 'Europe/Madrid', device: 'H59_0A1B', stages: [[60, 'light'], [60, 'deep']], ...over })
