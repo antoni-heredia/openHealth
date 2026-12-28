@@ -79,9 +79,10 @@ export interface BandDriver {
   find?(link: BandLink): Promise<void>
   /**
    * Measures [metric] now, telling each value as it comes (many bands, only one at the end), until it is over or [stop].
+   * Blood pressure (bp_sys) comes with its lower number, bp_dia.
    * It leaves the band measuring by itself what it did: all but what is [off].
    */
-  measure?(link: BandLink, metric: Metric, heard: (value: number) => void, stop: AbortSignal, off?: Metric[]): Promise<void>
+  measure?(link: BandLink, metric: Metric, heard: (value: number, dia?: number) => void, stop: AbortSignal, off?: Metric[]): Promise<void>
 }
 
 const DAY = 86400_000

@@ -18,6 +18,9 @@ export const METRICS = {
   hrv: { min: 1, max: 300, step: 1 },
   stress: { min: 1, max: 100, step: 1 },
   temp: { min: 20, max: 45, step: 0.1 },
+  /** What a band without a cuff makes of the blood pressure, its two numbers at the same minutes. Never the monitor's readings. */
+  bp_sys: { min: 50, max: 300, step: 1 },
+  bp_dia: { min: 20, max: 200, step: 1 },
   steps: { min: 1, max: 30_000, step: 1, adds: true },
 } satisfies Record<string, MetricRule>
 export type Metric = keyof typeof METRICS

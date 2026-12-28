@@ -4,19 +4,19 @@
 import type { CSSProperties } from 'react'
 import type { Point } from '../../../core/curves.ts'
 import type { VitalMetric as Latest } from '../../../core/vitals.ts'
-import { num, t } from '../i18n.ts'
-import { VITAL_COLORS, VITAL_DIGITS, VITAL_NAMES, VITAL_UNITS, type VitalMetric } from '../lib/bandText.ts'
-import { timeText } from '../lib/describe.ts'
+import { t } from '../i18n.ts'
+import { VITAL_COLORS, VITAL_NAMES, VITAL_UNITS, type VitalMetric } from '../lib/bandText.ts'
+import { timeText, vitalText } from '../lib/describe.ts'
 import { navigate } from '../router.ts'
 import { VITAL_ICONS } from './icons.tsx'
 
 /** The least that is seen from bottom to top, so that a quiet day looks quiet. */
-const SPAN: Record<VitalMetric, number> = { hr: 40, spo2: 8, hrv: 40, stress: 40, temp: 3 }
-/** Minutes without a value that cut the line: some bands give the oxygen once an hour. */
-const GAP = 90
+const SPAN: Record<VitalMetric, number> = { hr: 40, spo2: 8, hrv: 40, stress: 40, temp: 3, bp_sys: 40 }
+/** Minutes without a value that cut the line: some bands give the oxygen once an hour. Blood pressure, only when asked for. */
+const gapOf = (metric: VitalMetric) => (metric === 'bp_sys' ? Infinity : 90)
 
 /** The day's curve in a box of 100 × 100, in pieces; and where its last point is. */
-function spark(points: Point[], span: number) {
+function spark(points: Point[], span: number, gap: number) {
   const values = points.map(p => p[1])
   const [low, high] = [Math.min(...values), Math.max(...values)]
   const half = Math.max(span, high - low) / 2
@@ -24,7 +24,7 @@ function spark(points: Point[], span: number) {
   const x = (m: number) => ((m - from) / (to - from)) * 100
   const y = (v: number) => 50 - ((v - (low + high) / 2) / half) * 42
   const pieces: Point[][] = []
-  points.forEach((p, i) => { if (!i || p[0] - points[i - 1][0] > GAP) pieces.push([]); pieces[pieces.length - 1].push(p) })
+  points.forEach((p, i) => { if (!i || p[0] - points[i - 1][0] > gap) pieces.push([]); pieces[pieces.length - 1].push(p) })
   const at = (p: Point) => `${x(p[0]).toFixed(1)} ${y(p[1]).toFixed(1)}`
   return {
     lines: pieces.map(g => 'M' + g.map(at).join('L')).join(''),
@@ -33,15 +33,16 @@ function spark(points: Point[], span: number) {
   }
 }
 
-export function VitalCard({ latest, points }: { latest: Latest; points: Point[] | undefined }) {
+/** [dia]: the lower number, of a blood pressure. */
+export function VitalCard({ latest, points, dia }: { latest: Latest; points: Point[] | undefined; dia?: number }) {
   const metric = latest.metric as VitalMetric
   const MetricIcon = VITAL_ICONS[metric]
-  const s = points && points.length > 1 ? spark(points, SPAN[metric]) : null
+  const s = points && points.length > 1 ? spark(points, SPAN[metric], gapOf(metric)) : null
   return (
     <button className="vital-card lit appear" style={{ '--c': VITAL_COLORS[metric] } as CSSProperties} onClick={() => navigate(`/vitals/${metric}`)}>
       <span className="top"><span className="halo"><MetricIcon /></span><span className="at">{timeText(latest.last[0] * 60_000, latest.tz)}</span></span>
       <span className="name">{t(VITAL_NAMES[metric])}</span>
-      <span className="value">{num(latest.last[1], VITAL_DIGITS[metric])}<span className="unit">{metric === 'hr' ? t('bpm') : VITAL_UNITS[metric]}</span></span>
+      <span className={'value' + (dia === undefined ? '' : ' pair')}>{vitalText(metric, latest.last[1], dia)}<span className="unit">{metric === 'hr' ? t('bpm') : VITAL_UNITS[metric]}</span></span>
       <span className="spark" aria-hidden="true">
         {s && (
           <>

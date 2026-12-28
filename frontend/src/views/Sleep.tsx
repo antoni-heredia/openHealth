@@ -11,7 +11,7 @@ import { TrendChart, ZoomBack, ZoomPlace } from '../components/TrendChart.tsx'
 import { VitalCard } from '../components/VitalCard.tsx'
 import { STAGE_COLORS, STAGE_NAMES, STAGE_ORDER, VITALS } from '../lib/bandText.ts'
 import { useBand } from '../lib/bands.ts'
-import { chartStart, dayText, timeText } from '../lib/describe.ts'
+import { chartStart, dayText, lowerOf, timeText } from '../lib/describe.ts'
 import { durationText } from '../lib/activityText.tsx'
 import { useChartNumbers } from '../lib/chartNumbers.ts'
 import { useZoom } from '../lib/useZoom.ts'
@@ -273,7 +273,7 @@ export function BandToday({ vitals }: { vitals: Vitals | null }) {
       )}
       {latest.length > 0 && (
         <div className="vital-cards">
-          {latest.map(m => <VitalCard key={m.metric} latest={m} points={curves.data?.curves.find(c => c.metric === m.metric)?.points} />)}
+          {latest.map(m => <VitalCard key={m.metric} latest={m} points={curves.data?.curves.find(c => c.metric === m.metric)?.points} dia={lowerOf(m, vitals!.metrics)} />)}
         </div>
       )}
     </>

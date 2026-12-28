@@ -189,7 +189,7 @@ await step('one called H59 Ultra: not the way of QWatch Pro, GloryFit\'s', async
   assert.deepEqual([b.driver, b.battery, b.firmware], ['gloryfit', 82, 'RB396L73AV001150'])
   assert.equal(await ultra.waiting(), 0)
   await ultra.shot('ultra-band')
-  for (const [path, name] of [['/', 'today'], ['/health', 'health'], ['/sleep', 'sleep'], ['/vitals/hr', 'hr'], ['/vitals/spo2', 'spo2'], ['/vitals/hrv', 'hrv'], ['/vitals/stress', 'stress'], ['/activity', 'activity']]) { await ultra.go(path); await ultra.page.waitForTimeout(400); await ultra.shot('ultra-' + name) }
+  for (const [path, name] of [['/', 'today'], ['/health', 'health'], ['/sleep', 'sleep'], ['/vitals/hr', 'hr'], ['/vitals/spo2', 'spo2'], ['/vitals/hrv', 'hrv'], ['/vitals/stress', 'stress'], ['/vitals/bp_sys', 'pressure'], ['/activity', 'activity']]) { await ultra.go(path); await ultra.page.waitForTimeout(400); await ultra.shot('ultra-' + name) }
   await ultra.go('/you/band')
   await row(ultra.page, 'Alarma nueva').click()
   await ultra.page.getByRole('button', { name: 'Guardar' }).click()
@@ -224,6 +224,29 @@ await step('measuring now: heart rate, oxygen and stress, said at the end and sa
     await sheet.getByRole('button', { name: 'Hecho' }).click()
     assert.ok((await nowOf(metric)).includes(value))
   }
+})
+await step('its blood pressure, apart: two numbers with their own name, and none among the monitor\'s readings', async () => {
+  await ultra.go('/you/band')
+  await row(ultra.page, 'Tensión estimada').click()
+  await sheet.getByRole('progressbar').waitFor()
+  await ultra.page.waitForTimeout(3000)
+  await ultra.shot('ultra-pressure-measuring', false)
+  await sheet.getByText('Guardado').waitFor({ timeout: 30_000 })
+  await sheet.locator('.ma-value b', { hasText: /^118\/76$/ }).waitFor({ timeout: 5000 })
+  await ultra.shot('ultra-pressure-measured', false)
+  await sheet.getByRole('button', { name: 'Hecho' }).click()
+  assert.deepEqual([await nowOf('bp_sys'), await nowOf('bp_dia')], [[118], [76]])
+  await ultra.go('/')
+  await ultra.page.locator('.vital-card', { hasText: 'Tensión estimada' }).getByText('118/76').waitFor()
+  await ultra.shot('ultra-pressure-today')
+  await ultra.go('/vitals/bp_sys')
+  await ultra.page.getByText('sin manguito').waitFor()
+  await ultra.shot('ultra-pressure-day')
+  await ultra.go('/health')
+  await row(ultra.page, 'Tensión estimada').getByText('118/76 mmHg').waitFor()
+  await ultra.shot('ultra-pressure-health')
+  await ultra.go('/pressure')
+  await ultra.page.getByText('No hay medidas aquí').waitFor()
 })
 await step('measuring now, closed before it ends: what it had is saved; and in the diagnostics, what it can do', async () => {
   await ultra.go('/you/band')

@@ -3,14 +3,14 @@
 
 import { api } from '../api.ts'
 import { useSession } from '../context.ts'
-import { lang, num, t, tn } from '../i18n.ts'
+import { lang, t, tn } from '../i18n.ts'
 import { linkTo } from '../router.ts'
 import { Icon, VITAL_ICONS } from '../components/icons.tsx'
 import { Group, Row, Screen, useData } from '../components/ui.tsx'
-import { BP_NAMES, weightText } from '../lib/describe.ts'
+import { BP_NAMES, lowerOf, vitalText, weightText } from '../lib/describe.ts'
 import { flagOf } from '../../../core/labs.ts'
 import { useChartNumbers } from '../lib/chartNumbers.ts'
-import { VITAL_COLORS, VITAL_DIGITS, VITAL_NAMES, VITAL_UNITS, VITALS } from '../lib/bandText.ts'
+import { VITAL_COLORS, VITAL_NAMES, VITAL_UNITS, VITALS } from '../lib/bandText.ts'
 import { useBand } from '../lib/bands.ts'
 import { durationText } from '../lib/activityText.tsx'
 import { dayText as shortDay } from '../lib/describe.ts'
@@ -51,7 +51,7 @@ export function Health() {
             if (!m) return null
             const I = VITAL_ICONS[v]
             return <Row key={v} icon={<I />} color={VITAL_COLORS[v]} title={t(VITAL_NAMES[v])} href={linkTo(`/vitals/${v}`)}
-              sub={`${num(m.min, VITAL_DIGITS[v])}–${num(m.max, VITAL_DIGITS[v])} ${v === 'hr' ? t('bpm') : VITAL_UNITS[v]} · ${shortDay(m.day)}`} />
+              sub={`${v === 'bp_sys' ? vitalText(v, m.last[1], lowerOf(m, band.data!.metrics)) : `${vitalText(v, m.min)}–${vitalText(v, m.max)}`} ${v === 'hr' ? t('bpm') : VITAL_UNITS[v]} · ${shortDay(m.day)}`} />
           })}
         </Group>
       )}

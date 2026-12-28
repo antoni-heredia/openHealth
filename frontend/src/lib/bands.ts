@@ -27,8 +27,8 @@ export interface BandState {
   news: number
   /** The server has no room for what a band measures (it is older than the app): that waits on the phone. */
   oldServer: boolean
-  /** What is being measured there and then, or was the last time: its last value (null, none came), and whether it is over. */
-  now: { metric: Metric; value: number | null; over: boolean } | null
+  /** What is being measured there and then, or was the last time: its last value (null, none came; a blood pressure's lower number apart), and whether it is over. */
+  now: { metric: Metric; value: number | null; dia?: number; over: boolean } | null
   /** Being read because the screen was pulled down: components/PullRead.tsx says how it goes. */
   pulled: boolean
 }
@@ -294,7 +294,7 @@ export function stopMeasuring() {
   if (state.now && !state.now.over && state.phase === 'connecting') Gatt.disconnect().catch(() => {})
 }
 
-/** The band measures [metric] now; its values are in the state as they come, and the last one goes to that day's curve. */
+/** The band measures [metric] now; its values are in the state as they come, and the last one goes to that day's curve (a blood pressure, to two). */
 export async function measureNow(metric: Metric): Promise<void> {
   const stop = (enough = new AbortController())
   set({ now: { metric, value: null, over: false }, problem: null })
@@ -311,22 +311,21 @@ export async function measureNow(metric: Metric): Promise<void> {
 async function measure(band: PhoneBand, metric: Metric, stop: AbortController) {
   set({ phase: 'connecting' })
   const c = await open(band)
-  const last: { value: number | null } = { value: null }
+  let last: [Metric, number][] = []
   try {
     const way = c.ways.find(w => w.model.measures?.[metric])
     if (!way?.driver.measure) throw new Error('not-this-band')
     if (stop.signal.aborted) return
     set({ phase: 'measuring' })
-    await way.driver.measure(c.link, metric, value => {
-      last.value = value
-      set({ now: { metric, value, over: false } })
+    await way.driver.measure(c.link, metric, (value, dia) => {
+      last = [[metric, value], ...(dia === undefined ? [] : [['bp_dia', dia] as [Metric, number]])]
+      set({ now: { metric, value, dia, over: false } })
     }, stop.signal, phoneSettings().band?.off ?? [])
   } finally {
     await c.close()
-    if (last.value !== null) {
-      await keep({ curve: { device: band.name, metric, tz: tz(), points: [[Math.floor(Date.now() / MINUTE), last.value]] } })
-      await flushBand().catch(() => {})
-    }
+    const minute = Math.floor(Date.now() / MINUTE)
+    for (const [metric, value] of last) await keep({ curve: { device: band.name, metric, tz: tz(), points: [[minute, value]] } })
+    if (last.length) await flushBand().catch(() => {})
   }
 }
 

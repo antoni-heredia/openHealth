@@ -995,7 +995,7 @@ paths:
       tags: [vitals]
       summary: A curve per metric and day, from the device worn that day
       parameters:
-        - { name: metric, in: query, schema: { type: string }, description: 'hr, spo2, spo2_low, hrv, stress, temp, steps; every one when left out' }
+        - { name: metric, in: query, schema: { type: string }, description: 'hr, spo2, spo2_low, hrv, stress, temp, bp_sys and bp_dia (a band without a cuff), steps; every one when left out' }
         - { name: from, in: query, schema: { type: string, format: date } }
         - { name: to, in: query, schema: { type: string, format: date } }
         - { name: points, in: query, schema: { enum: ['0', '1'], default: '1' }, description: "0: only each day's numbers, without its points" }

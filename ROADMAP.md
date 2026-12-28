@@ -82,7 +82,8 @@ Where openHealth is going, in order. Version numbers are milestones, not dates.
 - [x] The app records strips from it: `core/ecgBle.ts`, the Bluetooth plugin, Health → ECG → Record an ECG
 - [x] Bands (docs/BANDS.md): a layer that reads any of them, one file per brand; the H59 (LIGE, QWatch Pro), the H59
       Ultra (LIGE, GloryFit) and the Colmi and Yawell rings, ported from Gadgetbridge. Read on opening the app; its alarms, making it buzz to find it, and measuring now
-- [x] Sleep by its stages, and heart rate, oxygen, variability and stress through the day
+- [x] Sleep by its stages, and heart rate, oxygen, variability and stress through the day; its blood pressure when asked, apart
+      from the monitor's
 - [ ] Tried with a real H59 Ultra (what 0.4.0 waits for)
 - [ ] Later: writing sleep and heart rate to Health Connect, and reading them from there for bands without a driver; the
       resting heart rate from the night's curve

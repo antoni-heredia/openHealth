@@ -40,11 +40,11 @@ export class FakeUltra implements Radio {
   /** Something it says without being asked. */
   push = (bytes: Uint8Array) => this.tell(GLORY.notify, bytes)
 
-  /** What it can do, a bit for each thing: stress among the first ones; variability among the others, after the size of its packets. */
+  /** What it can do, a bit for each thing: blood pressure and stress among the first ones; variability among the others, after the size of its packets. */
   async read(char: string): Promise<Uint8Array> {
     if (char !== GLORY.write && char !== GLORY.dataWrite) throw new Error('no such characteristic')
     const bits = new Uint8Array(20)
-    if (char === GLORY.write) bits[4] = 0x20; else { bits[1] = 0xf4; bits[10] = 0x20 }
+    if (char === GLORY.write) { bits[4] = 0x20; bits[17] = 0x10 } else { bits[1] = 0xf4; bits[10] = 0x20 }
     return bits
   }
 
@@ -102,6 +102,16 @@ export class FakeUltra implements Radio {
         say(SAY.spo2, 0x11)
         for (const [date, h, value] of this.pairs((d, m) => d.spo2[Math.floor(m / 60)][1])) say(SAY.spo2, 0xfa, ...date, h, 0, ...value(0xff))
         return say(SAY.spo2, 0xfa, 0xfd, 0x11)
+      case SAY.pressure:
+        if (b[1] !== 0x11) return this.end()
+        say(SAY.pressure, 0x11)
+        return this.measureNow(SAY.pressure, good => (good ? [0, 0, 118, 76] : [0, 0xff, 0, 0]))
+      case SAY.pressures:
+        // Two a day
+        for (const [n, date] of this.days()) for (const [h, m] of [[8, 5], [21, 40]]) {
+          if (n || h * 60 + m <= this.minute()) say(SAY.pressures, ...date, h, m, 112 + (n * 5 + h) % 13, 70 + (n * 3 + h) % 9)
+        }
+        return say(SAY.pressures, 0xfd, 0x11)
       case SAY.steps:
         for (const [n, date, d] of this.days()) for (let h = 0; h < 24 && (n || h <= this.minute() / 60); h++) {
           const steps = d.steps.slice(h * 4, h * 4 + 4).reduce((a, x) => a + x, 0)

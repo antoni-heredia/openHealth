@@ -71,4 +71,4 @@ export const Icon = {
 }
 
 /** What a band measures. */
-export const VITAL_ICONS = { hr: Icon.pulse, spo2: Icon.drop, hrv: Icon.activity, stress: Icon.gauge, temp: Icon.flame }
+export const VITAL_ICONS = { hr: Icon.pulse, spo2: Icon.drop, hrv: Icon.activity, stress: Icon.gauge, temp: Icon.flame, bp_sys: Icon.pressure }

@@ -6,7 +6,7 @@ import { sleepStats, type SleepInput } from '../sleep.ts'
 import { bandClock, type BandContext, type What } from './driver.ts'
 import { FakeH59, type FakeOptions } from './fake.ts'
 import { FakeUltra } from './fakeUltra.ts'
-import { abilities, alarmBytes, GLORY, gloryfit, NOBODY, parseHours, parseNights, parseNow, parseSlots, SAY } from './gloryfit.ts'
+import { abilities, alarmBytes, GLORY, gloryfit, NOBODY, parseHours, parseNights, parseNow, parsePressures, parseSlots, SAY } from './gloryfit.ts'
 import { recognise, speaks } from './index.ts'
 import { BandError, createLink } from './link.ts'
 import { readBand } from './read.ts'
@@ -61,10 +61,16 @@ test('stress, between the mood and the tiredness; variability, an hour in two by
 
 test('what it can do, from its two lists', () => {
   const none = '00'.repeat(20)
-  assert.deepEqual(abilities(hexBytes(none), hexBytes(none)), { stress: false, hrv: false, fives: false, pulseEvery: false })
-  // The sixth list of the first; the eighth and the eleventh in the other
-  assert.deepEqual(abilities(hexBytes('00'.repeat(4) + '20' + '00'.repeat(15)), hexBytes('00f4' + '00'.repeat(6) + '800020' + '00'.repeat(7) + '0200')), { stress: true, hrv: true, fives: true, pulseEvery: true })
-  assert.deepEqual(abilities(hexBytes('ffff'), hexBytes('')), { stress: false, hrv: false, fives: false, pulseEvery: false })
+  assert.deepEqual(abilities(hexBytes(none), hexBytes(none)), { stress: false, hrv: false, pressure: false, fives: false, pulseEvery: false })
+  // The first and the sixth list of the first; the eighth and the eleventh in the other
+  assert.deepEqual(abilities(hexBytes('00'.repeat(4) + '20' + '00'.repeat(12) + '100000'), hexBytes('00f4' + '00'.repeat(6) + '800020' + '00'.repeat(7) + '0200')), { stress: true, hrv: true, pressure: true, fives: true, pulseEvery: true })
+  assert.deepEqual(abilities(hexBytes('ffff'), hexBytes('')), { stress: false, hrv: false, pressure: false, fives: false, pulseEvery: false })
+})
+
+test('blood pressures, the two numbers at their minute', () => {
+  const { sys, dia } = parsePressures([hexBytes('c807ea0c1c0805764c'), hexBytes('c807ea0c1c15280000'), hexBytes('c807ea0c1c15284c76'), hexBytes('c807ea0c1c1528'), hexBytes('c8fd11')], clock)
+  // None in it, the lower above the higher, cut: left out, both numbers of it
+  assert.deepEqual([said(sys), said(dia)], [['2026-12-28 08:05 118'], ['2026-12-28 08:05 76']])
 })
 
 test('steps, by the hour', () => {
@@ -102,7 +108,7 @@ test('a whole read, and again', async () => {
   await gloryfit.setup(link, ctx())
   const a = sink()
   await readBand(gloryfit, link, 'H59 Ultra', ctx(), a.save)
-  assert.deepEqual(Object.keys(a.read).sort(), ['hr', 'hrv', 'sleep', 'spo2', 'steps', 'stress'])
+  assert.deepEqual(Object.keys(a.read).sort(), ['bp_dia', 'bp_sys', 'hr', 'hrv', 'sleep', 'spo2', 'steps', 'stress'])
   assert.equal(a.sleeps.length, 8)
   const night = a.sleeps.find(x => local(x.end).startsWith('2026-12-29'))!
   const st = sleepStats(night as never)
@@ -117,6 +123,8 @@ test('a whole read, and again', async () => {
   assert.equal(local(Math.max(...a.of('hr').map(p => p[0])) * 60_000), '2026-12-29 09:20')
   const steps = a.of('steps').filter(p => local(p[0] * 60_000).startsWith('2026-12-28')).reduce((n, p) => n + p[1], 0)
   assert.ok(steps > 9000, String(steps))
+  // Two a day, and today's of the evening still to come
+  assert.deepEqual([a.of('bp_sys').length, a.of('bp_sys').map(p => p[0])], [15, a.of('bp_dia').map(p => p[0])])
   // Hours it had not handed over yet the last time are not missed: a day back is read again, not the week
   const b = sink()
   await readBand(gloryfit, link, 'H59 Ultra', ctx({ since: w => a.read[w] ?? 0 }), b.save)
@@ -129,7 +137,7 @@ test('one just out of its box: nothing, and nothing made up', async () => {
   await gloryfit.setup(link, ctx())
   const s = sink()
   assert.deepEqual(await readBand(gloryfit, link, 'H59 Ultra', ctx(), s.save), { points: 0, sleeps: 0 })
-  assert.deepEqual(Object.keys(s.read).sort(), ['hr', 'hrv', 'sleep', 'spo2', 'steps', 'stress'])
+  assert.deepEqual(Object.keys(s.read).sort(), ['bp_dia', 'bp_sys', 'hr', 'hrv', 'sleep', 'spo2', 'steps', 'stress'])
 })
 
 test('it goes away half way through an answer: what had come is kept, and read again later', async () => {
@@ -181,13 +189,15 @@ test('a band called H59 Ultra: which of the two ways it answers to', async t => 
 })
 
 test('what it says of what it measures now: only good values, and when it is over', () => {
-  const now = (metric: 'hr' | 'spo2' | 'hrv' | 'stress', ...all: string[]) => all.map(x => parseNow(metric, hexBytes(x)))
+  const now = (metric: 'hr' | 'spo2' | 'hrv' | 'stress' | 'bp_sys', ...all: string[]) => all.map(x => parseNow(metric, hexBytes(x)))
   const [more, over] = [{ value: null, over: false }, { value: null, over: true }]
   // Live, as others of the family do, and at the end, as an H59 Ultra: ff when it was stopped too early
   assert.deepEqual(now('hr', 'e511', 'e511005e', 'e5110100', 'e5000042', 'e500ff00', 'e500', 'f702'), [more, { value: 94, over: false }, more, { value: 66, over: true }, over, over, null])
   assert.deepEqual(now('spo2', '3411', '34000060', '3400ffff', '34000032', '34fa07ea0c1c1000'), [more, { value: 96, over: true }, over, over, null])
   assert.deepEqual(now('hrv', '5c1000', '5c1100003a', '5c11ffffff', '5c11', '5cea07ea0c1c1000'), [more, { value: 58, over: true }, over, over, null])
   assert.deepEqual(now('stress', '4411', '440001220000', '4411f3', '440001220001', '44fa07ea0c1c1000'), [more, { value: 34, over: true }, over, over, null])
+  assert.deepEqual(now('bp_sys', 'c711', 'c71100754a', 'c71100', 'c70000764c', 'c700ff764c', 'c700000000', 'c7000076', 'c7fd', 'c7ff', 'c703', 'c807ea0c1c0805764c'),
+    [more, { value: 117, dia: 74, over: false }, more, { value: 118, dia: 76, over: true }, over, over, over, over, over, null, null])
 })
 
 test('what the person does not want measured by itself is turned off, and on again', async () => {
@@ -214,6 +224,9 @@ test('measuring now: the band says it at the end, by itself or when told to', as
   assert.deepEqual(band.asked, [SAY.heartRate, SAY.pulse, SAY.heartRate])
   assert.deepEqual([band.measuring, band.heartRate], [0, true])
   assert.deepEqual([await measured('spo2'), await measured('stress'), await measured('temp')], [[97], [34], []])
+  const both: unknown[] = []
+  await gloryfit.measure!(link, 'bp_sys', (sys, dia) => both.push([sys, dia]), new AbortController().signal)
+  assert.deepEqual([both, band.measuring], [[[118, 76]], 0])
   // The link is free for the next question
   assert.equal((await gloryfit.setup(link, ctx())).battery, 82)
 })
@@ -237,7 +250,7 @@ test('measuring now, stopped: what it has by then, if it has it', async () => {
 
 test('measuring now on a table, or gone half way', async () => {
   const table = connect({ off: true })
-  for (const m of ['hr', 'spo2', 'stress'] as const) await gloryfit.measure!(table.link, m, () => assert.fail('nothing to measure'), new AbortController().signal)
+  for (const m of ['hr', 'spo2', 'stress', 'bp_sys'] as const) await gloryfit.measure!(table.link, m, () => assert.fail('nothing to measure'), new AbortController().signal)
   assert.equal(table.band.measuring, 0)
   const far = connect({ takes: 40 })
   setTimeout(() => far.gone(), 10)

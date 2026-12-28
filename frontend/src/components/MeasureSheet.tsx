@@ -27,7 +27,7 @@ export function MeasureSheet({ metric, onClose }: { metric: VitalMetric; onClose
       <div className="sheet appear" onClick={e => e.stopPropagation()} role="dialog" aria-label={t(VITAL_NAMES[metric])}>
         <div className="stack">
           <span className="kicker" style={{ color: VITAL_COLORS[metric], textAlign: 'center' }}>{t(VITAL_NAMES[metric])}</span>
-          <MeasureArt metric={metric} seconds={seconds} value={value} state={over || problem ? (value === null ? 'nothing' : 'done') : phase === 'measuring' ? 'measuring' : 'waiting'} />
+          <MeasureArt metric={metric} seconds={seconds} value={value} dia={value === null ? null : now?.dia} state={over || problem ? (value === null ? 'nothing' : 'done') : phase === 'measuring' ? 'measuring' : 'waiting'} />
           <div className={wrong ? 'error' : 'small muted'} style={{ textAlign: 'center', minHeight: 40 }} aria-live="polite">
             {wrong ?? (over ? t('Saved') : phase === 'measuring' ? t('Wear it snug and keep still.') : phase === 'reading' ? t('Reading the band…') : t('Connecting…'))}
           </div>

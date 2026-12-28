@@ -4,6 +4,8 @@ import { lang, num, t } from '../i18n.ts'
 import type { BpCategory } from '../../../core/health.ts'
 import { zoneOffset } from '../../../core/gatt.ts'
 import type { Measurement } from '../../../core/measurements.ts'
+import type { VitalMetric as Latest } from '../../../core/vitals.ts'
+import { SECOND, VITAL_DIGITS, type VitalMetric } from './bandText.ts'
 
 const LB = 0.45359237
 
@@ -59,6 +61,12 @@ export function dayStart(day: string, tz: string, plus = 0): number {
   const wall = Date.parse(day + 'T00:00:00Z') + plus * 86400_000
   return wall - zoneOffset(wall - zoneOffset(wall, tz), tz)
 }
+
+/** What a band measured, without its unit; a blood pressure, "118/76". */
+export const vitalText = (metric: VitalMetric, value: number, dia?: number | null) => num(value, VITAL_DIGITS[metric]) + (dia == null ? '' : '/' + num(dia))
+
+/** The last blood pressure's lower number, among [all] the band's last ones. Of anything else, none. */
+export const lowerOf = (m: Latest, all: Latest[]) => (m.metric === 'bp_sys' ? all.find(x => x.metric === SECOND.bp_sys && x.last[0] === m.last[0])?.last[1] : undefined)
 
 /** "23:25", where it happened. */
 export const timeText = (ms: number, tz?: string) => new Date(ms).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit', timeZone: tz })

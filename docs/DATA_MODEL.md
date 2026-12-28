@@ -89,7 +89,7 @@ What a band measures through the day (`core/curves.ts`): one row per person, `me
 
 | Column | |
 |---|---|
-| `metric` | `hr` (bpm), `spo2` and `spo2_low` (%, the mean and the lowest of each stretch), `hrv` (ms), `stress` (1–100, the band's own scale), `temp` (°C at the skin), `steps`. Not checked by the table: a new one is a line in `METRICS` |
+| `metric` | `hr` (bpm), `spo2` and `spo2_low` (%, the mean and the lowest of each stretch), `hrv` (ms), `stress` (1–100, the band's own scale), `temp` (°C at the skin), `bp_sys` and `bp_dia` (mmHg, a band's estimate without a cuff, at the same minutes: never in `measurements`), `steps`. Not checked by the table: a new one is a line in `METRICS` |
 | `tz` | the zone the band's clock was in; bands keep local times without one |
 | `points` | JSON, `[[minute since the epoch, value], …]` in order |
 | `n`, `min`, `max`, `avg`, `sum` | the day in five numbers, so a list of months reads no points |

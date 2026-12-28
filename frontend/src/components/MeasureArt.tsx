@@ -1,10 +1,11 @@
 // What is seen while the band measures: a ring that fills in the time it takes and, inside, something of what it looks for:
-// a heart, water that rises, uneven beats, a slow breath. None of it is a reading: many bands say nothing until they end.
+// a heart, water that rises, uneven beats, a slow breath, the wave of an artery. None of it is a reading: many bands say nothing until they end.
 // The value comes at the end, counting up. Its styles are in styles.css (.ma-…).
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { num, t } from '../i18n.ts'
-import { VITAL_COLORS, VITAL_DIGITS, VITAL_UNITS, type VitalMetric } from '../lib/bandText.ts'
+import { VITAL_COLORS, VITAL_UNITS, type VitalMetric } from '../lib/bandText.ts'
+import { vitalText } from '../lib/describe.ts'
 import { VITAL_ICONS } from './icons.tsx'
 
 /** waiting: looking for the band, or reading it first; nothing: over, without a value. */
@@ -33,7 +34,18 @@ const Beats = () => (
   </div>
 )
 const Breath = () => <div className="ma-breath">{each(6, i => <i key={i} style={css({ '--i': i })} />)}</div>
-const ARTS: Record<VitalMetric, () => ReactNode> = { hr: Heart, spo2: Water, hrv: Beats, stress: Breath, temp: Breath }
+/** Four beats of an artery in 400: up at once, down slowly, with the notch of the valve that closes; between its two levels. */
+const BEATS = each(4, i => `C${i * 100 + 6} 100 ${i * 100 + 12} 0 ${i * 100 + 20} 0 C${i * 100 + 31} 0 ${i * 100 + 36} 50 ${i * 100 + 43} 54 C${i * 100 + 48} 57 ${i * 100 + 50} 42 ${i * 100 + 57} 44 C${i * 100 + 70} 48 ${i * 100 + 82} 92 ${i * 100 + 100} 100`).join(' ')
+const Pulse = () => (
+  <div className="ma-pulse">
+    <i /><i />
+    <svg viewBox="0 0 400 100" preserveAspectRatio="none">
+      <defs><linearGradient id="ma-pulse" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="var(--c)" stopOpacity=".5" /><stop offset="1" stopColor="var(--c)" stopOpacity="0" /></linearGradient></defs>
+      <path d={`M0 100 ${BEATS} Z`} /><path d={`M0 100 ${BEATS}`} />
+    </svg>
+  </div>
+)
+const ARTS: Record<VitalMetric, () => ReactNode> = { hr: Heart, spo2: Water, hrv: Beats, stress: Breath, temp: Breath, bp_sys: Pulse }
 
 /** Counts up to [value] when it comes, slower as it gets there. */
 function useCount(value: number | null) {
@@ -65,9 +77,10 @@ function useLeft(seconds: number, on: boolean) {
   return left
 }
 
-export function MeasureArt({ metric, seconds, state, value }: { metric: VitalMetric; seconds: number; state: Measuring; value: number | null }) {
+/** [dia]: the lower number, of a blood pressure. */
+export function MeasureArt({ metric, seconds, state, value, dia = null }: { metric: VitalMetric; seconds: number; state: Measuring; value: number | null; dia?: number | null }) {
   const ring = useRef<SVGCircleElement>(null)
-  const shown = useCount(value)
+  const shown = useCount(value), lower = useCount(dia)
   const left = useLeft(seconds, state === 'measuring')
   const [Art, MetricIcon] = [ARTS[metric], VITAL_ICONS[metric]]
   // Almost whole in the time it takes; the rest, when it is over, from wherever it was
@@ -92,7 +105,7 @@ export function MeasureArt({ metric, seconds, state, value }: { metric: VitalMet
         {state === 'waiting' && <div className="ma-icon"><MetricIcon /></div>}
         {(state === 'measuring' || state === 'done') && <div className="ma-art"><Art /></div>}
         {state === 'nothing' && <div className="ma-value"><b>—</b></div>}
-        {shown !== null && value !== null && <div className="ma-value"><b>{num(shown, VITAL_DIGITS[metric])}</b><span>{metric === 'hr' ? t('bpm') : VITAL_UNITS[metric]}</span></div>}
+        {shown !== null && value !== null && <div className={'ma-value' + (dia !== null ? ' pair' : '')}><b>{vitalText(metric, shown, lower)}</b><span>{metric === 'hr' ? t('bpm') : VITAL_UNITS[metric]}</span></div>}
       </div>
       {state === 'done' && <div className="ma-burst">{each(16, i => <i key={i} style={css({ '--i': i })} />)}</div>}
       <div className="ma-left" aria-hidden="true">{state === 'measuring' && left > 0 ? `${num(left)} s` : ''}</div>

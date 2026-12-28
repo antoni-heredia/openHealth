@@ -12,6 +12,9 @@ release's notes say what its betas brought too.
   what is off is still measured when asked for.
 - The charts open with two fingers: one drags them, two quick taps come closer or see it whole again (with a mouse, Ctrl and the
   wheel or a double click). Open, the scale is that of what shows and each reading is a dot. The night and the weeks of nights too.
+- The H59 Ultra's blood pressure, when asked for: "Estimated blood pressure", with its own colour, card and screen, apart from the
+  monitor's readings and out of their averages and category. The band works it out without a cuff (docs/HEALTH.md). Not tried
+  with a real one yet.
 
 ## 0.4.0-beta.8 — 2026-12-28
 

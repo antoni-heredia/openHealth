@@ -6,7 +6,7 @@
 // the band kept comes whole, a notification for each stretch, until one that says it is over: there is no asking for a
 // day. Dates are year (two bytes, the high one first), month and day. Tried with an H59 Ultra (firmware RB396L73AV001150).
 //
-// Heart rate variability, stress, measuring there and then, and the list of what each band can do are not in Gadgetbridge:
+// Heart rate variability, stress, blood pressure, measuring there and then, and the list of what each band can do are not in Gadgetbridge:
 // which bytes those are was found by looking at what its maker's app sends and expects (NOTICE.md).
 
 import type { Metric, Point } from '../curves.ts'
@@ -17,7 +17,7 @@ import { BandError, type BandLink, type Question } from './link.ts'
 const uuid = (short: string) => `0000${short}-0000-1000-8000-00805f9b34fb`
 export const GLORY = { write: uuid('33f1'), notify: uuid('33f2'), dataWrite: uuid('34f1'), dataNotify: uuid('34f2') }
 
-export const SAY = { version: 0xa1, battery: 0xa2, time: 0xa3, steps: 0xb2, heartRate: 0xf7, spo2: 0x34, sleep: 0x31, stages: 0x32, vibrate: 0xab, person: 0xa9, pulse: 0xe5, stress: 0x44, hrv: 0x5c }
+export const SAY = { version: 0xa1, battery: 0xa2, time: 0xa3, steps: 0xb2, heartRate: 0xf7, spo2: 0x34, sleep: 0x31, stages: 0x32, vibrate: 0xab, person: 0xa9, pulse: 0xe5, stress: 0x44, hrv: 0x5c, pressure: 0xc7, pressures: 0xc8 }
 const FETCH = 0xfa, END = 0xfd
 
 type Clock = ReturnType<typeof bandClock>
@@ -73,6 +73,21 @@ export function parseSlots(metric: Slotted, packets: Uint8Array[], clock: Clock,
       const v = value(b, from + i * size)
       if (v && v !== none) out.push([Math.floor(clock.at(day, hour * 60 - step * (before - i)) / 60_000), v])
     }
+  }
+  return out
+}
+
+/** A blood pressure somebody could have; the band says 0, or ff, when it has none. */
+const isPressure = (sys: number, dia: number) => sys >= 60 && sys <= 250 && dia >= 30 && dia <= 160 && dia < sys
+
+/** Blood pressures: c8, the date, the hour, the minute and the two numbers. */
+export function parsePressures(packets: Uint8Array[], clock: Clock): { sys: Point[]; dia: Point[] } {
+  const out = { sys: [] as Point[], dia: [] as Point[] }
+  for (const b of packets) {
+    const day = b.length >= 9 ? dateAt(b, 1) : null
+    if (!day || b[5] > 23 || b[6] > 59 || !isPressure(b[7], b[8])) continue
+    const minute = Math.floor(clock.at(day, b[5] * 60 + b[6]) / 60_000)
+    out.sys.push([minute, b[7]]); out.dia.push([minute, b[8]])
   }
   return out
 }
@@ -143,24 +158,34 @@ export function alarmBytes(slot: number, a: BandAlarm | undefined): Uint8Array {
  */
 export const NOBODY = Uint8Array.of(SAY.person, 0, 170, 0, 70, 5, 0, 0, 8000 >> 8, 8000 & 0xff, 0, 0xff, 0, 40, 1, 0, 2, 1, 0)
 
+type Asked = Slotted | 'bp_sys'
 /**
- * How each is measured there and then: what starts it, what stops it and the seconds it takes. An H59 Ultra says nothing
- * until it is over, by itself (variability, when stopped); stopped too early, that it has none.
+ * How each is measured there and then: what starts it, what stops it and the seconds it takes (blood pressure, those its
+ * maker's app gives it). An H59 Ultra says nothing until it is over, by itself (variability, when stopped); stopped too early,
+ * that it has none.
  */
-const NOW: Record<Slotted, { start: number[]; stop: number[]; seconds: number }> = {
+const NOW: Record<Asked, { start: number[]; stop: number[]; seconds: number }> = {
   hr: { start: [SAY.pulse, 0x11], stop: [SAY.pulse, 0], seconds: 65 },
   spo2: { start: [SAY.spo2, 0x11], stop: [SAY.spo2, 0], seconds: 60 },
   hrv: { start: [SAY.hrv, 0x10], stop: [SAY.hrv, 0x11], seconds: 65 },
   stress: { start: [SAY.stress, 0x11, 1], stop: [SAY.stress, 0, 0xff, 0xff, 0xff, 0xf1], seconds: 60 },
+  bp_sys: { start: [SAY.pressure, 0x11], stop: [SAY.pressure, 0], seconds: 120 },
 }
 const LIMITS: Record<Slotted, [least: number, most: number]> = { hr: [30, 220], spo2: [70, 100], hrv: [1, 300], stress: [1, 100] }
 
 /**
  * What it says while it measures [metric]: the value, when there is a good one, and whether it is over; null, that is
  * something else. After what it was asked with, the second byte is the one that started it or the one that stops it; then 0
- * when it is a good one, and the value (variability's in two bytes; stress between the mood and the tiredness, and the 0 last).
+ * when it is a good one, and the value (variability's in two bytes; stress between the mood and the tiredness, and the 0 last;
+ * blood pressure's two numbers).
  */
-export function parseNow(metric: Slotted, b: Uint8Array): { value: number | null; over: boolean } | null {
+export function parseNow(metric: Asked, b: Uint8Array): { value: number | null; dia?: number; over: boolean } | null {
+  if (metric === 'bp_sys') {
+    if (b[0] !== SAY.pressure || ![0x11, 0, END, 0xff].includes(b[1])) return null
+    // fd and ff: it ended, with nothing to say
+    const good = b[1] <= 0x11 && b.length >= 5 && b[2] === 0 && isPressure(b[3], b[4])
+    return { value: good ? b[3] : null, ...(good ? { dia: b[4] } : {}), over: b[1] !== 0x11 }
+  }
   const { start, stop } = NOW[metric]
   if (b[0] !== start[0] || (b[1] !== start[1] && b[1] !== stop[1])) return null
   const over = b[1] === stop[1]
@@ -180,7 +205,7 @@ export function abilities(low: Uint8Array, high: Uint8Array) {
     return (((b[end - 3] ?? 0) << 16 | b[end - 2] << 8 | b[end - 1]) & bit) !== 0
   }
   return {
-    stress: has(6, 0x20), hrv: has(11, 0x20),
+    stress: has(6, 0x20), hrv: has(11, 0x20), pressure: has(1, 0x100000),
     /** Heart rate, oxygen and variability every five minutes instead of ten. */
     fives: has(8, 0x200),
     /** Its heart rate through the day is told how often. */
@@ -189,7 +214,7 @@ export function abilities(low: Uint8Array, high: Uint8Array) {
 }
 type Abilities = ReturnType<typeof abilities>
 /** Of a band that does not hand its lists over, what an H59 Ultra does. */
-const UNKNOWN: Abilities = { stress: true, hrv: true, fives: false, pulseEvery: false }
+const UNKNOWN: Abilities = { stress: true, hrv: true, pressure: true, fives: false, pulseEvery: false }
 const known = new WeakMap<BandLink, Abilities>()
 
 // ---------- The conversation ----------
@@ -234,8 +259,8 @@ export const gloryfit: BandDriver = {
   id: 'gloryfit',
   app: 'GloryFit',
   models: [{
-    name: /^H59 Ultra/i, label: 'H59 Ultra', reads: ['sleep', 'hr', 'spo2', 'hrv', 'stress', 'steps'], alarms: 3, finds: true,
-    measures: { hr: NOW.hr.seconds, spo2: NOW.spo2.seconds, hrv: NOW.hrv.seconds, stress: NOW.stress.seconds },
+    name: /^H59 Ultra/i, label: 'H59 Ultra', reads: ['sleep', 'hr', 'spo2', 'hrv', 'stress', 'steps', 'bp_sys', 'bp_dia'], alarms: 3, finds: true,
+    measures: { hr: NOW.hr.seconds, spo2: NOW.spo2.seconds, hrv: NOW.hrv.seconds, stress: NOW.stress.seconds, bp_sys: NOW.bp_sys.seconds },
     byItself: ['hr', 'spo2', 'hrv', 'stress'],
   }],
   notify: [GLORY.notify, GLORY.dataNotify],
@@ -305,6 +330,13 @@ export const gloryfit: BandDriver = {
       if (r.error) throw r.error
       if (r.whole) yield { kind: 'read', what: metric }
     }
+    if (!does.pressure) return
+    const r = await all([SAY.pressures, FETCH], 1)
+    const { sys, dia } = parsePressures(r.got, clock)
+    yield { kind: 'curve', metric: 'bp_sys', points: sys }
+    yield { kind: 'curve', metric: 'bp_dia', points: dia }
+    if (r.error) throw r.error
+    if (r.whole) { yield { kind: 'read', what: 'bp_sys' }; yield { kind: 'read', what: 'bp_dia' } }
   },
 
   /** Its three, one by one: those not used, off. It does not say whether it took them. */
@@ -321,15 +353,16 @@ export const gloryfit: BandDriver = {
 
   async measure(link, metric, heard, stop, off = []) {
     if (!(metric in NOW)) return
-    const how = NOW[metric as Slotted]
-    let begun = false, over = false
+    const how = NOW[metric as Asked]
+    // Blood pressure is never taken by itself: what is said of it is of this one
+    let begun = metric === 'bp_sys', over = false
     const answer = (b: Uint8Array, c: string) => {
-      const now = anyOf(c) ? parseNow(metric as Slotted, b) : null
+      const now = anyOf(c) ? parseNow(metric as Asked, b) : null
       if (!now) return false
       // One it was taking by itself ends when this one is asked for
       if (!now.over) begun = true; else if (!begun) return false
       over = now.over
-      if (now.value !== null) heard(now.value)
+      if (now.value !== null) heard(now.value, now.dia)
       return true
     }
     // While it measures the heart rate of the whole day, it does not listen to this

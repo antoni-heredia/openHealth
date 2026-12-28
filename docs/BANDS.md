@@ -7,7 +7,7 @@ together and **how to add one**.
 |---|---|---|---|
 | H59 (sold as LIGE and others), H59 MAX | `H59_…`, `H59MAX_…` | QWatch Pro | written, waiting to be tried with a real one |
 | Colmi R02, R03, R06, R07, R09, R10, R12; Yawell R05, R10, R11, Y27 (rings) | `R02_…`, `COLMI R07_…`, `R05_XXXX`… | QRing | the same protocol; nobody has tried them |
-| H59 Ultra (sold as the H59 too) | `H59 Ultra`, `H59 Ultra(ID-XXXX)` | GloryFit | tried with a real one: heart rate, oxygen, variability and stress every ten minutes and measured when asked, steps, battery; a night and the alarms still to be seen |
+| H59 Ultra (sold as the H59 too) | `H59 Ultra`, `H59 Ultra(ID-XXXX)` | GloryFit | tried with a real one: heart rate, oxygen, variability and stress every ten minutes and measured when asked, steps, battery; a night, the alarms and its blood pressure still to be seen |
 
 Two bands that look the same, sold with the same photo, may speak differently, and it cannot be changed: it is in the band.
 The Bluetooth name says which it may be (`recognise`), and when a name may be of two families the band itself decides on
@@ -70,6 +70,12 @@ Things to know:
 - **Measuring now is not live in all of them.** The H59 Ultra says nothing for about a minute and then its only value; stopped
   before some 20 seconds (50 for the variability), that it has none. It does not even listen to the order for the heart
   rate while it is measuring the whole day's: that is turned off first, and on again after.
+- **Blood pressure without a cuff goes apart.** It is a band's own curve, `bp_sys` with `bp_dia`, called "estimated" and with its own
+  colour; it never becomes a reading of the monitor's (`measurements`), nor counts in its averages or categories
+  ([HEALTH.md](HEALTH.md#a-bands-readings)). `measure` tells its two numbers at once. The H59 Ultra takes it only when asked, up to
+  two minutes (`c7 11`; `c7 00` stops it; `c7 00 00 <high> <low>` is the result), and says in its first list that it can. That comes from
+  what its maker's app does, which keeps the result itself because this band does not; it asks for older ones with `c8 fa`. Not
+  seen yet from a real one.
 - **It talks without being asked.** Match each answer by its command, not by its turn.
 - **Its button may say nothing.** The H59 Ultra's sends nothing pressed once, twice or three times: it only lights up its LED. With
   the maker's camera mode open (`c4 01`; `c4 03` closes it) each press sends `c4 02`, but so does a shake of the wrist, so it is
@@ -77,8 +83,8 @@ Things to know:
   "find my phone"; which presses it takes is not known.
 - **It may go away half way.** What had come of an answer is in the `BandError` (`got`): `gloryfit.ts` saves it.
 - **One connection at a time.** With its maker's app connected, the band does not even show up.
-- **What is not kept**: blood pressure without a cuff and blood sugar, which some of them claim to measure. The wrist does not
-  measure them ([HEALTH.md](HEALTH.md#a-bands-readings)).
+- **What is not kept**: blood sugar, which some of them claim to measure. The wrist does not measure it
+  ([HEALTH.md](HEALTH.md#a-bands-readings)).
 
 ## Trying it without a band
 

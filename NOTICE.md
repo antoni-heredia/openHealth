@@ -24,7 +24,7 @@ How the Yawell bands and rings talk (`core/bands/yawell.ts`: the H59 band and th
 José Rebelo and the Gadgetbridge contributors, AGPL-3.0-or-later. So is GloryFit's (`core/bands/gloryfit.ts`), Copyright (C)
 2025-2026 José Rebelo and the Gadgetbridge contributors, with what its pull request #7666, by MPJ31, found of the H59 Ultra.
 
-What those do not have of GloryFit's (heart rate variability, stress, measuring there and then, the lists of what a band can do)
+What those do not have of GloryFit's (heart rate variability, stress, blood pressure, measuring there and then, the lists of what a band can do)
 was learnt by looking at what its maker's app sends and expects, only to talk to the band; none of its code is here. Some of
 those bytes had been published before by others who looked at watches of the family, among them
 [air5-smartwatch-reverse-engineering](https://github.com/WalterSolorzano/air5-smartwatch-reverse-engineering) (MIT).

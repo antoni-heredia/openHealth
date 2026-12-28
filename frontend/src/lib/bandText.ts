@@ -1,18 +1,23 @@
 // What a band measures and what its screens say, by code: plain text, so the locale test can read it.
 
+import type { Metric } from '../../../core/curves.ts'
 import type { Stage } from '../../../core/sleep.ts'
 
-export type VitalMetric = 'hr' | 'spo2' | 'hrv' | 'stress' | 'temp'
+/** bp_sys: a band's blood pressure, with bp_dia. It goes by its own name and colour: the monitor's readings are another thing. */
+export type VitalMetric = 'hr' | 'spo2' | 'hrv' | 'stress' | 'temp' | 'bp_sys'
 /** In the order Health lists them. Steps are in Activity. */
-export const VITALS: VitalMetric[] = ['hr', 'spo2', 'hrv', 'stress', 'temp']
+export const VITALS: VitalMetric[] = ['hr', 'spo2', 'hrv', 'stress', 'temp', 'bp_sys']
+/** The curve that goes with it: the lowest of each stretch, or the lower of the two numbers. */
+export const SECOND: Partial<Record<VitalMetric, Metric>> = { spo2: 'spo2_low', bp_sys: 'bp_dia' }
 
 export const VITAL_NAMES: Record<VitalMetric, string> = {
   hr: 'Heart rate', spo2: 'Oxygen saturation', hrv: 'Heart rate variability', stress: 'Stress', temp: 'Skin temperature',
+  bp_sys: 'Estimated blood pressure',
 }
-export const VITAL_UNITS: Record<VitalMetric, string> = { hr: 'bpm', spo2: '%', hrv: 'ms', stress: '', temp: '°C' }
-export const VITAL_DIGITS: Record<VitalMetric, number> = { hr: 0, spo2: 0, hrv: 0, stress: 0, temp: 1 }
+export const VITAL_UNITS: Record<VitalMetric, string> = { hr: 'bpm', spo2: '%', hrv: 'ms', stress: '', temp: '°C', bp_sys: 'mmHg' }
+export const VITAL_DIGITS: Record<VitalMetric, number> = { hr: 0, spo2: 0, hrv: 0, stress: 0, temp: 1, bp_sys: 0 }
 export const VITAL_COLORS: Record<VitalMetric, string> = {
-  hr: 'var(--d-hr)', spo2: 'var(--d-water)', hrv: 'var(--d-muscle)', stress: 'var(--d-fat)', temp: 'var(--d-visceral)',
+  hr: 'var(--d-hr)', spo2: 'var(--d-water)', hrv: 'var(--d-muscle)', stress: 'var(--d-fat)', temp: 'var(--d-visceral)', bp_sys: 'var(--d-cuffless)',
 }
 export const VITAL_NOTES: Record<VitalMetric, string> = {
   hr: 'One reading every few minutes, from the wrist: a workout’s peaks may fall between two of them.',
@@ -20,6 +25,7 @@ export const VITAL_NOTES: Record<VitalMetric, string> = {
   hrv: 'It varies a lot between people: compare it with your own other days, not with anyone else’s.',
   stress: 'The band’s own score, from 1 to 100, worked out from the pulse. Its maker does not say how.',
   temp: 'Of the skin, not of the body: it follows the room and the blankets too.',
+  bp_sys: 'The band works it out without a cuff: it is not a measurement and it does not count in your blood pressure readings. Decide nothing by it: measure with the monitor.',
 }
 
 /** From the most awake to the deepest, as the night is drawn. */

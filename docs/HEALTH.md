@@ -193,7 +193,17 @@ average, lowest and highest. There are no thresholds, colours or alerts on them.
 - **Stress** is a score of the band's maker, unpublished: shown as such.
 - **Steps**: the day's are the higher of the band's own count and Health Connect's, never both.
 - **Days**: an average is only drawn for days that are over.
-- **Not kept**: blood pressure without a cuff and blood sugar, which some bands claim to give.
+- **Blood pressure without a cuff** is worked out by the band from the pulse, and its maker does not say how. It is called
+  "Estimated blood pressure", it is kept and drawn apart, and it never counts in the readings of the blood-pressure monitor, their
+  averages or their category: no category, limit or colour is put on it. "Recent guidelines by the European Society of Hypertension do
+  not recommend cuffless devices for the diagnosis and management of hypertension", and "fundamental questions regarding their
+  accuracy, performance, and implementation need to be carefully addressed before they can be recommended for clinical use"
+  (*Cuffless blood pressure measuring devices: review and statement by the European Society of Hypertension Working Group on Blood
+  Pressure Monitoring and Cardiovascular Variability*, J Hypertens 2022,
+  [doi:10.1097/HJH.0000000000003224](https://doi.org/10.1097/HJH.0000000000003224)). The FDA says
+  [not to use them](https://www.fda.gov/medical-devices/safety-communications/do-not-use-unauthorized-devices-measuring-blood-pressure-fda-safety-communication)
+  when they are not authorised, as this one is not known to be. Its screen says to decide nothing by it.
+- **Not kept**: blood sugar, which some bands claim to give.
 
 ## Devices
 

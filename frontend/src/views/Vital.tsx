@@ -1,17 +1,17 @@
-// What a band measures through the day (heart rate, oxygen, variability, stress, skin temperature): one screen for all of
-// them, a day by its hours and the days of the range behind it.
+// What a band measures through the day (heart rate, oxygen, variability, stress, skin temperature, its blood pressure): one
+// screen for all of them, a day by its hours and the days of the range behind it.
 
 import { useMemo, useState } from 'react'
 import { api } from '../api.ts'
-import { num, t } from '../i18n.ts'
+import { num, t, tn } from '../i18n.ts'
 import { navigate } from '../router.ts'
 import { Icon, VITAL_ICONS } from '../components/icons.tsx'
 import { MeasureSheet } from '../components/MeasureSheet.tsx'
 import { Card, Empty, Group, Row, Screen, Spinner, Tile, useData } from '../components/ui.tsx'
 import { TrendChart, type Series } from '../components/TrendChart.tsx'
-import { VITAL_COLORS, VITAL_DIGITS, VITAL_NAMES, VITAL_NOTES, VITAL_UNITS, type VitalMetric } from '../lib/bandText.ts'
+import { SECOND, VITAL_COLORS, VITAL_DIGITS, VITAL_NAMES, VITAL_NOTES, VITAL_UNITS, type VitalMetric } from '../lib/bandText.ts'
 import { modelOf, useBand } from '../lib/bands.ts'
-import { chartStart, dayStart, dayText } from '../lib/describe.ts'
+import { chartStart, dayStart, dayText, timeText, vitalText } from '../lib/describe.ts'
 import { isNative, phoneSettings } from '../lib/native.ts'
 import { useRange } from './History.tsx'
 
@@ -24,8 +24,9 @@ export function Vital({ metric }: { metric: VitalMetric }) {
   const { news } = useBand()
   const first = from === undefined ? undefined : localDay(from)
   const last = localDay(to)
-  // Oxygen comes with the lowest of each hour, from the bands that give it
-  const low = metric === 'spo2' ? 'spo2_low' : null
+  // Oxygen comes with the lowest of each hour, from the bands that give it; blood pressure, with its lower number
+  const low = SECOND[metric]
+  const pair = metric === 'bp_sys'
   const days = useData(async () => {
     const [a, b] = await Promise.all([api.curves({ metric, from: first, to: last, points: false }), low ? api.curves({ metric: low, from: first, to: last, points: false }) : null])
     return { main: a.curves, low: b?.curves ?? [] }
@@ -44,12 +45,15 @@ export function Vital({ metric }: { metric: VitalMetric }) {
   const digits = VITAL_DIGITS[metric]
   const color = VITAL_COLORS[metric]
   const c = one.data?.main
-  const lowest = one.data?.low ? one.data.low.min : c?.min
+  const second = one.data?.low
+  const lowest = second ? second.min : c?.min
+  const latest = c?.points?.at(-1)
   // Only days that are over: half a day, with its night and without its afternoon, is no average
   const today = localDay(Date.now())
   const whole = list.filter(x => x.day < today)
   const range = useMemo((): Series[] => {
     const lows = (low ? days.data?.low ?? [] : metric === 'hr' ? list : []).filter(x => x.day < today)
+    if (pair) return [whole, lows].map((of, i) => ({ name: t(i ? 'Diastolic' : 'Systolic'), color: i ? 'var(--label-2)' : color, line: true, dots: true, digits, points: of.map(x => ({ x: noon(x.day), y: x.avg })) }))
     return [
       { name: t('Average'), color, line: true, digits, points: whole.map(x => ({ x: noon(x.day), y: x.avg })) },
       ...(lows.length ? [{ name: t('Lowest'), color: 'var(--label-2)', dots: true, digits, points: lows.map(x => ({ x: noon(x.day), y: x.min })) }] : []),
@@ -76,15 +80,22 @@ export function Vital({ metric }: { metric: VitalMetric }) {
           </div>
           <div style={{ marginTop: 14 }}>
             <TrendChart height={200} unit={unit} from={dayStart(c.day, c.tz)} to={dayStart(c.day, c.tz, 1)} hours={{ tz: c.tz, gap: metric === 'hr' ? HOUR / 2 : 2 * HOUR }} series={[
-              { name: t(VITAL_NAMES[metric]), color, line: true, dots: false, digits, points: pts(c.points) },
-              ...(one.data?.low ? [{ name: t('Lowest'), color: 'var(--label-2)', dots: true, digits, points: pts(one.data.low.points) }] : []),
+              { name: t(pair ? 'Systolic' : VITAL_NAMES[metric]), color, line: !pair, dots: pair, digits, points: pts(c.points) },
+              ...(second ? [{ name: t(pair ? 'Diastolic' : 'Lowest'), color: 'var(--label-2)', dots: true, digits, points: pts(second.points) }] : []),
             ]} />
           </div>
-          <div className="row3" style={{ marginTop: 10 }}>
-            <Tile label={t('Average')} value={num(c.avg, digits)} unit={unit} />
-            <Tile label={t('Lowest')} value={num(lowest!, digits)} unit={unit} />
-            <Tile label={t('Highest')} value={num(c.max, digits)} unit={unit} />
-          </div>
+          {pair ? (
+            <div className="row2" style={{ marginTop: 10 }}>
+              <Tile label={t('Average')} value={vitalText(metric, c.avg, second?.avg)} note={tn(c.n, '{n} reading', '{n} readings')} />
+              {latest && <Tile label={t('Latest')} value={vitalText(metric, latest[1], second?.points?.at(-1)?.[1])} note={timeText(latest[0] * 60_000, c.tz)} />}
+            </div>
+          ) : (
+            <div className="row3" style={{ marginTop: 10 }}>
+              <Tile label={t('Average')} value={num(c.avg, digits)} unit={unit} />
+              <Tile label={t('Lowest')} value={num(lowest!, digits)} unit={unit} />
+              <Tile label={t('Highest')} value={num(c.max, digits)} unit={unit} />
+            </div>
+          )}
         </Card>
       )}
       {measures && <Group><Row icon={<MetricIcon />} color={color} title={t('Measure now')} chevron={false} onClick={() => setMeasuring(true)} /></Group>}
