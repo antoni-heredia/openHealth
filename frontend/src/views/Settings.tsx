@@ -9,7 +9,7 @@ import { askPassword } from '../components/PasswordDialog.tsx'
 import { useSession } from '../context.ts'
 import { lang, t, tn } from '../i18n.ts'
 import { Icon } from '../components/icons.tsx'
-import { Group, reloadAll, Row, Screen, Segmented, Spinner, useData, useToast } from '../components/ui.tsx'
+import { Group, reloadAll, Row, Screen, Segmented, Sheet, Spinner, useData, useToast } from '../components/ui.tsx'
 import { LINK_ERRORS, SIGNIN_ERRORS } from '../lib/errors.ts'
 import { LangPicker } from '../components/LangPicker.tsx'
 import { weightFrom, weightIn, weightUnit } from '../lib/describe.ts'
@@ -21,6 +21,9 @@ import { clock } from '../../../core/format.ts'
 import { goBack, linkTo } from '../router.ts'
 import { dequeue, forgetToken, Health, isNative, mode, pairingQr, phoneSettings, queued, server, setMode, setPhoneSettings } from '../lib/native.ts'
 import { healthSync } from '../lib/devices.ts'
+import { goingOut, healthPush, turnOff, turnOn } from '../lib/healthOut.ts'
+import { OUT_COLORS, OUT_NAMES } from '../lib/cardText.ts'
+import { OUT, OUT_BAND, type Out } from '../../../core/healthOut.ts'
 import { flushBand } from '../lib/bands.ts'
 import { useNewReading } from './Add.tsx'
 import { MonitorSheet } from './Devices.tsx'
@@ -136,7 +139,7 @@ function ChartsGroup() {
 /** What other apps on the phone know, and what goes to them. */
 function HealthConnect({ say }: { say: (s: string) => void }) {
   const [p, setP] = useState(phoneSettings())
-  const [health, setHealth] = useState<{ available: 'yes' | 'update' | 'no'; granted: boolean; history?: boolean; activity?: boolean } | null>(null)
+  const [health, setHealth] = useState<{ available: 'yes' | 'update' | 'no'; granted: boolean; history?: boolean; activity?: boolean; writes?: string[] } | null>(null)
   const [busy, setBusy] = useState(false)
   useEffect(() => { Health.status().then(setHealth).catch(() => setHealth({ available: 'no', granted: false })) }, [])
   const set = (patch: Parameters<typeof setPhoneSettings>[0]) => { setPhoneSettings(patch); setP(phoneSettings()) }
@@ -163,21 +166,21 @@ function HealthConnect({ say }: { say: (s: string) => void }) {
       granted = r.granted
       history = r.history
     }
-    setHealth(h => h && { ...h, granted: !!granted, history })
     set({ health: !!granted })
+    setHealth(await Health.status().catch(() => ({ available: 'yes' as const, granted: !!granted, history })))
     if (!granted) { say(t('Health Connect did not give permission')); return }
     // The first time: everything it holds (the weight's history), then only what is new
     await sync(true)
   }
-  const toggle = (on: boolean, change: (v: boolean) => void) => (
-    <label className="switch"><input type="checkbox" checked={on} onChange={e => change(e.target.checked)} /><span /></label>
-  )
+  const using = p.health && !!health?.granted
   return (
-    <Group foot={t('In: weight, body fat, blood pressure, resting heart rate and oxygen saturation from other apps, and the training sessions and steps. Out: what the scale and the monitor read, so openGym and other apps see it.')}>
+    <>
+    <Group foot={t('From other apps it reads weight, body fat, blood pressure, resting heart rate and oxygen saturation, and the training sessions and steps.')}>
       {health?.available === 'no' ? <Row plain icon={<Icon.health />} title={t('Not available on this phone')} />
         : health?.available === 'update' ? <Row icon={<Icon.health />} title={t('Update Health Connect')} onClick={() => Health.openSettings()} />
         : <>
-          <Row plain icon={<Icon.health />} title={t('Use Health Connect')} right={toggle(p.health && !!health?.granted, healthOn)} />
+          <Row plain icon={<Icon.health />} title={t('Use Health Connect')} 
+            right={<label className="switch"><input type="checkbox" aria-label={t('Use Health Connect')} checked={using} onChange={e => healthOn(e.target.checked)} /><span /></label>} />
           {p.health && health?.granted && health.activity === false && (
             <Row icon={<Icon.activity />} title={t('Allow activity')} sub={t('Sessions from openGym, openRunning, your watch and other apps, and your steps.')}
               chevron={false} onClick={async () => {
@@ -192,6 +195,58 @@ function HealthConnect({ say }: { say: (s: string) => void }) {
             chevron={false} onClick={busy ? undefined : importHistory} />}
           <Row icon={<Icon.health />} title={t('Open Health Connect')} onClick={() => Health.openSettings()} />
         </>}
+    </Group>
+    {using && <GoingOut writes={health?.writes ?? []} onWrites={writes => setHealth(h => h && { ...h, writes })} say={say} />}
+    </>
+  )
+}
+
+const OUT_ICONS: Record<Out, ReactNode> = {
+  weight: <Icon.scale />, fat: <Icon.drop />, composition: <Icon.user />, bp: <Icon.pressure />, hr: <Icon.beat />, resting_hr: <Icon.heart />,
+  spo2: <Icon.drop />, hrv: <Icon.beats />, sleep: <Icon.moon />, steps: <Icon.walk />,
+}
+
+/** What openHealth writes to Health Connect, chosen one by one (lib/healthOut.ts). */
+function GoingOut({ writes, onWrites, say }: { writes: string[]; onWrites: (w: string[]) => void; say: (s: string) => void }) {
+  const [on, setOn] = useState(goingOut)
+  const [asking, setAsking] = useState<Out[]>([])
+  const [stopping, setStopping] = useState<Out | null>(null)
+  const isOn = (k: Out) => on.includes(k) && writes.includes(k)
+  // A band's only for who has one
+  const kinds = OUT.filter(k => !OUT_BAND.includes(k) || phoneSettings().band || on.includes(k))
+  const off = kinds.filter(k => !isOn(k))
+  const start = async (wanted: Out[]) => {
+    setAsking(wanted)
+    try {
+      const given = await turnOn(wanted)
+      setOn(goingOut())
+      onWrites((await Health.status()).writes)
+      if (given.length < wanted.length) { say(t('Health Connect did not give permission')); if (!given.length) return }
+      await healthPush()
+      if (given.some(k => phoneSettings().healthSent?.[k])) say(t('Saved in Health Connect'))
+    } catch { say(t('Something went wrong. Try again.')) } finally { setAsking([]) }
+  }
+  const stop = async (kind: Out, wipe: boolean) => {
+    setStopping(null)
+    try { await turnOff(kind, wipe); if (wipe) say(t('Deleted from Health Connect')) } catch { say(t('Could not delete it from Health Connect')) }
+    setOn(goingOut())
+  }
+  return (
+    <Group title={t('What goes to Health Connect')} foot={t('It has no place for stress or the ECG. The band’s estimated blood pressure stays here: there it would pass for the monitor’s.')}>
+      {kinds.map(k => (
+        <Row key={k} plain icon={OUT_ICONS[k]} color={OUT_COLORS[k]} title={t(OUT_NAMES[k])} sub={k === 'composition' ? t('Lean mass, water and bone') : undefined}
+          right={<label className="switch"><input type="checkbox" aria-label={t(OUT_NAMES[k])} disabled={asking.length > 0} checked={isOn(k) || asking.includes(k)}
+            onChange={e => (e.target.checked ? start([k]) : setStopping(k))} /><span /></label>} />
+      ))}
+      {off.length > 1 && !asking.length && <Row icon={<Icon.check />} title={t('Turn everything on')} chevron={false} onClick={() => start(off)} />}
+      {stopping && (
+        <Sheet label={t(OUT_NAMES[stopping])} onClose={() => setStopping(null)}>
+          <h2 className="sheet-title">{t(OUT_NAMES[stopping])}</h2>
+          <button className="btn" onClick={() => stop(stopping, false)}>{t('Stop sending it')}</button>
+          <button className="btn danger" onClick={() => stop(stopping, true)}><Icon.trash />{t('Stop, and delete what was sent')}</button>
+          <button className="linklike" onClick={() => setStopping(null)}>{t('Cancel')}</button>
+        </Sheet>
+      )}
     </Group>
   )
 }

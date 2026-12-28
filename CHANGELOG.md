@@ -6,6 +6,10 @@ release's notes say what its betas brought too.
 
 ## Unreleased
 
+- What goes to Health Connect is chosen, one by one, in You → Health Connect. Besides weight, body fat and blood pressure there are now
+  heart rate, resting heart rate, oxygen, variability, sleep with its stages, steps, and the scale's lean mass, water and bone.
+  What is turned on goes with all there is of it, then as it is read; what is turned off can be deleted there. openHealth does not
+  count its own when it reads.
 - Sharing as an image, as openGym does it. Five templates: classic, over a photo, a list of the readings, a see-through sticker, and
   a complete one as long as it takes. Three sizes (story, 4:5, square) and three looks: dark, light, and painted in the
   measure's own colour. The background, the text and the highlights can each be picked, also a colour of one's own, and each

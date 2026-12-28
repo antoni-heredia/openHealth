@@ -17,6 +17,7 @@ import { durationText } from '../lib/activityText.tsx'
 import { useChartNumbers } from '../lib/chartNumbers.ts'
 import { useZoom } from '../lib/useZoom.ts'
 import { hourTicks } from '../lib/zoom.ts'
+import { healthPush } from '../lib/healthOut.ts'
 import { isNative } from '../lib/native.ts'
 import type { ShareModel } from '../lib/shareCard.ts'
 import { zoneOffset } from '../../../core/gatt.ts'
@@ -221,6 +222,7 @@ export function Sleep() {
   const remove = async () => {
     if (!night || !confirm(t('Delete this night?'))) return
     await api.deleteSleeps(night.sleeps.map(s => s.id))
+    healthPush().catch(() => {})
     setPicked(null)
     data.reload()
   }

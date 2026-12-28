@@ -4,13 +4,14 @@
 
 import type { PluginListenerHandle } from '@capacitor/core'
 import { ApiError, localApi, serverApi, type Profile } from '../api.ts'
-import { checkMeasurement, dayOf, type BpValue, type WeightValue } from '../../../core/measurements.ts'
+import { checkMeasurement, dayOf, type BpValue, type Measurement, type WeightValue } from '../../../core/measurements.ts'
 import { MAX_POINTS, STEP_MINUTES, type CurveInput } from '../../../core/curves.ts'
 import { appRefOf, checkDaily, checkSession, isSport, type SessionInput } from '../../../core/sessions.ts'
 import { currentTimeBytes, deviceTimeToMs, hexBytes, bytesHex, parseBloodPressure, type BpReading } from '../../../core/gatt.ts'
 import { MI_NAMES, MiWeighInTracker, miSourceRef, parseMiAdvert, type MiWeighIn } from '../../../core/xiaomi.ts'
 import { withComposition } from '../../../core/composition.ts'
 import { yieldBand } from './bands.ts'
+import { healthPush, writeReadings } from './healthOut.ts'
 import { Ble, dequeue, enqueue, Health, mode, phoneSettings, queued, setPhoneSettings, type HcSession, type MonitorEvent, type Queued } from './native.ts'
 
 const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -29,10 +30,7 @@ export async function saveReadings(list: Queued[]): Promise<{ queued: boolean }>
       waiting = true
     }
   }
-  const out = list.filter(m => m.source === 'ble' || m.source === 'manual')
-  if (phoneSettings().health && out.length) {
-    await Health.write({ measurements: out.map(m => ({ id: m.id, type: m.type, at: m.at, value: m.value, manual: m.source === 'manual', device: m.device })) }).catch(() => {})
-  }
+  await writeReadings(list)
   return { queued: waiting }
 }
 
@@ -130,9 +128,13 @@ const DAY = 86400_000
 
 /**
  * What other apps saved in Health Connect since the last time, into openHealth; with [full], everything it holds (the
- * first time, and on asking). Answers how many were new.
+ * first time, and on asking). Answers how many were new. Then, what is chosen of openHealth's goes there (lib/healthOut.ts).
  */
 export async function healthSync({ full = false } = {}): Promise<number> {
+  try { return await healthIn(full) } finally { await healthPush().catch(() => {}) }
+}
+
+async function healthIn(full: boolean): Promise<number> {
   const s = phoneSettings()
   if (!s.health) return 0
   const since = full || !s.healthHistory ? 0 : s.healthSince || Date.now() - 30 * DAY
@@ -224,9 +226,5 @@ async function stepCurve(since: number, now: number) {
   setPhoneSettings({ healthSteps: true })
 }
 
-/** Readings typed in on the phone go to Health Connect as well (the web cannot reach it). */
-export async function typedIn(m: { id: string; type: string; at: number; value: unknown }) {
-  if (!phoneSettings().health || (m.type !== 'weight' && m.type !== 'bp')) return
-  await Health.write({ measurements: [{ ...m, manual: true }] }).catch(() => {})
-}
-
+/** Readings typed in on the phone go to Health Connect as well, at once (those typed on the web, when the app opens). */
+export const typedIn = (m: Pick<Measurement, 'id' | 'type' | 'at' | 'value'>) => writeReadings([{ ...m, source: 'manual' } as typeof m])

@@ -5,6 +5,7 @@ import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor
 import type { MeasurementInput } from '../../../core/measurements.ts'
 import type { BandAlarm, BandClock, BandWarnings, What } from '../../../core/bands/driver.ts'
 import type { Metric } from '../../../core/curves.ts'
+import type { HcOut, Out } from '../../../core/healthOut.ts'
 
 export const isNative = Capacitor.isNativePlatform()
 
@@ -116,14 +117,20 @@ export interface HcSession {
 
 interface HealthPlugin {
   /** activity: sessions, steps and active energy may be read (optional permissions). */
-  status(): Promise<{ available: 'yes' | 'update' | 'no'; granted: boolean; history: boolean; activity?: boolean }>
+  status(): Promise<{ available: 'yes' | 'update' | 'no'; granted: boolean; history: boolean; activity?: boolean; /** the kinds it may write */ writes: string[] }>
   requestAccess(): Promise<{ granted: boolean; history?: boolean; activity?: boolean }>
   /** Each day's steps and active energy, YYYY-MM-DD here. */
   daily(o: { from: string; to: string }): Promise<{ days: { day: string; steps: number | null; activeKcal: number | null; totalKcal: number | null }[] }>
   /** The steps every so many minutes, those with some, three months at most: [minute since the epoch, steps]. */
   stepCurve(o: { from: string; to: string; minutes: number }): Promise<{ points: [number, number][] }>
   read(o: { since: number }): Promise<HcRead>
-  write(o: { measurements: { id: string; type: string; at: number; value: unknown; manual: boolean; device?: string | null }[] }): Promise<{ saved: number }>
+  /** Each laid over the one of its name. */
+  write(o: { records: HcOut[] }): Promise<{ saved: number }>
+  /** Asks to write those kinds; answers all the ones it may write by then. */
+  requestWrite(o: { kinds: Out[] }): Promise<{ writes: string[] }>
+  removeNights(o: { ids: string[] }): Promise<void>
+  /** Everything this app wrote of those kinds. */
+  wipe(o: { kinds: Out[] }): Promise<void>
   openSettings(): Promise<void>
 }
 
@@ -161,7 +168,7 @@ export function readPairingQr(text: string): { server: string; code: string } | 
 
 const SETTINGS = 'oh.phone'
 export interface PhoneSettings {
-  /** Health Connect on: read from it and write the scale's and the monitor's readings to it. */
+  /** Health Connect on: read from it, and write to it what healthOut says. */
   health: boolean
   /** Read Health Connect from here on (epoch ms of the last read, minus a margin). */
   healthSince: number
@@ -171,6 +178,10 @@ export interface PhoneSettings {
   healthHistory: boolean
   /** Its steps through the day were read once, three months back. */
   healthSteps: boolean
+  /** What is written to it (lib/healthOut.ts), up to when each kind went, and the last nights written with their day. */
+  healthOut?: Out[]
+  healthSent?: Partial<Record<Out, number>>
+  healthNights?: Record<string, string>
   /** The ECG device this phone records with, once found. */
   ecg: { address: string; name: string } | null
   /** The band this phone reads (lib/bands.ts). */

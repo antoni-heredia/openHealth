@@ -130,6 +130,13 @@ export function bestCurves<T extends Pick<Curve, 'metric' | 'day' | 'device' | '
 
 type Counted = Pick<Curve, 'tz'> & { points: Point[] }
 const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a)
+/** The minute of the hour, on a clock there (India's is half an hour off UTC's). */
+const minuteOf = (c: Counted) => { const off = (zoneOffset(c.points[0][0] * 60_000, c.tz) / 60_000) % 60; return (m: number, every: number) => (m + off) % every }
+/** How many minutes each count of a band is for, by the minutes it tells them at: an hour, or a part of it. */
+export function stretchOf(c: Counted): number {
+  const of = minuteOf(c)
+  return c.points.reduce((g, [m]) => gcd(g, of(m, 60)), 60)
+}
 
 /**
  * A day's steps, the band's and Health Connect's together: of each stretch, the higher of the two, never both added. They are
@@ -139,17 +146,15 @@ const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a)
  * hour with a band that counts by the hour. With less, two clocks a little apart would count the same steps twice.
  */
 export function stepsTogether(band: Counted | null, hc: Counted | null): Point[] {
-  // The minute of the hour, on a clock there (India's is half an hour off UTC's)
-  const past = (c: Counted) => { const off = (zoneOffset(c.points[0][0] * 60_000, c.tz) / 60_000) % 60; return (m: number, every: number) => (m + off) % every }
   let every = STEP_MINUTES
   if (band?.points.length) {
-    const of = past(band), told = band.points.reduce((g, [m]) => gcd(g, of(m, 60)), 60)
+    const told = stretchOf(band)
     every = (STEP_MINUTES * told) / gcd(STEP_MINUTES, told)
   }
   const best = new Map<number, number>()
   for (const c of [band, hc]) {
     if (!c?.points.length) continue
-    const of = past(c), mine = new Map<number, number>()
+    const of = minuteOf(c), mine = new Map<number, number>()
     for (const [m, n] of c.points) { const from = m - of(m, every); mine.set(from, (mine.get(from) ?? 0) + n) }
     for (const [from, n] of mine) best.set(from, Math.max(best.get(from) ?? 0, n))
   }

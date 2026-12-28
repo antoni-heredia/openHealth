@@ -68,10 +68,10 @@ watch's heart rate for a workout logged in openGym), without counting a source t
 
 ## daily_activity
 
-Each day's `steps` and `active_kcal` (YYYY-MM-DD where the person was), as Health Connect adds them up from every app.
-The latest read wins. A band's own count is not here but in its `steps` curve, and Health Connect's through the day in
-`steps_hc`: a day shows the higher of the two in each stretch (`stepsTogether`), or this total when it is higher
-(`withBandSteps`), never both added.
+Each day's `steps` and `active_kcal` (YYYY-MM-DD where the person was), as Health Connect adds them up from every other app
+(the steps openHealth itself writes there are left out). The latest read wins. A band's own count is not here but in its
+`steps` curve, and Health Connect's through the day in `steps_hc`: a day shows the higher of the two in each stretch
+(`stepsTogether`), or this total when it is higher (`withBandSteps`), never both added.
 
 ## lab_reports
 

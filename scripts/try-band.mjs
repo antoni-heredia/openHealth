@@ -37,7 +37,7 @@ function phone(names) {
 }
 const PLUGINS = {
   Ble: ['status', 'checkPermissions', 'requestPermissions'], Gatt: ['scan', 'stopScan', 'connect', 'disconnect', 'subscribe', 'read', 'write'],
-  Health: ['status', 'read', 'daily', 'stepCurve'], Update: ['info'], Share: [], Scan: [], CapacitorHttp: ['request'],
+  Health: ['status', 'requestAccess', 'read', 'daily', 'stepCurve', 'requestWrite', 'write', 'removeNights', 'wipe'], Update: ['info'], Share: [], Scan: [], CapacitorHttp: ['request'],
 }
 
 const browser = await chromium.launch()
@@ -52,13 +52,19 @@ async function open({ token = null, radio = {}, url = URL } = {}) {
   const world = { band: new FakeH59({ now: Date.now }), near: true, online: true, cutAfter: Infinity, connections: 0, heard: new Set(), ...radio }
   const emit = (key, data) => page.evaluate(([k, d]) => window.__emit(k, d), [key, data]).catch(() => {})
   let connected = false
+  const hc = world.hc = { granted: false, writes: [], held: new Map(), refuse: null }
   // In order: as the phone's Bluetooth does
   let queue = Promise.resolve()
   const tell = (char, bytes) => { if (connected && world.heard.has(char)) queue = queue.then(() => emit('Gatt.notify', { char, data: bytesHex(bytes) })) }
   const answer = {
     'Ble.status': () => ({ bluetooth: 'on' }), 'Ble.checkPermissions': () => ({ bluetooth: 'granted' }), 'Ble.requestPermissions': () => ({ bluetooth: 'granted' }),
-    'Health.status': () => ({ available: 'yes', granted: false }), 'Update.info': () => ({ versionName: '99.0.0', versionCode: 99 }),
+    'Health.status': () => ({ available: 'yes', granted: hc.granted, history: true, activity: true, writes: hc.writes }), 'Update.info': () => ({ versionName: '99.0.0', versionCode: 99 }),
     'Health.read': () => ({ weight: [], fat: [], bp: [], restingHr: [], spo2: [], sessions: [] }), 'Health.daily': () => ({ days: [] }), 'Health.stepCurve': () => ({ points: world.steps ?? [] }),
+    'Health.requestAccess': () => { hc.granted = true; hc.writes = ['weight', 'fat', 'bp']; return { granted: true, history: true, activity: true } },
+    'Health.requestWrite': o => { hc.writes = [...new Set([...hc.writes, ...o.kinds.filter(k => k !== hc.refuse)])]; return { writes: hc.writes } },
+    'Health.write': o => { for (const r of o.records) hc.held.set(r.id, r); return { saved: o.records.length } },
+    'Health.removeNights': o => { for (const id of o.ids) hc.held.delete(id) },
+    'Health.wipe': o => { for (const [id, r] of hc.held) if (o.kinds.includes(r.type)) hc.held.delete(id) },
     async 'CapacitorHttp.request'(o) {
       if (!o.url.startsWith(url)) return { status: 404, data: null, headers: {} }
       if (!world.online) throw 'network'
@@ -97,6 +103,8 @@ async function open({ token = null, radio = {}, url = URL } = {}) {
   }, [token, url])
   const settings = () => page.evaluate(() => JSON.parse(localStorage.getItem('oh.phone') || '{}').band)
   const waiting = () => page.evaluate(() => new Promise(r => { const q = indexedDB.open('openhealth'); q.onsuccess = () => { const c = q.result.transaction('bandOutbox').objectStore('bandOutbox').count(); c.onsuccess = () => { q.result.close(); r(c.result) } } }))
+  /** Nothing is left waiting: the last of it is sent just after the band counts as read. */
+  const emptied = async () => { for (let i = 0; i < 50 && await waiting(); i++) await page.waitForTimeout(100); assert.equal(await waiting(), 0) }
   const go = async path => { await page.goto(URL + path); await page.waitForTimeout(700) }
   const shot = async (name, full = true) => { await page.waitForTimeout(350); await page.screenshot({ path: `${OUT}/${name}.png`, fullPage: full }) }
   const read = async (ms = 40_000) => { const from = Date.now(); while (Date.now() - from < ms) { const b = await settings(); if (b?.lastRead && b.lastRead >= from - 60_000) return b; await page.waitForTimeout(250) } throw new Error('the band was not read') }
@@ -109,7 +117,7 @@ async function open({ token = null, radio = {}, url = URL } = {}) {
     await before()
     await glass.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   }
-  return { page, world, settings, waiting, go, shot, read, touch, close: () => context.close() }
+  return { page, world, settings, waiting, emptied, go, shot, read, touch, close: () => context.close() }
 }
 
 async function step(name, f) {
@@ -133,7 +141,7 @@ await step('a band is found, added and read, on the phone alone', async () => {
   await alone.shot('band-reading')
   const b = await alone.read()
   assert.equal(b.battery, 82)
-  assert.equal(await alone.waiting(), 0)
+  await alone.emptied()
   await alone.shot('band')
 })
 await step('its alarms reach the band', async () => {
@@ -203,7 +211,7 @@ await step('one called H59 Ultra: not the way of QWatch Pro, GloryFit\'s', async
   await row(ultra.page, 'H59 Ultra(ID-8D3F)').click()
   const b = await ultra.read()
   assert.deepEqual([b.driver, b.battery, b.firmware], ['gloryfit', 82, 'RB396L73AV001150'])
-  assert.equal(await ultra.waiting(), 0)
+  await ultra.emptied()
   await ultra.shot('ultra-band')
   for (const [path, name] of [['/', 'today'], ['/health', 'health'], ['/sleep', 'sleep'], ['/vitals/hr', 'hr'], ['/vitals/spo2', 'spo2'], ['/vitals/hrv', 'hrv'], ['/vitals/stress', 'stress'], ['/vitals/bp_sys', 'pressure'], ['/activity', 'activity']]) { await ultra.go(path); await ultra.page.waitForTimeout(400); await ultra.shot('ultra-' + name) }
   await ultra.go('/you/band')
@@ -384,10 +392,15 @@ await step('its warnings: none until asked for, each with its figures, and told 
   await told([0, 130, 0])
 })
 await step('the steps of each day by the hour, with what was walked and run', async () => {
+  // Just after midnight there are no steps of today yet, and it opens on yesterday
+  const yesterday = async () => {
+    const today = await hand.page.evaluate(() => new Promise(r => { const q = indexedDB.open('openhealth'); q.onsuccess = () => { const c = q.result.transaction('curves').objectStore('curves').getAll(); c.onsuccess = () => { q.result.close(); r(c.result.some(x => x.metric === 'steps' && x.day === new Date().toLocaleDateString('sv'))) } } }))
+    if (today) await hand.page.getByRole('button', { name: 'Día anterior' }).first().click()
+  }
   await hand.go('/activity')
   await hand.page.getByText('De la pulsera').waitFor()
   await hand.shot('steps-today')
-  await hand.page.getByRole('button', { name: 'Día anterior' }).first().click()
+  await yesterday()
   await hand.page.locator('.tile', { hasText: 'Corriendo' }).getByText('44 min').waitFor()
   await hand.page.locator('.tile', { hasText: 'Andando' }).waitFor()
   await hand.shot('steps-day')
@@ -404,11 +417,55 @@ await step('the steps of each day by the hour, with what was walked and run', as
   await hand.go('/activity')
   await hand.page.waitForTimeout(1500)
   await hand.go('/activity')
-  await hand.page.getByRole('button', { name: 'Día anterior' }).first().click()
+  await yesterday()
   await hand.page.getByText('Pulsera y Health Connect').waitFor()
   assert.ok(last > 0)
   assert.equal(await counted(), alone - last + 9000)
   await hand.shot('steps-both')
+})
+await step('what goes to Health Connect is chosen, one by one or everything, and what went can be deleted there', async () => {
+  const { page, world: { hc } } = hand, dialog = page.getByRole('dialog')
+  const of = type => [...hc.held.values()].filter(r => r.type === type)
+  const box = name => page.getByRole('checkbox', { name, exact: true })
+  const toggle = name => page.locator('label.switch', { has: page.getByLabel(name, { exact: true }) }).click()
+  const until = async (f, what) => { for (let i = 0; i < 60; i++) { if (f()) return; await page.waitForTimeout(100) } throw new Error(what) }
+  await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('oh.phone')); localStorage.setItem('oh.phone', JSON.stringify({ ...s, health: false })) })
+  await hand.go('/you/health-connect')
+  assert.equal(await page.getByText('Lo que se sube a Health Connect').count(), 0)
+  await toggle('Usar Health Connect')
+  await page.getByText('Lo que se sube a Health Connect').waitFor()
+  await page.waitForTimeout(800)
+  assert.deepEqual([await box('Peso').isChecked(), await box('Frecuencia cardiaca').isChecked(), of('hr').length], [true, false, 0])
+  await page.getByText('Lo que se sube a Health Connect').scrollIntoViewIfNeeded()
+  await hand.shot('health-connect')
+  await toggle('Frecuencia cardiaca')
+  await until(() => of('hr').length > 100, 'no heart rate')
+  await page.getByText('Guardado en Health Connect').waitFor()
+  assert.equal(of('sleep').length + of('steps').length, 0)
+  hc.refuse = 'steps'
+  await toggle('Pasos')
+  await page.getByText('Health Connect no dio permiso').waitFor()
+  assert.equal(await box('Pasos').isChecked(), false)
+  hc.refuse = null
+  await row(page, 'Activar todo').click()
+  await until(() => of('sleep').length >= 7 && of('steps').length && of('hrv').length && of('spo2').length, 'not everything')
+  await page.waitForTimeout(500)
+  assert.equal(await row(page, 'Activar todo').count(), 0)
+  await hand.shot('health-connect-all')
+  await toggle('Sueño')
+  await dialog.waitFor()
+  await hand.shot('health-connect-stop', false)
+  await dialog.getByRole('button', { name: 'Cancelar' }).click()
+  assert.equal(await box('Sueño').isChecked(), true)
+  await toggle('Sueño')
+  await dialog.getByRole('button', { name: 'borrar lo subido' }).click()
+  await until(() => !of('sleep').length, 'the nights are still there')
+  await page.waitForTimeout(300)
+  assert.equal(await box('Sueño').isChecked(), false)
+  assert.ok(of('hr').length > 100)
+  await page.setViewportSize({ width: 360, height: 780 })
+  await hand.shot('health-connect-narrow')
+  await page.setViewportSize({ width: 400, height: 860 })
 })
 await step('the charts open with two fingers, are dragged with one, and close with two taps', async () => {
   const { page } = hand
@@ -522,7 +579,7 @@ if (token) {
     p.world.online = true
     await p.go('/')
     await p.page.waitForTimeout(1500)
-    assert.equal(await p.waiting(), 0)
+    await p.emptied()
     const v = await get('/api/v1/vitals')
     assert.deepEqual(v.metrics.map(m => m.metric).sort(), ['hr', 'hrv', 'spo2', 'spo2_low', 'steps', 'stress'])
     assert.ok((await get('/api/v1/curves?metric=hr&points=false')).curves.length >= 7)

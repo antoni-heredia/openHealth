@@ -16,10 +16,16 @@ import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
 import androidx.health.connect.client.records.BodyFatRecord
+import androidx.health.connect.client.records.BodyWaterMassRecord
+import androidx.health.connect.client.records.BoneMassRecord
+import androidx.health.connect.client.records.HeartRateVariabilityRmssdRecord
+import androidx.health.connect.client.records.LeanBodyMassRecord
 import androidx.health.connect.client.records.OxygenSaturationRecord
 import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.records.RestingHeartRateRecord
+import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.WeightRecord
+import androidx.health.connect.client.records.metadata.DataOrigin
 import androidx.health.connect.client.records.metadata.Device
 import androidx.health.connect.client.records.metadata.Metadata
 import androidx.health.connect.client.aggregate.AggregateMetric
@@ -52,9 +58,9 @@ import kotlin.reflect.KClass
 
 /**
  * Health Connect, Android's health store. In: the body readings other apps saved (a scale's app, a watch, openScale).
- * Out: what openHealth read from the scale and the monitor, so other apps (openGym, openNutrition) see it. Every record
- * written carries the reading's id ("openhealth-<id>-<kind>"): writing it again changes nothing. Records this app wrote
- * are never read back in. Also in: training sessions (any app's: openGym, openRunning, a watch) and each day's steps
+ * Out: what the person chooses of what openHealth measures (core/healthOut.ts), so other apps see it. Every record
+ * written carries a name ("openhealth-<name>"): writing it again replaces it. Records this app wrote are never read
+ * back in, nor added up with the others'. Also in: training sessions (any app's: openGym, openRunning, a watch) and each day's steps
  * and active energy, as Health Connect adds them up from every app without counting twice. Those need their own
  * permissions (ACTIVITY), asked for with the others but optional: the body readings work without them.
  */
@@ -103,31 +109,84 @@ class HealthPlugin : Plugin() {
         /** Records older than 30 days before access was given need this one too (asked for when the phone has it). */
         const val HISTORY = HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY
 
-        /** The records for one reading as the web layer sends it: { id, type, at, value, manual, device }. */
-        fun recordsOf(m: JSONObject, zone: ZoneId = ZoneId.systemDefault()): List<Record> {
-            val id = m.getString("id")
-            val at = Instant.ofEpochMilli(m.getLong("at"))
-            val offset = zone.rules.getOffset(at)
-            val v = m.getJSONObject("value")
-            val manual = m.optBoolean("manual", false)
-            val model = m.optString("device", "").takeIf { it.isNotBlank() }
-            fun meta(kind: String, type: Int) = if (manual) Metadata.manualEntry(clientRecordId = "openhealth-$id-$kind", clientRecordVersion = 1)
-                else Metadata.autoRecorded(Device(type = type, model = model), clientRecordId = "openhealth-$id-$kind", clientRecordVersion = 1)
-            return when (m.getString("type")) {
-                "weight" -> buildList {
-                    add(WeightRecord(time = at, zoneOffset = offset, weight = Mass.kilograms(v.getDouble("kg")), metadata = meta("weight", Device.TYPE_SCALE)))
-                    if (v.has("fatPct")) add(BodyFatRecord(time = at, zoneOffset = offset, percentage = Percentage(v.getDouble("fatPct")), metadata = meta("fat", Device.TYPE_SCALE)))
-                }
-                "bp" -> listOf(BloodPressureRecord(time = at, zoneOffset = offset, metadata = meta("bp", Device.TYPE_UNKNOWN),
-                    systolic = Pressure.millimetersOfMercury(v.getDouble("sys")), diastolic = Pressure.millimetersOfMercury(v.getDouble("dia")),
-                    bodyPosition = BloodPressureRecord.BODY_POSITION_SITTING_DOWN,
-                    measurementLocation = when (v.optString("arm")) {
-                        "left" -> BloodPressureRecord.MEASUREMENT_LOCATION_LEFT_UPPER_ARM
-                        "right" -> BloodPressureRecord.MEASUREMENT_LOCATION_RIGHT_UPPER_ARM
-                        else -> BloodPressureRecord.MEASUREMENT_LOCATION_UNKNOWN
-                    }))
-                else -> emptyList()
+        /** What each kind that can be chosen (core/healthOut.ts OUT) is written as: its own permissions, asked for when it is turned on. */
+        val OUT: Map<String, Set<KClass<out Record>>> = mapOf(
+            "weight" to setOf(WeightRecord::class),
+            "fat" to setOf(BodyFatRecord::class),
+            "composition" to setOf(LeanBodyMassRecord::class, BodyWaterMassRecord::class, BoneMassRecord::class),
+            "bp" to setOf(BloodPressureRecord::class),
+            "hr" to setOf(HeartRateRecord::class),
+            "resting_hr" to setOf(RestingHeartRateRecord::class),
+            "spo2" to setOf(OxygenSaturationRecord::class),
+            "hrv" to setOf(HeartRateVariabilityRmssdRecord::class),
+            "sleep" to setOf(SleepSessionRecord::class),
+            "steps" to setOf(StepsRecord::class),
+        )
+
+        fun writing(kinds: Collection<String>): Set<String> = kinds.flatMap { OUT[it].orEmpty() }.map { HealthPermission.getWritePermission(it) }.toSet()
+
+        fun nameOf(id: String) = "openhealth-$id"
+
+        /** A record as core/healthOut.ts HcOut says it; null for one Health Connect would refuse. */
+        fun recordOf(m: JSONObject): Record? = runCatching {
+            val type = m.getString("type")
+            val zone = runCatching { ZoneId.of(m.getString("tz")) }.getOrDefault(ZoneId.systemDefault())
+            fun time(key: String) = Instant.ofEpochMilli(m.getLong(key))
+            fun off(at: Instant) = zone.rules.getOffset(at)
+            val model = if (m.isNull("device")) null else m.optString("device").takeIf { it.isNotBlank() }
+            val name = nameOf(m.getString("id"))
+            val version = m.optLong("version", 1)
+            val kind = when (type) {
+                "weight", "fat", "lean", "water", "bone" -> Device.TYPE_SCALE
+                "hr", "hrv", "sleep", "steps", "spo2" -> Device.TYPE_FITNESS_BAND
+                else -> Device.TYPE_UNKNOWN
             }
+            val meta = if (m.optBoolean("manual", false)) Metadata.manualEntry(clientRecordId = name, clientRecordVersion = version)
+                else Metadata.autoRecorded(Device(type = kind, model = model), clientRecordId = name, clientRecordVersion = version)
+            fun kg() = Mass.kilograms(m.getDouble("kg"))
+            when (type) {
+                "weight" -> time("at").let { WeightRecord(it, off(it), kg(), meta) }
+                "lean" -> time("at").let { LeanBodyMassRecord(it, off(it), kg(), meta) }
+                "water" -> time("at").let { BodyWaterMassRecord(it, off(it), kg(), meta) }
+                "bone" -> time("at").let { BoneMassRecord(it, off(it), kg(), meta) }
+                "fat" -> time("at").let { BodyFatRecord(it, off(it), Percentage(m.getDouble("pct")), meta) }
+                "spo2" -> time("at").let { OxygenSaturationRecord(it, off(it), Percentage(m.getDouble("pct")), meta) }
+                "resting_hr" -> time("at").let { RestingHeartRateRecord(it, off(it), m.getLong("bpm"), meta) }
+                "hrv" -> time("at").let { HeartRateVariabilityRmssdRecord(it, off(it), m.getDouble("ms"), meta) }
+                "bp" -> time("at").let {
+                    BloodPressureRecord(time = it, zoneOffset = off(it), metadata = meta,
+                        systolic = Pressure.millimetersOfMercury(m.getDouble("sys")), diastolic = Pressure.millimetersOfMercury(m.getDouble("dia")),
+                        bodyPosition = BloodPressureRecord.BODY_POSITION_SITTING_DOWN,
+                        measurementLocation = when (m.optString("arm")) {
+                            "left" -> BloodPressureRecord.MEASUREMENT_LOCATION_LEFT_UPPER_ARM
+                            "right" -> BloodPressureRecord.MEASUREMENT_LOCATION_RIGHT_UPPER_ARM
+                            else -> BloodPressureRecord.MEASUREMENT_LOCATION_UNKNOWN
+                        })
+                }
+                "hr" -> {
+                    val list = m.getJSONArray("samples")
+                    val samples = (0 until list.length()).map { i -> list.getJSONArray(i).let { HeartRateRecord.Sample(Instant.ofEpochMilli(it.getLong(0)), it.getLong(1)) } }
+                    HeartRateRecord(time("start"), off(time("start")), time("end"), off(time("end")), samples, meta)
+                }
+                "steps" -> StepsRecord(time("start"), off(time("start")), time("end"), off(time("end")), m.getLong("count"), meta)
+                "sleep" -> {
+                    val list = m.getJSONArray("stages")
+                    val stages = (0 until list.length()).map { i ->
+                        list.getJSONArray(i).let { SleepSessionRecord.Stage(Instant.ofEpochMilli(it.getLong(0)), Instant.ofEpochMilli(it.getLong(1)), stageOf(it.getString(2))) }
+                    }
+                    SleepSessionRecord(time("start"), off(time("start")), time("end"), off(time("end")), meta, stages = stages)
+                }
+                else -> null
+            }
+        }.getOrNull()
+
+        /** core/sleep.ts's stages as Health Connect's. */
+        fun stageOf(stage: String): Int = when (stage) {
+            "deep" -> SleepSessionRecord.STAGE_TYPE_DEEP
+            "light" -> SleepSessionRecord.STAGE_TYPE_LIGHT
+            "rem" -> SleepSessionRecord.STAGE_TYPE_REM
+            "awake" -> SleepSessionRecord.STAGE_TYPE_AWAKE
+            else -> SleepSessionRecord.STAGE_TYPE_SLEEPING
         }
     }
 
@@ -141,7 +200,9 @@ class HealthPlugin : Plugin() {
 
     private fun asked() = PERMISSIONS + ACTIVITY + (if (historyAvailable()) setOf(HISTORY) else emptySet())
 
-    /** { available: 'yes' | 'update' | 'no', granted, history: whether records older than 30 days can be read, activity } */
+    private fun writes(got: Set<String>) = JSArray(OUT.keys.filter { got.containsAll(writing(listOf(it))) })
+
+    /** { available: 'yes' | 'update' | 'no', granted, history: whether records older than 30 days can be read, activity, writes: the kinds it may write } */
     @PluginMethod
     fun status(call: PluginCall) {
         val available = when (HealthConnectClient.getSdkStatus(context)) {
@@ -149,11 +210,24 @@ class HealthPlugin : Plugin() {
             HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED -> "update"
             else -> "no"
         }
-        if (available != "yes") return call.resolve(JSObject().put("available", available).put("granted", false).put("history", false).put("activity", false))
+        if (available != "yes") return call.resolve(JSObject().put("available", available).put("granted", false).put("history", false).put("activity", false).put("writes", JSArray()))
         scope.launch {
             val got = runCatching { client().permissionController.getGrantedPermissions() }.getOrDefault(emptySet())
-            call.resolve(JSObject().put("available", available).put("granted", got.containsAll(PERMISSIONS)).put("history", HISTORY in got).put("activity", got.containsAll(ACTIVITY)))
+            call.resolve(JSObject().put("available", available).put("granted", got.containsAll(PERMISSIONS)).put("history", HISTORY in got).put("activity", got.containsAll(ACTIVITY)).put("writes", writes(got)))
         }
+    }
+
+    /** { kinds }: asks to write those → { writes }, all the kinds it may write by then. */
+    @PluginMethod
+    fun requestWrite(call: PluginCall) {
+        if (!available()) return call.reject("Health Connect is not available")
+        val kinds = call.getArray("kinds")?.toList<String>().orEmpty()
+        startActivityForResult(call, PermissionController.createRequestPermissionResultContract().createIntent(context, writing(kinds)), "writeResult")
+    }
+
+    @ActivityCallback
+    private fun writeResult(call: PluginCall, result: ActivityResult) {
+        scope.launch { call.resolve(JSObject().put("writes", writes(granted()))) }
     }
 
     @PluginMethod
@@ -179,6 +253,30 @@ class HealthPlugin : Plugin() {
         } while (token != null && out.size < 20_000)
         val own = context.packageName
         return out.filter { it.metadata.dataOrigin.packageName != own }
+    }
+
+    // ---------- What the others wrote, added up: Health Connect adds up every app's, this one's too ----------
+
+    /** Since when this app has written [type]; null when it has not, and then there is nothing to leave out. */
+    private suspend fun ownSince(type: KClass<out Record>): Instant? {
+        val first = client().readRecords(ReadRecordsRequest(type, TimeRangeFilter.after(Instant.EPOCH), setOf(DataOrigin(context.packageName)), pageSize = 1)).records.firstOrNull()
+        return when (first) {
+            is StepsRecord -> first.startTime
+            is HeartRateRecord -> first.startTime
+            else -> null
+        }
+    }
+
+    /** Every other app with some [type] between two times. None: nothing to add up (an empty filter would mean all of them). */
+    private suspend fun others(type: KClass<out Record>, from: Instant, to: Instant): Set<DataOrigin> {
+        val out = mutableSetOf<DataOrigin>()
+        var token: String? = null
+        do {
+            val r = client().readRecords(ReadRecordsRequest(type, TimeRangeFilter.between(from, to), pageSize = 1000, pageToken = token))
+            r.records.mapTo(out) { it.metadata.dataOrigin }
+            token = r.pageToken
+        } while (token != null)
+        return out.filterTo(mutableSetOf()) { it.packageName != context.packageName }
     }
 
     private fun base(r: Record, at: Instant) = JSObject().put("id", r.metadata.id).put("at", at.toEpochMilli())
@@ -225,8 +323,10 @@ class HealthPlugin : Plugin() {
             if (HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class) in got) add(TotalCaloriesBurnedRecord.ENERGY_TOTAL)
             if (HealthPermission.getReadPermission(DistanceRecord::class) in got) add(DistanceRecord.DISTANCE_TOTAL)
             if (HealthPermission.getReadPermission(ElevationGainedRecord::class) in got) add(ElevationGainedRecord.ELEVATION_GAINED_TOTAL)
-            if (HealthPermission.getReadPermission(HeartRateRecord::class) in got) { add(HeartRateRecord.BPM_AVG); add(HeartRateRecord.BPM_MAX) }
         }
+        val pulse = HealthPermission.getReadPermission(HeartRateRecord::class) in got
+        val pulseMetrics = setOf(HeartRateRecord.BPM_AVG, HeartRateRecord.BPM_MAX)
+        val own = if (pulse) runCatching { ownSince(HeartRateRecord::class) }.getOrNull() else null
         return readAll(ExerciseSessionRecord::class, since).map { s ->
             val o = JSObject().put("id", s.metadata.id).put("start", s.startTime.toEpochMilli()).put("end", s.endTime.toEpochMilli())
                 .put("type", s.exerciseType).put("sport", sportOf(s.exerciseType)).put("title", s.title ?: "")
@@ -238,6 +338,11 @@ class HealthPlugin : Plugin() {
                 a[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.let { o.put("totalKcal", it.inKilocalories) }
                 a[DistanceRecord.DISTANCE_TOTAL]?.let { o.put("distanceM", it.inMeters) }
                 a[ElevationGainedRecord.ELEVATION_GAINED_TOTAL]?.let { o.put("elevGainM", it.inMeters) }
+            }
+            // Not the band's pulse that this app wrote: a reading every ten minutes says little of a workout
+            if (pulse) runCatching {
+                val from = if (own != null && s.endTime > own) others(HeartRateRecord::class, s.startTime, s.endTime).ifEmpty { return@runCatching } else emptySet()
+                val a = client().aggregate(AggregateRequest(pulseMetrics, TimeRangeFilter.between(s.startTime, s.endTime), from))
                 a[HeartRateRecord.BPM_AVG]?.let { o.put("hrAvg", it) }
                 a[HeartRateRecord.BPM_MAX]?.let { o.put("hrMax", it) }
             }
@@ -245,7 +350,7 @@ class HealthPlugin : Plugin() {
         }
     }
 
-    /** { from, to } (YYYY-MM-DD, here): each day's steps, active and total energy → { days: [{ day, steps, activeKcal, totalKcal }] }. */
+    /** { from, to } (YYYY-MM-DD, here): each day's steps (the other apps'), active and total energy → { days: [{ day, steps, activeKcal, totalKcal }] }. */
     @PluginMethod
     fun daily(call: PluginCall) {
         if (!available()) return call.reject("Health Connect is not available")
@@ -254,28 +359,35 @@ class HealthPlugin : Plugin() {
         scope.launch {
             try {
                 val got = granted()
+                val counted = HealthPermission.getReadPermission(StepsRecord::class) in got
                 val metrics = buildSet<AggregateMetric<*>> {
-                    if (HealthPermission.getReadPermission(StepsRecord::class) in got) add(StepsRecord.COUNT_TOTAL)
                     if (HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class) in got) add(ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL)
                     if (HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class) in got) add(TotalCaloriesBurnedRecord.ENERGY_TOTAL)
                 }
-                val days = JSArray()
+                val here = ZoneId.systemDefault()
+                val own = if (counted) ownSince(StepsRecord::class)?.atZone(here)?.toLocalDate() else null
+                val byDay = sortedMapOf<LocalDate, JSObject>()
+                fun day(d: LocalDate) = byDay.getOrPut(d) { JSObject().put("day", d.toString()).put("steps", JSONObject.NULL).put("activeKcal", JSONObject.NULL).put("totalKcal", JSONObject.NULL) }
                 // A few months a request: each day is a bucket
                 var start = from
-                while (metrics.isNotEmpty() && !start.isAfter(to)) {
-                    val end = minOf(start.plusDays(90), to.plusDays(1))
-                    val groups = client().aggregateGroupByPeriod(AggregateGroupByPeriodRequest(metrics,
-                        TimeRangeFilter.between(start.atStartOfDay(), end.atStartOfDay()), Period.ofDays(1)))
-                    for (g in groups) {
-                        val steps = g.result[StepsRecord.COUNT_TOTAL]
-                        val kcal = g.result[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.inKilocalories
-                        val total = g.result[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.inKilocalories
-                        if (steps == null && kcal == null && total == null) continue
-                        days.put(JSObject().put("day", g.startTime.toLocalDate().toString()).put("steps", steps ?: JSONObject.NULL)
-                            .put("activeKcal", kcal ?: JSONObject.NULL).put("totalKcal", total ?: JSONObject.NULL))
+                while ((counted || metrics.isNotEmpty()) && !start.isAfter(to)) {
+                    // The days with steps of this app apart from those before: only in them are the others' looked for
+                    val end = listOfNotNull(start.plusDays(90), to.plusDays(1), own?.takeIf { it.isAfter(start) }).min()
+                    val range = TimeRangeFilter.between(start.atStartOfDay(), end.atStartOfDay())
+                    if (metrics.isNotEmpty()) for (g in client().aggregateGroupByPeriod(AggregateGroupByPeriodRequest(metrics, range, Period.ofDays(1)))) {
+                        g.result[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.let { day(g.startTime.toLocalDate()).put("activeKcal", it.inKilocalories) }
+                        g.result[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.let { day(g.startTime.toLocalDate()).put("totalKcal", it.inKilocalories) }
+                    }
+                    if (counted) {
+                        val mixed = own != null && !start.isBefore(own)
+                        val whose = if (mixed) others(StepsRecord::class, start.atStartOfDay(here).toInstant(), end.atStartOfDay(here).toInstant()) else emptySet()
+                        if (!mixed || whose.isNotEmpty()) for (g in client().aggregateGroupByPeriod(AggregateGroupByPeriodRequest(setOf(StepsRecord.COUNT_TOTAL), range, Period.ofDays(1), whose))) {
+                            g.result[StepsRecord.COUNT_TOTAL]?.let { day(g.startTime.toLocalDate()).put("steps", it) }
+                        }
                     }
                     start = end
                 }
+                val days = JSArray(byDay.values)
                 call.resolve(JSObject().put("days", days))
             } catch (e: SecurityException) {
                 call.reject("permission", "permission", e)
@@ -286,7 +398,7 @@ class HealthPlugin : Plugin() {
     }
 
     /**
-     * { from, to, minutes } (YYYY-MM-DD, here; three months at most): the steps every so many minutes, those with some, without
+     * { from, to, minutes } (YYYY-MM-DD, here; three months at most): the other apps' steps every so many minutes, those with some, without
      * counting a source twice → { points: [[minute since the epoch, steps]] }.
      */
     @PluginMethod
@@ -301,12 +413,17 @@ class HealthPlugin : Plugin() {
                 if (HealthPermission.getReadPermission(StepsRecord::class) in granted()) {
                     val here = ZoneId.systemDefault()
                     val end = to.plusDays(1)
+                    val own = ownSince(StepsRecord::class)
                     var start = maxOf(from, end.minusDays(93))
                     // A few days per request: Health Connect answers a limited number of stretches at once
                     while (start < end) {
                         val stop = minOf(start.plusDays(14), end)
-                        val groups = client().aggregateGroupByDuration(AggregateGroupByDurationRequest(setOf(StepsRecord.COUNT_TOTAL),
-                            TimeRangeFilter.between(start.atStartOfDay(here).toInstant(), stop.atStartOfDay(here).toInstant()), every))
+                        val a = start.atStartOfDay(here).toInstant()
+                        val b = stop.atStartOfDay(here).toInstant()
+                        val mixed = own != null && own < b
+                        val whose = if (mixed) others(StepsRecord::class, a, b) else emptySet()
+                        val groups = if (mixed && whose.isEmpty()) emptyList()
+                            else client().aggregateGroupByDuration(AggregateGroupByDurationRequest(setOf(StepsRecord.COUNT_TOTAL), TimeRangeFilter.between(a, b), every, whose))
                         for (g in groups) {
                             val steps = g.result[StepsRecord.COUNT_TOTAL] ?: continue
                             if (steps > 0) points.put(JSArray().put(g.startTime.epochSecond / 60).put(steps))
@@ -323,23 +440,52 @@ class HealthPlugin : Plugin() {
         }
     }
 
-    /** { measurements: [{ id, type, at, value, manual, device }] }: weights (with body fat) and blood pressures. */
-    @PluginMethod
-    fun write(call: PluginCall) {
+    /** Something written or deleted, and how it went. */
+    private fun changing(call: PluginCall, work: suspend () -> JSObject) {
         if (!available()) return call.reject("Health Connect is not available")
-        val list = call.getArray("measurements") ?: return call.reject("measurements missing")
-        val records = try {
-            (0 until list.length()).flatMap { recordsOf(list.getJSONObject(it)) }
-        } catch (e: Exception) { return call.reject("not a reading: ${e.message}") }
         scope.launch {
             try {
-                if (records.isNotEmpty()) client().insertRecords(records)
-                call.resolve(JSObject().put("saved", records.size))
+                call.resolve(work())
             } catch (e: SecurityException) {
                 call.reject("permission", "permission", e)
             } catch (e: Exception) {
                 call.reject(e.message ?: "could not save", e)
             }
+        }
+    }
+
+    /** { records } as core/healthOut.ts HcOut, each laid over the one of its name; one Health Connect would refuse is left out → { saved }. */
+    @PluginMethod
+    fun write(call: PluginCall) {
+        val list = call.getArray("records") ?: return call.reject("records missing")
+        changing(call) {
+            val records = (0 until list.length()).mapNotNull { recordOf(list.getJSONObject(it)) }
+            for (part in records.chunked(500)) client().insertRecords(part)
+            JSObject().put("saved", records.size)
+        }
+    }
+
+    /** { ids }: nights this app wrote, by their names. */
+    @PluginMethod
+    fun removeNights(call: PluginCall) {
+        val names = call.getArray("ids")?.toList<String>().orEmpty().map { nameOf(it) }
+        changing(call) {
+            // One by one: someone may have deleted one there already, and that must not keep the rest
+            for (name in names) try { client().deleteRecords(SleepSessionRecord::class, emptyList(), listOf(name)) } catch (e: SecurityException) { throw e } catch (_: Exception) {}
+            JSObject()
+        }
+    }
+
+    /** { kinds }: everything of those this app wrote. Health Connect lets an app delete only its own. */
+    @PluginMethod
+    fun wipe(call: PluginCall) {
+        val kinds = call.getArray("kinds")?.toList<String>().orEmpty()
+        changing(call) {
+            val got = granted()
+            for (type in kinds.flatMap { OUT[it].orEmpty() }) {
+                if (HealthPermission.getWritePermission(type) in got) client().deleteRecords(type, TimeRangeFilter.after(Instant.EPOCH))
+            }
+            JSObject()
         }
     }
 

@@ -10,6 +10,7 @@ import { readBand, type BandSink } from '../../../core/bands/read.ts'
 import { bytesHex, hexBytes } from '../../../core/gatt.ts'
 import type { CurveInput, Metric } from '../../../core/curves.ts'
 import type { SleepInput } from '../../../core/sleep.ts'
+import { bandDeleted, healthPush } from './healthOut.ts'
 import { Ble, bluetoothReady, Gatt, mode, phoneSettings, setPhoneSettings, type Connected, type Nearby, type PhoneBand } from './native.ts'
 
 const MINUTE = 60_000
@@ -77,6 +78,7 @@ async function flush() {
     for (const k of part) await kv.del('bandOutbox', k)
     set({ news: state.news + 1, oldServer: false })
   }
+  if (keys.length) healthPush().catch(() => {})
 }
 
 // ---------- Connecting ----------
@@ -385,6 +387,7 @@ export async function forgetBand(data: boolean) {
     await kv.clear('bandOutbox')
     // A server without room for bands has nothing of it to delete
     await (mode() === 'local' ? localApi : serverApi).deleteBandData(band.name).catch(e => { if (!(e instanceof ApiError && e.status === 404)) throw e })
+    await bandDeleted().catch(() => {})
   }
   setPhoneSettings({ band: null })
   set({ problem: null, news: state.news + 1 })

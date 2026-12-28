@@ -221,6 +221,30 @@ average, lowest and highest. There are no thresholds or colours on them.
   when they are not authorised, as this one is not known to be. Its screen says to decide nothing by it.
 - **Not kept**: blood sugar, which some bands claim to give.
 
+## Health Connect
+
+What openHealth reads there comes from other apps; what it writes is chosen one by one in You → Health Connect
+(`core/healthOut.ts`). Weight, body fat and blood pressure go from the start; the rest once turned on, with all there is of it.
+
+| Goes as | From | |
+|---|---|---|
+| Weight, body fat, blood pressure, resting heart rate | the scale, the monitor, typed in | |
+| Lean mass, water, bone | the scale | in kilos: lean mass is the weight without the fat |
+| Oxygen saturation | the finger oximeter's readings and the band's | |
+| Heart rate | the band | a record an hour, with its readings |
+| Heart rate variability | the band | as RMSSD, the only one Health Connect has: the band's maker does not say how it works it out |
+| Sleep | the band | with its stages; a night deleted here goes from there |
+| Steps | the band | the band's alone, not what openHealth puts together with Health Connect's |
+
+- **What does not go**: stress and the ECG, which Health Connect has no place for; a band's estimated blood pressure, which there would
+  pass for a monitor's; and the basal metabolism, from which Health Connect works out the total energy that openHealth reads.
+- **What came from another app is not written again**, and openHealth leaves its own records out of what it reads: the steps and a
+  session's heart rate are asked for from the other apps only. So nothing is counted twice here.
+- **In other apps** that show the steps of all, which app counts at each moment is Health Connect's own order (its data sources and
+  priority, in its settings), not openHealth's.
+- Each record has a name of its own (`openhealth-…`): writing it again replaces it. Turning one off leaves what went, or deletes it.
+  A weigh-in or a reading deleted here stays there.
+
 ## Devices
 
 - **Blood-pressure monitors** with the standard Bluetooth Blood Pressure service (0x1810): each Blood Pressure

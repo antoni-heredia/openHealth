@@ -85,8 +85,9 @@ Where openHealth is going, in order. Version numbers are milestones, not dates.
 - [x] Sleep by its stages, and heart rate, oxygen, variability and stress through the day; its blood pressure when asked, apart
       from the monitor's
 - [ ] Tried with a real H59 Ultra (what 0.4.0 waits for)
-- [ ] Later: writing sleep and heart rate to Health Connect, and reading them from there for bands without a driver; the
-      resting heart rate from the night's curve
+- [x] What goes to Health Connect is chosen: heart rate, oxygen, variability, sleep, steps and the scale's composition too
+- [ ] Later: reading sleep and heart rate from Health Connect for bands without a driver; the resting heart rate from the
+      night's curve
 - [ ] Later: upload over Wi-Fi with a device token; Generic Health Sensor (0x1840) once phones and libraries take it
 
 ## v0.5: One account for every app
