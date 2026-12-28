@@ -85,7 +85,10 @@ test('checks', async () => {
 test('days and the week, in the person\'s zone', async () => {
   const as = t.signedIn('eva')
   const now = Date.now()
-  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid' }).format(now)
+  // Where it is midday now: two hours ago is today there, whatever the time the tests are run at (Etc/GMT-5 is UTC+5)
+  const ahead = 12 - new Date(now).getUTCHours()
+  const zone = `Etc/GMT${ahead > 0 ? '-' : '+'}${Math.abs(ahead)}`
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(now)
   const yesterday = new Date(Date.parse(today + 'T12:00:00Z') - 86400_000).toISOString().slice(0, 10)
   let r = await as('/api/v1/daily', { method: 'PUT', body: { days: [{ day: today, steps: 8000, activeKcal: 420 }, { day: yesterday, steps: 12000, activeKcal: 600 }] } })
   assert.equal(r.body.saved, 2)
@@ -98,7 +101,7 @@ test('days and the week, in the person\'s zone', async () => {
     hc('g1', { sport: 'strength', start: now - 30 * H, end: now - 29 * H, kcal: 300 }),
     hc('old', { start: now - 20 * 24 * H, end: now - 20 * 24 * H + H }),
   ])
-  const a = (await as('/api/v1/activity?tz=Europe/Madrid')).body
+  const a = (await as(`/api/v1/activity?tz=${encodeURIComponent(zone)}`)).body
   assert.equal(a.today.steps, 9100)
   assert.equal(a.today.activeKcal, 455)
   assert.ok(a.today.sessions.some(s => s.sourceRef === 'r1'))
