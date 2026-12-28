@@ -3,10 +3,10 @@ import { test } from 'node:test'
 import type { CurveInput, Metric } from '../curves.ts'
 import { hexBytes } from '../gatt.ts'
 import { sleepStats, type SleepInput } from '../sleep.ts'
-import { bandClock, type BandContext, type What } from './driver.ts'
+import { bandClock, WARNINGS, type BandContext, type BandWarnings, type What } from './driver.ts'
 import { FakeH59, type FakeOptions } from './fake.ts'
 import { FakeUltra } from './fakeUltra.ts'
-import { abilities, alarmBytes, GLORY, gloryfit, NOBODY, parseHours, parseNights, parseNow, parsePressures, parseSlots, SAY } from './gloryfit.ts'
+import { abilities, alarmBytes, GLORY, gloryfit, NOBODY, parseHours, parseNights, parseNow, parsePressures, parseSlots, SAY, saying, stillBytes } from './gloryfit.ts'
 import { recognise, speaks } from './index.ts'
 import { BandError, createLink } from './link.ts'
 import { readBand } from './read.ts'
@@ -73,8 +73,29 @@ test('blood pressures, the two numbers at their minute', () => {
   assert.deepEqual([said(sys), said(dia)], [['2026-12-28 08:05 118'], ['2026-12-28 08:05 76']])
 })
 
-test('steps, by the hour', () => {
-  assert.deepEqual(said(parseHours([hexBytes('b207ea0c1c0d0539000000000000003b090539'), hexBytes('b207ea0c1c0e0000')], clock)), ['2026-12-28 13:00 1337'])
+test('steps, by the hour, and the minutes run and walked', () => {
+  const all = (...packets: string[]) => { const h = parseHours(packets.map(hexBytes), clock); return [said(h.steps), said(h.run), said(h.walk)] }
+  assert.deepEqual(all('b207ea0c1c0d0539' + '0000000000' + '003b090539', 'b207ea0c1c0e0000'), [['2026-12-28 13:00 1337'], [], ['2026-12-28 13:00 9']])
+  // 20 minutes run and 12 walked in the same hour; a few steps here and there, no minute of it; one cut short, and one of 61 minutes
+  assert.deepEqual(all('b207ea0c1c1311d0' + '0519140c80' + '1e370c0550', 'b207ea0c1c140060' + '0000000000' + '0a2c000060', 'b207ea0c1c150064', 'b207ea0c1c160064' + '003b3d0064' + '0000000000'),
+    [['2026-12-28 19:00 4560', '2026-12-28 20:00 96', '2026-12-28 21:00 100', '2026-12-28 22:00 100'], ['2026-12-28 19:00 20'], ['2026-12-28 19:00 12']])
+})
+
+test('its warnings: the heart rates go with who wears it, not having moved on its own', async () => {
+  const { band, link } = connect()
+  const want: BandWarnings = { still: { on: true, every: 45, from: 9 * 60 + 30, to: 20 * 60 }, high: { on: true, bpm: 130 }, low: { on: false, bpm: 45 } }
+  await gloryfit.setWarnings!(link, want)
+  assert.deepEqual(band.warns, { high: 130, low: 0, still: [0xd3, 1, 45, 2, 3, 1, 0, 9, 30, 20, 0, 0] })
+  // Said again on every connection, as who wears it is; without any, none
+  band.warns.high = 0
+  await gloryfit.setup(link, ctx({ warnings: { ...want, low: { on: true, bpm: 45 } } }))
+  assert.deepEqual([band.warns.high, band.warns.low], [130, 45])
+  await gloryfit.setup(link, ctx())
+  assert.deepEqual([band.warns.high, band.warns.low], [255, 0])
+  assert.deepEqual(saying(), NOBODY)
+  assert.equal(stillBytes(WARNINGS.still)[1], 0)
+  // Not confirmed: said so
+  await assert.rejects(gloryfit.setWarnings!(connect({ silent: [SAY.still] }).link, want), BandError)
 })
 
 const stage = (h: number, m: number, s: number, minutes: number) => [h, m, s, 1, minutes >> 8, minutes & 0xff]
@@ -108,7 +129,7 @@ test('a whole read, and again', async () => {
   await gloryfit.setup(link, ctx())
   const a = sink()
   await readBand(gloryfit, link, 'H59 Ultra', ctx(), a.save)
-  assert.deepEqual(Object.keys(a.read).sort(), ['bp_dia', 'bp_sys', 'hr', 'hrv', 'sleep', 'spo2', 'steps', 'stress'])
+  assert.deepEqual(Object.keys(a.read).sort(), ['bp_dia', 'bp_sys', 'hr', 'hrv', 'run_min', 'sleep', 'spo2', 'steps', 'stress', 'walk_min'])
   assert.equal(a.sleeps.length, 8)
   const night = a.sleeps.find(x => local(x.end).startsWith('2026-12-29'))!
   const st = sleepStats(night as never)
@@ -123,6 +144,8 @@ test('a whole read, and again', async () => {
   assert.equal(local(Math.max(...a.of('hr').map(p => p[0])) * 60_000), '2026-12-29 09:20')
   const steps = a.of('steps').filter(p => local(p[0] * 60_000).startsWith('2026-12-28')).reduce((n, p) => n + p[1], 0)
   assert.ok(steps > 9000, String(steps))
+  assert.deepEqual(said(a.of('run_min')).filter(x => x.startsWith('2026-12-28')), ['2026-12-28 19:00 44'])
+  assert.ok(a.of('walk_min').some(p => local(p[0] * 60_000) === '2026-12-28 13:00'))
   // Two a day, and today's of the evening still to come
   assert.deepEqual([a.of('bp_sys').length, a.of('bp_sys').map(p => p[0])], [15, a.of('bp_dia').map(p => p[0])])
   // Hours it had not handed over yet the last time are not missed: a day back is read again, not the week
@@ -137,7 +160,7 @@ test('one just out of its box: nothing, and nothing made up', async () => {
   await gloryfit.setup(link, ctx())
   const s = sink()
   assert.deepEqual(await readBand(gloryfit, link, 'H59 Ultra', ctx(), s.save), { points: 0, sleeps: 0 })
-  assert.deepEqual(Object.keys(s.read).sort(), ['bp_dia', 'bp_sys', 'hr', 'hrv', 'sleep', 'spo2', 'steps', 'stress'])
+  assert.deepEqual(Object.keys(s.read).sort(), ['bp_dia', 'bp_sys', 'hr', 'hrv', 'run_min', 'sleep', 'spo2', 'steps', 'stress', 'walk_min'])
 })
 
 test('it goes away half way through an answer: what had come is kept, and read again later', async () => {

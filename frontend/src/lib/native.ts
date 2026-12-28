@@ -3,7 +3,7 @@
 
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import type { MeasurementInput } from '../../../core/measurements.ts'
-import type { BandAlarm, BandClock, What } from '../../../core/bands/driver.ts'
+import type { BandAlarm, BandClock, BandWarnings, What } from '../../../core/bands/driver.ts'
 import type { Metric } from '../../../core/curves.ts'
 
 export const isNative = Capacitor.isNativePlatform()
@@ -195,6 +195,9 @@ export interface PhoneBand {
   /** What the person does not want it to measure by itself; and those just changed, which it has not been told yet. */
   off?: Metric[]
   offPending?: Metric[]
+  /** What it is to warn of by vibrating; changed, and not told yet. */
+  warnings?: BandWarnings
+  warningsPending?: boolean
 }
 const DEFAULTS: PhoneSettings = { health: false, healthSince: 0, monitor: null, healthHistory: false, ecg: null, band: null }
 export function phoneSettings(): PhoneSettings {

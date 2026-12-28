@@ -2,6 +2,7 @@
 
 import type { Metric } from '../../../core/curves.ts'
 import type { Stage } from '../../../core/sleep.ts'
+import type { Warning } from '../../../core/bands/driver.ts'
 
 /** bp_sys: a band's blood pressure, with bp_dia. It goes by its own name and colour: the monitor's readings are another thing. */
 export type VitalMetric = 'hr' | 'spo2' | 'hrv' | 'stress' | 'temp' | 'bp_sys'
@@ -37,6 +38,8 @@ export const STAGE_COLORS: Record<Stage, string> = {
   deep: 'var(--sl-deep)', light: 'var(--sl-light)', rem: 'var(--sl-rem)', awake: 'var(--sl-awake)', asleep: 'var(--sl-light)',
 }
 
+export const WARNING_NAMES: Record<Warning, string> = { still: 'Too long without moving', high: 'High heart rate', low: 'Low heart rate' }
+
 export const BAND_PROBLEMS: Record<string, string> = {
   permission: 'openHealth needs the Nearby devices permission to talk to the band.',
   off: 'Turn Bluetooth on.',
@@ -49,5 +52,6 @@ export const BAND_PROBLEMS: Record<string, string> = {
   timeout: 'The band did not answer. Bring it near, and close its maker’s app: it talks to one app at a time.',
   disconnected: 'The connection with the band was lost. What it had already given is saved.',
   'alarms-not-taken': 'The band did not confirm the alarms. Try again.',
+  'warnings-not-taken': 'The band did not confirm the warnings. Try again.',
   'off-not-taken': 'The band did not confirm what it measures by itself. Try again.',
 }

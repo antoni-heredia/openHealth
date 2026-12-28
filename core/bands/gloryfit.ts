@@ -11,13 +11,13 @@
 
 import type { Metric, Point } from '../curves.ts'
 import type { Stage, StageSpan } from '../sleep.ts'
-import { bandClock, type BandAlarm, type BandData, type BandDriver, type BandInfo } from './driver.ts'
+import { bandClock, type BandAlarm, type BandData, type BandDriver, type BandInfo, type BandWarnings } from './driver.ts'
 import { BandError, type BandLink, type Question } from './link.ts'
 
 const uuid = (short: string) => `0000${short}-0000-1000-8000-00805f9b34fb`
 export const GLORY = { write: uuid('33f1'), notify: uuid('33f2'), dataWrite: uuid('34f1'), dataNotify: uuid('34f2') }
 
-export const SAY = { version: 0xa1, battery: 0xa2, time: 0xa3, steps: 0xb2, heartRate: 0xf7, spo2: 0x34, sleep: 0x31, stages: 0x32, vibrate: 0xab, person: 0xa9, pulse: 0xe5, stress: 0x44, hrv: 0x5c, pressure: 0xc7, pressures: 0xc8 }
+export const SAY = { version: 0xa1, battery: 0xa2, time: 0xa3, steps: 0xb2, heartRate: 0xf7, spo2: 0x34, sleep: 0x31, stages: 0x32, vibrate: 0xab, person: 0xa9, pulse: 0xe5, stress: 0x44, hrv: 0x5c, pressure: 0xc7, pressures: 0xc8, still: 0xd3 }
 const FETCH = 0xfa, END = 0xfd
 
 type Clock = ReturnType<typeof bandClock>
@@ -32,14 +32,21 @@ function dateAt(b: Uint8Array, i: number): string | null {
 
 // ---------- What it kept, from its packets ----------
 
-/** Steps: b2, the date, the hour and how many in it; then what was run and walked, which is not kept. */
-export function parseHours(packets: Uint8Array[], clock: Clock): Point[] {
-  const out: Point[] = []
+/**
+ * Steps: b2, the date, the hour and how many in it. Then what was run and what was walked, five bytes each: the minute of the
+ * hour it began and the one it ended, how many minutes in all, and its steps.
+ */
+export function parseHours(packets: Uint8Array[], clock: Clock): { steps: Point[]; run: Point[]; walk: Point[] } {
+  const out = { steps: [] as Point[], run: [] as Point[], walk: [] as Point[] }
   for (const b of packets) {
     const day = b.length >= 8 ? dateAt(b, 1) : null
     if (!day || b[5] > 23) continue
-    const steps = u16(b, 6)
-    if (steps) out.push([Math.floor(clock.at(day, b[5] * 60) / 60_000), steps])
+    const minute = Math.floor(clock.at(day, b[5] * 60) / 60_000)
+    const put = (to: Point[], n: number) => { if (n) to.push([minute, n]) }
+    put(out.steps, u16(b, 6))
+    if (b.length < 18) continue
+    if (b[10] <= 60) put(out.run, b[10])
+    if (b[15] <= 60) put(out.walk, b[15])
   }
   return out
 }
@@ -153,10 +160,22 @@ export function alarmBytes(slot: number, a: BandAlarm | undefined): Uint8Array {
 
 /**
  * Who wears it: its maker's app says it on every connection, before turning the heart rate on, and so does Gadgetbridge. It is
- * nobody in particular (170 cm, 70 kg, 40 years old): what the band works out from it, distance and calories, is not
- * read. The rest, off: lighting up on raising the wrist, and warning of a high (ff) or low (0) heart rate.
+ * nobody in particular (170 cm, 70 kg, 40 years old): nothing worked out from it is read. The rest, off: lighting up on
+ * raising the wrist, and warning of a high (ff) or low (0) heart rate, unless the person wants it (saying).
  */
 export const NOBODY = Uint8Array.of(SAY.person, 0, 170, 0, 70, 5, 0, 0, 8000 >> 8, 8000 & 0xff, 0, 0xff, 0, 40, 1, 0, 2, 1, 0)
+
+/** Nobody, with the heart rates to warn of. */
+export function saying(w?: BandWarnings): Uint8Array {
+  const b = Uint8Array.from(NOBODY)
+  if (w?.high.on) b[11] = w.high.bpm
+  if (w?.low.on) b[18] = w.low.bpm
+  return b
+}
+
+/** Not having moved: whether, every how many minutes, how it vibrates, and from and until what time. The last, not at midday: no. */
+export const stillBytes = ({ on, every, from, to }: BandWarnings['still']): Uint8Array =>
+  Uint8Array.of(SAY.still, on ? 1 : 0, every, 2, 3, 1, 0, Math.floor(from / 60), from % 60, Math.floor(to / 60), to % 60, 0)
 
 type Asked = Slotted | 'bp_sys'
 /**
@@ -259,9 +278,9 @@ export const gloryfit: BandDriver = {
   id: 'gloryfit',
   app: 'GloryFit',
   models: [{
-    name: /^H59 Ultra/i, label: 'H59 Ultra', reads: ['sleep', 'hr', 'spo2', 'hrv', 'stress', 'steps', 'bp_sys', 'bp_dia'], alarms: 3, finds: true,
+    name: /^H59 Ultra/i, label: 'H59 Ultra', reads: ['sleep', 'hr', 'spo2', 'hrv', 'stress', 'steps', 'walk_min', 'run_min', 'bp_sys', 'bp_dia'], alarms: 3, finds: true,
     measures: { hr: NOW.hr.seconds, spo2: NOW.spo2.seconds, hrv: NOW.hrv.seconds, stress: NOW.stress.seconds, bp_sys: NOW.bp_sys.seconds },
-    byItself: ['hr', 'spo2', 'hrv', 'stress'],
+    byItself: ['hr', 'spo2', 'hrv', 'stress'], warns: ['still', 'high', 'low'],
   }],
   notify: [GLORY.notify, GLORY.dataNotify],
   // It gives two hours at a time, maybe once they are over, and a night when it thinks it has ended
@@ -281,7 +300,7 @@ export const gloryfit: BandDriver = {
     const t = new Date(bandClock(ctx).wall(ctx.now))
     const y = t.getUTCFullYear()
     await tryStep(() => say(link, [SAY.time, y >> 8, y & 0xff, t.getUTCMonth() + 1, t.getUTCDate(), t.getUTCHours(), t.getUTCMinutes(), t.getUTCSeconds()]))
-    await tryStep(() => say(link, [...NOBODY], { ms: 1500 }))
+    await tryStep(() => say(link, [...saying(ctx.warnings)], { ms: 1500 }))
     await this.automatic!(link, ctx)
     return {
       battery: b ? Math.min(100, b[1]) : null, charging: b?.[2] === 1,
@@ -322,14 +341,20 @@ export const gloryfit: BandDriver = {
       match: (b, c) => anyOf(c) && ask.slice(0, date).every((x, i) => b[i] === x) && (b[date] === 0x07 || b[date] === END),
       done: g => last(g)[date] === END,
     })
-    for (const metric of ['hr', 'spo2', 'hrv', 'stress', 'steps'] as const) {
+    const inOrder = (points: Point[]) => points.sort((a, b) => a[0] - b[0])
+    for (const metric of ['hr', 'spo2', 'hrv', 'stress'] as const) {
       if ((metric === 'hrv' && !does.hrv) || (metric === 'stress' && !does.stress)) continue
-      const r = metric === 'steps' ? await all([SAY.steps, FETCH], 1) : await all(SLOTS[metric].ask, SLOTS[metric].date)
-      const points = metric === 'steps' ? parseHours(r.got, clock) : parseSlots(metric, r.got, clock, does.fives && metric !== 'stress' ? 5 : 10)
-      yield { kind: 'curve', metric, points: points.sort((a, b) => a[0] - b[0]) }
+      const r = await all(SLOTS[metric].ask, SLOTS[metric].date)
+      yield { kind: 'curve', metric, points: inOrder(parseSlots(metric, r.got, clock, does.fives && metric !== 'stress' ? 5 : 10)) }
       if (r.error) throw r.error
       if (r.whole) yield { kind: 'read', what: metric }
     }
+    const s = await all([SAY.steps, FETCH], 1)
+    const { steps, walk, run } = parseHours(s.got, clock)
+    const hours = [['steps', steps], ['walk_min', walk], ['run_min', run]] as const
+    for (const [metric, points] of hours) yield { kind: 'curve', metric, points: inOrder(points) }
+    if (s.error) throw s.error
+    if (s.whole) for (const [what] of hours) yield { kind: 'read', what }
     if (!does.pressure) return
     const r = await all([SAY.pressures, FETCH], 1)
     const { sys, dia } = parsePressures(r.got, clock)
@@ -346,6 +371,11 @@ export const gloryfit: BandDriver = {
       await link.write(GLORY.write, alarmBytes(i + 1, list[i]))
       await link.pause(200)
     }
+  },
+
+  async setWarnings(link, warnings) {
+    await say(link, [...saying(warnings)])
+    await say(link, [...stillBytes(warnings.still)])
   },
 
   /** Three buzzes. */

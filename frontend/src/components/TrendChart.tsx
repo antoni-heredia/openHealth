@@ -1,7 +1,7 @@
 // Readings over time: each series as dots (the readings) and/or a 2 px line (a trend), quiet grid lines, optional
 // reference lines (the home blood-pressure limits) and a crosshair that reads the nearest day. Without numbers
 // (lib/chartNumbers.ts, the eye in its corner): the same shape and dates, no values. With [hours], one day by its hours.
-// With [bars], a column a day from zero: what adds up through it (steps). It opens with two fingers (lib/useZoom.ts); then
+// With [bars], a column a day from zero (or an hour, with [hours]): what adds up through it (steps). It opens with two fingers (lib/useZoom.ts); then
 // its scale is that of what shows, and each reading is a dot.
 
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -121,9 +121,9 @@ export function TrendChart({ series, refs = [], height = 200, unit = '', from, t
     if (!all.length) return null
     const xs = all.map(p => p.x)
     // The first and the last column whole
-    const room = bars ? DAY * EDGE : 0
-    const x0 = (bars ? Math.min(...xs) : from ?? Math.min(...xs)) - room
-    return { x0, x1: Math.max((bars ? Math.max(...xs) : to ?? Math.max(...xs)) + room, x0 + DAY), scale: scaleOf([...all.map(p => p.y), ...refs.map(r => r.y), ...(bars ? [0] : [])]) }
+    const days = bars && !hours, room = days ? DAY * EDGE : 0
+    const x0 = (days ? Math.min(...xs) : from ?? Math.min(...xs)) - room
+    return { x0, x1: Math.max((days ? Math.max(...xs) : to ?? Math.max(...xs)) + room, x0 + (hours ? HOUR : DAY)), scale: scaleOf([...all.map(p => p.y), ...refs.map(r => r.y), ...(bars ? [0] : [])]) }
   }, [series, refs, from, to])
   const long = base ? base.x1 - base.x0 : DAY
   const zoom = useZoom(ref, {
@@ -157,7 +157,7 @@ export function TrendChart({ series, refs = [], height = 200, unit = '', from, t
     }
     // About one date label per 90 px
     const n = hours ? 5 : Math.max(2, Math.min(6, Math.floor(w / 90)))
-    const edge = bars ? DAY * EDGE : 0
+    const edge = bars && !hours ? DAY * EDGE : 0
     return { sx, sy, yTicks, step, xTicks: Array.from({ length: n }, (_, i) => x0 + edge + ((x1 - x0 - 2 * edge) * i) / (n - 1)) }
   }, [base, x0, x1, w, h, P, hours, dom.lo, dom.hi, scale.step, zoom.zoomed, zoom.moving])
 
@@ -204,7 +204,7 @@ export function TrendChart({ series, refs = [], height = 200, unit = '', from, t
           {shown.map(s => (
             <g key={s.name}>
               {s.bars && s.points.map((p, i) => {
-                const wide = Math.max(1.5, Math.min(22, (w * DAY) / (x1 - x0) - 2)), top = g.sy(p.y), r = Math.min(4, wide / 2)
+                const wide = Math.max(1.5, Math.min(22, (w * (hours ? HOUR : DAY)) / (x1 - x0) - 2)), top = g.sy(p.y), r = Math.min(4, wide / 2)
                 const x = g.sx(p.x) - wide / 2, foot = g.sy(0)
                 return p.y > 0 && <path key={i} fill={s.color} opacity={read && read[0]?.p !== p ? 0.55 : 1}
                   d={`M${x} ${foot}V${Math.min(foot, top + r)}q0 ${-r} ${r} ${-r}h${wide - 2 * r}q${r} 0 ${r} ${r}V${foot}z`} />
@@ -224,7 +224,7 @@ export function TrendChart({ series, refs = [], height = 200, unit = '', from, t
       )}
       {read?.length ? (
         <div className="read">
-          {hours ? fmtTime(read[0].p.x) : new Date(read[0].p.x).toLocaleDateString(lang, { day: 'numeric', month: 'short' })}{numbers ? ' · ' : ''}
+          {hours ? bars ? `${fmtTime(read[0].p.x - HOUR / 2)}–${fmtTime(read[0].p.x + HOUR / 2)}` : fmtTime(read[0].p.x) : new Date(read[0].p.x).toLocaleDateString(lang, { day: 'numeric', month: 'short' })}{numbers ? ' · ' : ''}
           {numbers ? <>{read.map(({ s, p }) => `${num(p.y, s.digits ?? 0)}`).join(' / ')} {unit}</> : null}
         </div>
       ) : null}

@@ -24,6 +24,8 @@ export interface BandModel {
   measures?: Partial<Record<Metric, number>>
   /** What it measures by itself through the day and can be told not to; left out, nothing. */
   byItself?: Metric[]
+  /** What it can warn of by vibrating; left out, nothing. */
+  warns?: Warning[]
 }
 
 /** The band's clock, set by openHealth to the local time of [tz] at [at]. */
@@ -40,6 +42,8 @@ export interface BandContext {
   since: (what: What) => number
   /** What the person does not want measured by itself, of the model's byItself. */
   off: Metric[]
+  /** What the person wants to be warned of; left out, nothing. */
+  warnings?: BandWarnings
 }
 
 export interface BandInfo { battery: number | null; charging: boolean; firmware: string | null }
@@ -57,6 +61,19 @@ export interface BandAlarm {
   days: number[]
   on: boolean
 }
+
+/** What a band warns of by vibrating, without the phone. Each keeps its figures while it is off. */
+export interface BandWarnings {
+  /** Not having moved for so many minutes, between two times of the day (in minutes from midnight). */
+  still: { on: boolean; every: number; from: number; to: number }
+  /** A heart rate above, or below, a figure the person sets. */
+  high: { on: boolean; bpm: number }
+  low: { on: boolean; bpm: number }
+}
+export type Warning = keyof BandWarnings
+/** Where each begins, off (docs/HEALTH.md#a-bands-readings), and how far it goes. */
+export const WARNINGS: BandWarnings = { still: { on: false, every: 60, from: 9 * 60, to: 21 * 60 }, high: { on: false, bpm: 120 }, low: { on: false, bpm: 40 } }
+export const WARNING_LIMITS: Record<Exclude<Warning, 'still'>, [least: number, most: number]> = { high: [90, 200], low: [30, 60] }
 
 export interface BandDriver {
   id: string
@@ -77,6 +94,8 @@ export interface BandDriver {
   sync(link: BandLink, ctx: BandContext): AsyncGenerator<BandData>
   setAlarms?(link: BandLink, alarms: BandAlarm[]): Promise<void>
   find?(link: BandLink): Promise<void>
+  /** What it warns of, all of it at once: setup keeps it too. Throws when the band does not confirm it. */
+  setWarnings?(link: BandLink, warnings: BandWarnings): Promise<void>
   /**
    * Measures [metric] now, telling each value as it comes (many bands, only one at the end), until it is over or [stop].
    * Blood pressure (bp_sys) comes with its lower number, bp_dia.

@@ -182,7 +182,18 @@ Unrestricted Conditions at Home in Healthy Young Adults*. Nat Sci Sleep 2022;14:
 ## A band's readings
 
 Heart rate, oxygen, variability, stress and skin temperature through the day are shown as the band gives them, with their day's
-average, lowest and highest. There are no thresholds, colours or alerts on them.
+average, lowest and highest. There are no thresholds or colours on them.
+
+- **Warnings on the wrist** (a band that vibrates by itself; all off until turned on) go by figures the person sets, not by a limit of
+  openHealth's: nothing is said of what it means that one went off, and it is not kept.
+  - *Heart rate*: they begin at 120 and 40 bpm, 20 beats outside the 60 to 100 of an adult at rest
+    ([American Heart Association](https://www.heart.org/en/health-topics/high-blood-pressure/the-facts-about-high-blood-pressure/all-about-heart-rate-pulse)),
+    so that an ordinary day does not set them off. The band measures every ten minutes and does not know whether one is at rest:
+    sport sets it off, and a short rise may go unnoticed.
+  - *Not having moved*: it begins at an hour, from 9:00 to 21:00, a habit and not a limit: the World Health Organization recommends
+    less time sitting, and found too little evidence to say how much is too much (Bull FC et al. *World Health Organization 2020 guidelines on
+    physical activity and sedentary behaviour*. Br J Sports Med 2020;54:1451–1462,
+    [doi:10.1136/bjsports-2020-102955](https://doi.org/10.1136/bjsports-2020-102955)).
 
 - **Oxygen** from the wrist is harder than from a finger: less blood reaches the skin there and the signal is noisier (e.g.
   *Prospective clinical validation of the Empatica EmbracePlus wristband as a reflective pulse oximeter*, Front Digit Health 2023,
@@ -191,7 +202,8 @@ average, lowest and highest. There are no thresholds, colours or alerts on them.
   ([FDA](https://www.fda.gov/consumers/consumer-updates/pulse-oximeters-and-oxygen-concentrators-what-know-about-home-oxygen-therapy)).
   A low value alone means little. It is not mixed with the SpO2 readings of a finger oximeter.
 - **Stress** is a score of the band's maker, unpublished: shown as such.
-- **Steps**: the day's are the higher of the band's own count and Health Connect's, never both.
+- **Steps**: the day's are the higher of the band's own count and Health Connect's, never both. Those by the hour, and the minutes
+  walking and running, are the band's.
 - **Days**: an average is only drawn for days that are over.
 - **Blood pressure without a cuff** is worked out by the band from the pulse, and its maker does not say how. It is called
   "Estimated blood pressure", it is kept and drawn apart, and it never counts in the readings of the blood-pressure monitor, their

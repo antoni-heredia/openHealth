@@ -24,6 +24,8 @@ export class FakeUltra implements Radio {
   heartRate = false
   /** Minutes between two of oxygen, stress and variability, by what they are asked with; 0, off. */
   every = new Map<number, number>()
+  /** What it was told to warn of: the heart rates (255 and 0, none) and not having moved, as it came. */
+  warns = { high: 255, low: 0, still: [] as number[] }
   asked: number[] = []
   /** What it is measuring there and then. */
   measuring = 0
@@ -78,7 +80,8 @@ export class FakeUltra implements Radio {
         say(SAY.heartRate, 0x11, 64)
         for (const [date, h, value] of this.pairs((d, m) => d.hr[m / 5])) say(SAY.heartRate, ...date, h, ...value(0))
         return say(SAY.heartRate, 0xfd, 0x3c)
-      case SAY.person: return say(SAY.person)
+      case SAY.person: this.warns.high = b[11]; this.warns.low = b[18]; return say(SAY.person)
+      case SAY.still: this.warns.still = [...b]; return say(SAY.still, b[1])
       case SAY.hrv:
         if (b[1] === 0x10) { say(SAY.hrv, 0x10, 0); return this.measureNow(SAY.hrv, good => (good ? [0x11, 0, 0, 58] : [0x11, 0xff, 0xff, 0xff]), false) }
         if (b[1] === 0x11) return this.end()
@@ -115,7 +118,9 @@ export class FakeUltra implements Radio {
       case SAY.steps:
         for (const [n, date, d] of this.days()) for (let h = 0; h < 24 && (n || h <= this.minute() / 60); h++) {
           const steps = d.steps.slice(h * 4, h * 4 + 4).reduce((a, x) => a + x, 0)
-          if (steps) say(SAY.steps, ...date, h, hi(steps), steps & 0xff, 0, 0, 0, 0, 0, 0, 59, 9, hi(steps), steps & 0xff)
+          // At seven in the evening it runs; the rest, walked
+          const of = (n: number, pace: number) => (n ? [2, 55, Math.round(n / pace), hi(n), n & 0xff] : [0, 0, 0, 0, 0])
+          if (steps) say(SAY.steps, ...date, h, hi(steps), steps & 0xff, ...of(h === 19 ? steps : 0, 160), ...of(h === 19 ? 0 : steps, 100))
         }
         return say(SAY.steps, 0xfd, 0x20)
       case SAY.sleep: {

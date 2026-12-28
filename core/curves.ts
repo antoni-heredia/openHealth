@@ -22,6 +22,9 @@ export const METRICS = {
   bp_sys: { min: 50, max: 300, step: 1 },
   bp_dia: { min: 20, max: 200, step: 1 },
   steps: { min: 1, max: 30_000, step: 1, adds: true },
+  /** Of those steps' time, the minutes walking and the minutes running, from the bands that tell them apart. */
+  walk_min: { min: 1, max: 60, step: 1, adds: true },
+  run_min: { min: 1, max: 60, step: 1, adds: true },
 } satisfies Record<string, MetricRule>
 export type Metric = keyof typeof METRICS
 

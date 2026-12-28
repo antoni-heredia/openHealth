@@ -8,12 +8,13 @@ import { Icon, VITAL_ICONS } from '../components/icons.tsx'
 import { Card, Group, Row, Screen, Sheet, Spinner, useData, useToast } from '../components/ui.tsx'
 import { kv } from '../api.ts'
 import { MeasureSheet } from '../components/MeasureSheet.tsx'
-import { BAND_PROBLEMS, VITAL_COLORS, VITAL_NAMES, VITALS, type VitalMetric } from '../lib/bandText.ts'
-import { addBand, findBand, forgetBand, lookAround, modelOf, readNow, saveAlarms, saveByItself, servicesOf, talkSize, talkText, useBand } from '../lib/bands.ts'
+import { BAND_PROBLEMS, VITAL_COLORS, VITAL_NAMES, VITALS, WARNING_NAMES, type VitalMetric } from '../lib/bandText.ts'
+import { addBand, findBand, forgetBand, lookAround, modelOf, readNow, saveAlarms, saveByItself, saveWarnings, servicesOf, talkSize, talkText, useBand } from '../lib/bands.ts'
+import { durationText } from '../lib/activityText.tsx'
 import { whenText } from '../lib/describe.ts'
 import { bluetoothReady, phoneSettings, type Connected, type Nearby, type PhoneBand } from '../lib/native.ts'
 import { recognise } from '../../../core/bands/index.ts'
-import type { BandAlarm } from '../../../core/bands/driver.ts'
+import { WARNING_LIMITS, WARNINGS, type BandAlarm, type BandWarnings, type Warning } from '../../../core/bands/driver.ts'
 
 const FirstRead = () => (
   <Card>
@@ -121,6 +122,73 @@ function Alarms({ band, room }: { band: PhoneBand; room: number }) {
   )
 }
 
+const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5))
+const timeOf = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
+
+/** "45 min", "1 h", "1 h 30". */
+const everyText = (minutes: number) => durationText(minutes * 60_000).replace(/ 00$/, '')
+
+function StillSheet({ still, onClose, onSave }: { still: BandWarnings['still']; onClose: () => void; onSave: (s: BandWarnings['still']) => void }) {
+  const [every, setEvery] = useState(still.every)
+  const [from, setFrom] = useState(timeOf(still.from))
+  const [to, setTo] = useState(timeOf(still.to))
+  const ok = [from, to].every(x => /^\d\d:\d\d/.test(x)) && minutesOf(from) < minutesOf(to)
+  return (
+    <Sheet label={t(WARNING_NAMES.still)} onClose={onClose}>
+      <h2 className="sheet-title">{t(WARNING_NAMES.still)}</h2>
+      <div className="group">
+        <Row plain title={t('Warn after')} />
+        <div className="every-picks">{[30, 45, 60, 90, 120].map(n => <button key={n} className={'chip' + (n === every ? ' on' : '')} aria-pressed={n === every} onClick={() => setEvery(n)}>{everyText(n)}</button>)}</div>
+        <Row plain title={t('From')} right={<input className="input num" type="time" value={from} aria-label={t('From')} onChange={e => setFrom(e.target.value)} style={{ width: 'auto' }} />} />
+        <Row plain title={t('To')} right={<input className="input num" type="time" value={to} aria-label={t('To')} onChange={e => setTo(e.target.value)} style={{ width: 'auto' }} />} />
+      </div>
+      <button className="btn" disabled={!ok} onClick={() => onSave({ on: true, every, from: minutesOf(from), to: minutesOf(to) })}>{t('Save')}</button>
+      <button className="linklike" onClick={onClose}>{t('Cancel')}</button>
+    </Sheet>
+  )
+}
+
+function RateSheet({ kind, bpm, onClose, onSave }: { kind: 'high' | 'low'; bpm: number; onClose: () => void; onSave: (bpm: number) => void }) {
+  const [text, setText] = useState(String(bpm))
+  const [least, most] = WARNING_LIMITS[kind]
+  const n = Number(text)
+  const ok = /^\d+$/.test(text) && n >= least && n <= most
+  return (
+    <Sheet label={t(WARNING_NAMES[kind])} onClose={onClose}>
+      <h2 className="sheet-title">{t(WARNING_NAMES[kind])}</h2>
+      <div className="big-input"><input inputMode="numeric" value={text} maxLength={3} onChange={e => setText(e.target.value.trim())} aria-label={t(WARNING_NAMES[kind])} /><span className="unit">{t('bpm')}</span></div>
+      <div className={'small ' + (ok ? 'muted' : 'error')} style={{ textAlign: 'center' }}>{t('Between {a} and {b}', { a: least, b: most })}</div>
+      <button className="btn" disabled={!ok} onClick={() => onSave(n)}>{t('Save')}</button>
+      <button className="linklike" onClick={onClose}>{t('Cancel')}</button>
+    </Sheet>
+  )
+}
+
+function Warnings({ band, kinds }: { band: PhoneBand; kinds: Warning[] }) {
+  const [open, setOpen] = useState<Warning | null>(null)
+  const now = band.warnings ?? WARNINGS
+  const save = (p: Partial<BandWarnings>) => { setOpen(null); saveWarnings({ ...now, ...p }) }
+  const clock = (m: number) => clockText({ hour: Math.floor(m / 60), minute: m % 60 })
+  const sub = (k: Warning) => (k === 'still' ? t('{time}, from {a} to {b}', { time: everyText(now.still.every), a: clock(now.still.from), b: clock(now.still.to) })
+    : now[k].on && band.off?.includes('hr') ? t('Turn the heart rate on, above: without it, it cannot warn')
+      : k === 'high' ? t('Above {n} bpm', { n: now[k].bpm }) : t('Below {n} bpm', { n: now[k].bpm }))
+  return (
+    <Group title={t('Warnings')} foot={band.warningsPending ? t('Not on the band yet: they go to it as soon as it is near.')
+      : t('The band vibrates, with the phone off too. For the heart rate it goes by what it measures every ten minutes, sport included.')}>
+      {kinds.map(k => {
+        const on = now[k].on, I = k === 'still' ? Icon.walk : Icon.pulse
+        return (
+          <Row key={k} icon={<I />} color={on ? (k === 'still' ? 'var(--d-activity)' : VITAL_COLORS.hr) : 'var(--label-3)'} plain
+            title={<button className="linklike plain-left row-name" onClick={() => setOpen(k)}>{t(WARNING_NAMES[k])}</button>} sub={sub(k)}
+            right={<label className="switch"><input type="checkbox" checked={on} aria-label={t(WARNING_NAMES[k])} onChange={e => save({ [k]: { ...now[k], on: e.target.checked } })} /><span /></label>} />
+        )
+      })}
+      {open === 'still' && <StillSheet still={now.still} onClose={() => setOpen(null)} onSave={still => save({ still })} />}
+      {(open === 'high' || open === 'low') && <RateSheet kind={open} bpm={now[open].bpm} onClose={() => setOpen(null)} onSave={bpm => save({ [open]: { on: true, bpm } })} />}
+    </Group>
+  )
+}
+
 function Details({ band }: { band: PhoneBand }) {
   const state = useBand()
   const [forgetting, setForgetting] = useState(false)
@@ -170,6 +238,7 @@ function Details({ band }: { band: PhoneBand }) {
           })}
         </Group>
       )}
+      {!!model?.warns?.length && <Warnings band={band} kinds={model.warns} />}
       {!!model?.alarms && <Alarms band={band} room={model.alarms} />}
       <Group>
         <Row icon={<Icon.bluetooth />} title={t('Diagnostics')} href={linkTo('/you/band/nearby')} />

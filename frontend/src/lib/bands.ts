@@ -4,7 +4,7 @@
 import { useSyncExternalStore } from 'react'
 import { ApiError, kv, localApi, serverApi } from '../api.ts'
 import { BandError, createLink, type BandLink, type Heard } from '../../../core/bands/link.ts'
-import { keepClocks, type BandAlarm, type BandContext } from '../../../core/bands/driver.ts'
+import { keepClocks, type BandAlarm, type BandContext, type BandWarnings } from '../../../core/bands/driver.ts'
 import { recognise, speaks, type Known } from '../../../core/bands/index.ts'
 import { readBand, type BandSink } from '../../../core/bands/read.ts'
 import { bytesHex, hexBytes } from '../../../core/gatt.ts'
@@ -145,14 +145,32 @@ let wantFind = false
 let lastTry = 0
 
 /** Something the person changed is still to be told to the band. */
-const pending = (band: PhoneBand | null) => !!band && (band.alarmsPending || !!band.offPending?.length)
+const pending = (band: PhoneBand | null) => !!band && (band.alarmsPending || !!band.warningsPending || !!band.offPending?.length)
 
 /** What was asked for from the screens meanwhile, done between one question and the next. */
 function extras(link: BandLink, { driver, model }: Known, address: string) {
-  let refused = '', unsaid = ''
+  let unsaid = ''
+  /** [now], what the person has changed, told to the band; [taken], it says it has it. Not taken, it stays pending until the next time: the rest can still be read. */
+  const teller = <T>(now: (band: PhoneBand) => T | false | undefined, send: (link: BandLink, x: T) => Promise<void>, taken: Partial<PhoneBand>) => {
+    let refused = ''
+    const what = () => { const band = phoneSettings().band; return band?.address === address && now(band) }
+    return async () => {
+      const x = what(), told = JSON.stringify(x)
+      if (!x || told === refused) return
+      try { await send(link, x) } catch (e) {
+        if (!(e instanceof BandError) || e.code === 'disconnected') throw e
+        refused = told
+        return
+      }
+      // Changed again while it was being sent: still pending
+      if (JSON.stringify(what()) === told) patch(address, taken)
+    }
+  }
+  const alarms = teller(b => b.alarmsPending && b.alarms, async (l, x) => driver.setAlarms!(l, x), { alarmsPending: false })
+  const warnings = teller(b => b.warningsPending && b.warnings, async (l, x) => driver.setWarnings!(l, x), { warningsPending: false })
   return async () => {
     if (wantFind && driver.find) { wantFind = false; await driver.find(link) }
-    let band = phoneSettings().band
+    const band = phoneSettings().band
     if (band?.address === address && band.offPending?.length && driver.automatic) {
       const off = band.off ?? [], asked = band.offPending
       if (JSON.stringify(off) !== unsaid) {
@@ -160,19 +178,9 @@ function extras(link: BandLink, { driver, model }: Known, address: string) {
         // Changed again meanwhile: told the next time round
         if (JSON.stringify(phoneSettings().band?.off ?? []) === JSON.stringify(off)) { patch(address, { offPending: not }); if (not.length) unsaid = JSON.stringify(off) }
       }
-      band = phoneSettings().band
     }
-    if (band?.address !== address || !band.alarmsPending || !driver.setAlarms) return
-    const told = JSON.stringify(band.alarms)
-    if (told === refused) return
-    try { await driver.setAlarms(link, band.alarms) } catch (e) {
-      // Not taken: they stay pending until the next time. The rest can still be read
-      if (!(e instanceof BandError) || e.code === 'disconnected') throw e
-      refused = told
-      return
-    }
-    // Changed again while they were being sent: still pending
-    if (JSON.stringify(phoneSettings().band?.alarms) === told) patch(address, { alarmsPending: false })
+    if (driver.setWarnings) await warnings()
+    if (driver.setAlarms) await alarms()
   }
 }
 
@@ -192,6 +200,7 @@ async function session(start: PhoneBand, isNew: boolean) {
     }
     patch(c.address, { lastRead: Date.now() })
     if (phoneSettings().band?.alarmsPending) throw new Error('alarms-not-taken')
+    if (phoneSettings().band?.warningsPending) throw new Error('warnings-not-taken')
     if (phoneSettings().band?.offPending?.length) throw new Error('off-not-taken')
   } finally {
     await c.close()
@@ -203,7 +212,7 @@ async function session(start: PhoneBand, isNew: boolean) {
 async function readAs(way: Known, link: BandLink, address: string, start: PhoneBand, isNew: boolean) {
   const { driver, model } = way
   const now = Date.now()
-  const ctx: BandContext = { now, tz: tz(), model, clocks: start.clocks, since: w => start.until[w] ?? 0, off: phoneSettings().band?.off ?? [] }
+  const ctx: BandContext = { now, tz: tz(), model, clocks: start.clocks, since: w => start.until[w] ?? 0, off: phoneSettings().band?.off ?? [], warnings: phoneSettings().band?.warnings }
   const info = await driver.setup(link, ctx)
   // A new band is kept from here on: it has answered as one of its kind
   if (isNew) setPhoneSettings({ band: { ...start, address } })
@@ -347,6 +356,13 @@ export function saveAlarms(alarms: BandAlarm[]) {
   const band = phoneSettings().band
   if (!band) return
   patch(band.address, { alarms, alarmsPending: true })
+  return readNow()
+}
+
+export function saveWarnings(warnings: BandWarnings) {
+  const band = phoneSettings().band
+  if (!band) return
+  patch(band.address, { warnings, warningsPending: true })
   return readNow()
 }
 

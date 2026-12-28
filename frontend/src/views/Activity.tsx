@@ -7,6 +7,7 @@ import { api, type Session, type Sport } from '../api.ts'
 import { lang, num, t, tn } from '../i18n.ts'
 import { Icon } from '../components/icons.tsx'
 import { Card, Chips, Empty, Row, Screen, Sheet, Spinner, Tile, useData } from '../components/ui.tsx'
+import { DaySteps } from '../components/DaySteps.tsx'
 import { TrendChart } from '../components/TrendChart.tsx'
 import { useRange } from './History.tsx'
 import { whenText } from '../lib/describe.ts'
@@ -125,29 +126,32 @@ export function Activity() {
           text={isNative ? t('Turn on Health Connect in You and allow activity: the workouts of openGym, openRunning, your watch and other apps come in, with your steps.')
             : t('They come from the phone app, through Health Connect: openGym, openRunning, your watch and other apps.')} />
       )}
-      {w && (w.sessions > 0 || w.steps !== null) && (
-        <Card className="appear">
-          <div className="card-head"><span className="kicker">{t('Last 7 days')}</span></div>
-          <div className="row3">
-            <Tile label={t('Sessions')} value={w.sessions} />
-            <Tile label={t('Time')} value={durationText(w.minutes * 60_000)} />
-            {w.steps !== null ? <Tile label={t('Steps a day')} value={num(w.steps)} /> : <Tile label={t('Active energy')} value={num(w.kcal)} unit="kcal" />}
-          </div>
-          {(w.activeKcal !== null || w.totalKcal !== null) && (
-            <div className="row2" style={{ marginTop: 8 }}>
-              <Tile label={t('Active a day')} value={w.activeKcal !== null ? num(w.activeKcal) : '—'} unit="kcal" />
-              <Tile label={t('Total a day')} value={w.totalKcal !== null ? (w.totalEstimated ? '≈ ' : '') + num(w.totalKcal) : '—'} unit="kcal" />
+      <div className="column">
+        {w && (w.sessions > 0 || w.steps !== null) && (
+          <Card className="appear">
+            <div className="card-head"><span className="kicker">{t('Last 7 days')}</span></div>
+            <div className="row3">
+              <Tile label={t('Sessions')} value={w.sessions} />
+              <Tile label={t('Time')} value={durationText(w.minutes * 60_000)} />
+              {w.steps !== null ? <Tile label={t('Steps a day')} value={num(w.steps)} /> : <Tile label={t('Active energy')} value={num(w.kcal)} unit="kcal" />}
             </div>
-          )}
-          {w.bySport.length > 0 && (
-            <div className="sport-split">
-              {w.bySport.map(b => (
-                <span key={b.sport} className="small"><i style={{ background: SPORT_COLORS[b.sport] }} />{t(SPORT_NAMES[b.sport])} <span className="muted num">{durationText(b.minutes * 60_000)}</span></span>
-              ))}
-            </div>
-          )}
-        </Card>
-      )}
+            {(w.activeKcal !== null || w.totalKcal !== null) && (
+              <div className="row2" style={{ marginTop: 8 }}>
+                <Tile label={t('Active a day')} value={w.activeKcal !== null ? num(w.activeKcal) : '—'} unit="kcal" />
+                <Tile label={t('Total a day')} value={w.totalKcal !== null ? (w.totalEstimated ? '≈ ' : '') + num(w.totalKcal) : '—'} unit="kcal" />
+              </div>
+            )}
+            {w.bySport.length > 0 && (
+              <div className="sport-split">
+                {w.bySport.map(b => (
+                  <span key={b.sport} className="small"><i style={{ background: SPORT_COLORS[b.sport] }} />{t(SPORT_NAMES[b.sport])} <span className="muted num">{durationText(b.minutes * 60_000)}</span></span>
+                ))}
+              </div>
+            )}
+          </Card>
+        )}
+        <DaySteps to={localDay(to)} />
+      </div>
       <ActivityCalendar />
       {(!nothing || range !== '30') && chips}
       {energy.length > 1 && (

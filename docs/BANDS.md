@@ -51,6 +51,8 @@ it reads, what it measures when asked to, how many alarms it keeps and whether i
      takes longer to hand over what it measured).
    - `automatic`, if what it measures by itself (the model's `byItself`) can be turned off: `setup` does it too, and it answers
      what the band did not confirm.
+   - `setWarnings`, if it can warn of something by itself (the model's `warns`): having been still, a heart rate above or below a
+     figure. All off until the person turns them on.
    - `setAlarms` and `find`, if it can; and `measure`, one of the model's `measures` (with the seconds each takes: the screen
      shows how far it is) there and then: it tells each value as it comes, until the band ends or it is told to stop, and
      leaves the band measuring by itself as it was.
@@ -79,6 +81,13 @@ Things to know:
 - **What the H59 Ultra does not have**, by its own lists: a temperature sensor, an ECG, blood sugar, and blood pressure by itself (GloryFit
   has an order for that, `ce 03`, only for bands that say they can: this one does not, so it is not sent one). With each stress it
   sends a mood and a tiredness, always the same in the one tried: not kept.
+- **What the H59 Ultra warns of.** Not having moved: `d3 <on> <every, in minutes> 02 03 01 00 <from h> <m> <to h> <m> 00`, and it answers
+  `d3 01` or `d3 00`. A high or low heart rate goes with who wears it (`a9`, bytes 11 and 18), so it is said on every connection. Both
+  come from what its maker's app sends; when it goes off on a real one is still to be seen. Reminders to drink it does not have.
+- **Walking and running.** Each hour of steps (`b2`) brings what was run and what was walked: the minute it began, the one it
+  ended, how many minutes and how many steps (`walk_min`, `run_min`). A few steps here and there are no minute.
+- **It does not notice a workout.** The H59 Ultra records one (heart rate and steps) only when a phone tells it to begin and to end: `fd 11
+  <sport> <minutes between two heart rates>`, `fd 00 …`, and `fd fa` hands them over. openHealth does not do it.
 - **It talks without being asked.** Match each answer by its command, not by its turn.
 - **Its button may say nothing.** The H59 Ultra's sends nothing pressed once, twice or three times: it only lights up its LED. With
   the maker's camera mode open (`c4 01`; `c4 03` closes it) each press sends `c4 02`, but so does a shake of the wrist, so it is

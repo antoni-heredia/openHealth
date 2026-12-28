@@ -21,6 +21,9 @@ release's notes say what its betas brought too.
 - The web on a computer: the sections at the side, the cards across the width and the lists in two columns.
 - The phone's back button closes a sheet instead of leaving the screen.
 - Health no longer lists skin temperature among what is still to come: only some rings measure it, and it shows when one does.
+- The band warns by vibrating, without the phone, when it is asked to (H59 Ultra): too long without moving, a high heart rate and a
+  low one, each with its own figures, in the band's screen.
+- Activity shows each day's steps by the hour, as the band counted them, with the minutes walking and running.
 
 ## 0.4.0-beta.9 — 2026-12-28
 
