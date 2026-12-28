@@ -69,6 +69,10 @@ Things to know:
   before some 20 seconds (50 for the variability), that it has none. It does not even listen to the order for the heart
   rate while it is measuring the whole day's: that is turned off first, and on again after.
 - **It talks without being asked.** Match each answer by its command, not by its turn.
+- **Its button may say nothing.** The H59 Ultra's sends nothing pressed once, twice or three times: it only lights up its LED. With
+  the maker's camera mode open (`c4 01`; `c4 03` closes it) each press sends `c4 02`, but so does a shake of the wrist, so it is
+  no good for telling the app something. Once, after a burst of quick presses in that mode, it sent `d1 0a`, which GloryFit takes as
+  "find my phone"; which presses it takes is not known.
 - **It may go away half way.** What had come of an answer is in the `BandError` (`got`): `gloryfit.ts` saves it.
 - **One connection at a time.** With its maker's app connected, the band does not even show up.
 - **What is not kept**: blood pressure without a cuff and blood sugar, which some of them claim to measure. The wrist does not
