@@ -40,18 +40,24 @@ function dateTime(b: Uint8Array, i: number): DeviceTime | null {
   return t
 }
 
+const zoneFormats = new Map<string, Intl.DateTimeFormat>()
+
+/** How far [tz] is from UTC at that moment, in ms. */
+export function zoneOffset(ms: number, tz: string): number {
+  let f = zoneFormats.get(tz)
+  if (!f) {
+    f = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' })
+    zoneFormats.set(tz, f)
+  }
+  const p = Object.fromEntries(f.formatToParts(ms).map(x => [x.type, x.value]))
+  return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - Math.floor(ms / 1000) * 1000
+}
+
 /** The device's clock as epoch milliseconds, reading it as local time in [tz] (devices keep no zone). */
 export function deviceTimeToMs(t: DeviceTime, tz: string): number {
   const asUtc = Date.UTC(t.year, t.month - 1, t.day, t.hour, t.minute, t.second)
-  // The zone's offset at that moment, found with Intl (two passes settle the change of hour)
-  const offset = (ms: number) => {
-    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' })
-      .formatToParts(ms).map(x => [x.type, x.value]))
-    return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - ms
-  }
-  let ms = asUtc - offset(asUtc)
-  ms = asUtc - offset(ms)
-  return ms
+  // The zone's offset at that moment (two passes settle the change of hour)
+  return asUtc - zoneOffset(asUtc - zoneOffset(asUtc, tz), tz)
 }
 
 export interface BpReading {

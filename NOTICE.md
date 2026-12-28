@@ -17,6 +17,12 @@ The body-composition formulas of Xiaomi's scales (`core/body.ts`) follow openSca
 of the scales' advertisements (`core/xiaomi.ts`) its BluetoothMiScale2.java: [openScale](https://github.com/oliexdev/openScale),
 Copyright (C) openScale contributors, GPL-3.0-or-later, which may be combined with AGPL-3.0 code (section 13 of each).
 
+## Gadgetbridge
+
+How the Yawell bands and rings talk (`core/bands/yawell.ts`: the H59 band and the Colmi and Yawell rings) is ported from
+[Gadgetbridge](https://codeberg.org/Freeyourgadget/Gadgetbridge), Copyright (C) 2024-2026 Arjan Schrijver, Thomas Kuehne,
+José Rebelo and the Gadgetbridge contributors, AGPL-3.0-or-later.
+
 ## MuscleMap
 
 The body outline of the body-composition figure (`frontend/src/lib/bodyOutline.ts`) is the front view of
