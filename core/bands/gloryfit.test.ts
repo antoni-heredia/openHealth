@@ -1,0 +1,151 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { CurveInput } from '../curves.ts'
+import { hexBytes } from '../gatt.ts'
+import { sleepStats, type SleepInput } from '../sleep.ts'
+import { bandClock, type BandContext, type What } from './driver.ts'
+import { FakeH59, type FakeOptions } from './fake.ts'
+import { FakeUltra } from './fakeUltra.ts'
+import { alarmBytes, GLORY, gloryfit, parseHours, parseNights, parseTens, SAY } from './gloryfit.ts'
+import { recognise, speaks } from './index.ts'
+import { BandError, createLink } from './link.ts'
+import { readBand } from './read.ts'
+
+const TZ = 'Europe/Madrid'
+// 29 December 2026, 9:20 in Madrid
+const NOW = Date.UTC(2026, 11, 29, 8, 20)
+const ctx = (o: Partial<BandContext> = {}): BandContext => ({ now: NOW, tz: TZ, model: gloryfit.models[0], clocks: [], since: () => 0, ...o })
+const local = (ms: number) => new Date(ms).toLocaleString('sv-SE', { timeZone: TZ }).slice(0, 16)
+const clock = bandClock(ctx())
+const said = (p: [number, number][]) => p.map(([m, v]) => `${local(m * 60_000)} ${v}`)
+
+function connect(o: Partial<FakeOptions> = {}) {
+  const band = new FakeUltra({ now: () => NOW, ...o })
+  const c = createLink(band, { pause: async () => {} })
+  band.listen(c.heard)
+  return { band, ...c }
+}
+function sink() {
+  const curves: CurveInput[] = [], sleeps: SleepInput[] = [], read: Record<string, number> = {}
+  return {
+    curves, sleeps, read,
+    save: { async curve(c: CurveInput) { curves.push(c) }, async sleeps(s: SleepInput[]) { sleeps.push(...s) }, async read(w: What, upTo: number) { read[w] = upTo } },
+    of: (m: string) => curves.filter(c => c.metric === m).flatMap(c => c.points),
+  }
+}
+
+// The two packets Gadgetbridge's code quotes from a real one, with the hours it reads in them
+test('heart rate and oxygen: two hours, a value every ten minutes, the last one on the hour', () => {
+  const hr = said(parseTens([hexBytes('f707e90703083030315c2f2f2e2f2f353331')], 1, false, clock))
+  assert.equal(hr.length, 12)
+  assert.equal(hr[0], '2025-07-03 06:10 48')
+  assert.ok(['2025-07-03 07:00 47', '2025-07-03 07:20 47', '2025-07-03 07:40 53', '2025-07-03 08:00 49'].every(x => hr.includes(x)), hr.join())
+  assert.deepEqual(said(parseTens([hexBytes('34fa07e907030400ffff60ffff61ffff61ffff60')], 2, true, clock)),
+    ['2025-07-03 02:30 96', '2025-07-03 03:00 97', '2025-07-03 03:30 97', '2025-07-03 04:00 96'])
+  // Midnight's: the last of it is the new day, the rest the evening before
+  const night = said(parseTens([hexBytes('f707ea0c1d00' + '3c'.repeat(12))], 1, false, clock))
+  assert.deepEqual([night[0], night[11]], ['2026-12-28 22:10 60', '2026-12-29 00:00 60'])
+  // Cut, or a date that is none
+  assert.deepEqual(parseTens([hexBytes('f707ea'), hexBytes('f707ea0d1d083c3c')], 1, false, clock), [])
+})
+
+test('steps, by the hour', () => {
+  assert.deepEqual(said(parseHours([hexBytes('b207ea0c1c0d0539000000000000003b090539'), hexBytes('b207ea0c1c0e0000')], clock)), ['2026-12-28 13:00 1337'])
+})
+
+const stage = (h: number, m: number, s: number, minutes: number) => [h, m, s, 1, minutes >> 8, minutes & 0xff]
+const head = (d: number, n: number) => Uint8Array.of(SAY.sleep, 1, 7, 0xea, 12, d, n)
+const shown = (s: ReturnType<typeof parseNights>) => s.map(x => [local(x.start), local(x.end), x.stages.map(([m, k]) => `${k} ${m}`).join(', ')])
+
+test('a night in two pieces, that began the evening before', () => {
+  const s = parseNights([head(29, 5), Uint8Array.of(SAY.stages, ...stage(23, 25, 2, 20), ...stage(23, 45, 1, 60)),
+    Uint8Array.of(SAY.stages, ...stage(0, 45, 4, 15), ...stage(1, 0, 3, 5), ...stage(1, 5, 2, 300)), Uint8Array.of(SAY.sleep, 2)], clock)
+  assert.deepEqual(shown(s), [['2026-12-28 23:25', '2026-12-29 06:05', 'light 20, deep 60, rem 15, awake 5, light 300']])
+})
+
+test('one that began after midnight; a nap in the same list and one of its own; gaps, and stages one over the other', () => {
+  assert.deepEqual(shown(parseNights([head(28, 4), Uint8Array.of(SAY.stages, ...stage(0, 30, 2, 60), ...stage(1, 40, 1, 60), ...stage(2, 30, 9, 30), ...stage(16, 0, 2, 25))], clock)), [
+    ['2026-12-28 00:30', '2026-12-28 03:00', 'light 60, awake 10, deep 50, asleep 30'], ['2026-12-28 16:00', '2026-12-28 16:25', 'light 25']])
+  assert.deepEqual(shown(parseNights([head(28, 1), Uint8Array.of(SAY.stages, ...stage(15, 0, 2, 40))], clock)), [['2026-12-28 15:00', '2026-12-28 15:40', 'light 40']])
+  // The echo of the question, a night without stages, stages of no night
+  assert.deepEqual(parseNights([Uint8Array.of(SAY.stages, ...stage(1, 0, 2, 9)), Uint8Array.of(SAY.sleep, 1), head(28, 0)], clock), [])
+})
+
+test('setting it up: its clock and what it measures by itself', async () => {
+  const { band, link } = connect()
+  assert.equal(await gloryfit.answers(link), true)
+  assert.deepEqual(await gloryfit.setup(link, ctx()), { battery: 82, charging: false, firmware: 'RB396L73AV001150' })
+  assert.equal(new Date(band.wall()).toISOString().slice(0, 16), '2026-12-29T09:20')
+  assert.deepEqual([band.heartRate, band.spo2], [true, 10])
+})
+
+test('a whole read, and again', async () => {
+  const { link } = connect()
+  await gloryfit.setup(link, ctx())
+  const a = sink()
+  await readBand(gloryfit, link, 'H59 Ultra', ctx(), a.save)
+  assert.deepEqual(Object.keys(a.read).sort(), ['hr', 'sleep', 'spo2', 'steps'])
+  assert.equal(a.sleeps.length, 8)
+  const night = a.sleeps.find(x => local(x.end).startsWith('2026-12-29'))!
+  const st = sleepStats(night as never)
+  assert.ok(st.asleep > 400 && st.deep > 60 && st.rem > 60, JSON.stringify(st))
+  assert.ok(a.curves.every(c => c.points.every(p => p[0] * 60_000 <= NOW)))
+  // The whole of yesterday every ten minutes, and nothing of what it measured while being read
+  assert.equal(a.of('hr').filter(p => local(p[0] * 60_000).startsWith('2026-12-28')).length, 24 * 6)
+  assert.ok(a.of('spo2').length > 700)
+  const steps = a.of('steps').filter(p => local(p[0] * 60_000).startsWith('2026-12-28')).reduce((n, p) => n + p[1], 0)
+  assert.ok(steps > 9000, String(steps))
+  // Hours it had not handed over yet the last time are not missed: a day back is read again, not the week
+  const b = sink()
+  await readBand(gloryfit, link, 'H59 Ultra', ctx({ since: w => a.read[w] ?? 0 }), b.save)
+  assert.ok(b.of('hr').length > 100 && b.of('hr').length < 200, String(b.of('hr').length))
+  assert.equal(b.sleeps.length, 1)
+})
+
+test('it goes away half way through an answer: what had come is kept, and read again later', async () => {
+  const c = connect()
+  const tell = c.heard
+  let n = 0
+  c.band.listen((ch, b) => { if (b[0] === SAY.heartRate && ++n > 20) { c.gone(); return } tell(ch, b) })
+  const s = sink()
+  await assert.rejects(readBand(gloryfit, c.link, 'H59 Ultra', ctx(), s.save), (e: unknown) => e instanceof BandError && e.code === 'disconnected')
+  assert.equal(s.sleeps.length, 8)
+  assert.ok(s.of('hr').length > 100)
+  assert.deepEqual(Object.keys(s.read), ['sleep'])
+})
+
+test('its three alarms, and finding it', async () => {
+  // Monday to Friday 7:30, as Gadgetbridge writes it
+  assert.deepEqual([...alarmBytes(1, { hour: 7, minute: 30, days: [0, 1, 2, 3, 4], on: true })], [0xab, 0b0111110, 7, 30, 2, 10, 2, 0, 1])
+  const { band, link } = connect()
+  await gloryfit.setAlarms!(link, [{ hour: 7, minute: 30, days: [0], on: true }, { hour: 9, minute: 0, days: [5, 6], on: false }])
+  assert.deepEqual(band.alarms, [[0xab, 2, 7, 30, 2, 10, 2, 0, 1], [0xab, 0b1000001, 9, 0, 0, 0, 0, 0, 2], [0xab, 0, 0, 0, 0, 0, 0, 0, 3]])
+  await gloryfit.find!(link)
+  assert.equal(band.buzzes, 3)
+})
+
+// Two bands are sold as the same one: the name does not say which way it talks, the band does
+test('a band called H59 Ultra: QWatch Pro first, GloryFit if not', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const tryOn = async (band: FakeH59 | FakeUltra, channels = band.channels.flatMap(s => s.chars)) => {
+    const c = createLink({ read: x => band.read(x), write: async (ch, b) => { await band.write(ch, b).catch(() => {}) } }, { pause: async () => {} })
+    const notes: string[] = [], heard = new Set<string>()
+    band.listen((ch, b) => { if (heard.has(ch)) c.heard(ch, b) })
+    let r: Awaited<ReturnType<typeof speaks>> | undefined
+    speaks(recognise('H59 Ultra'), new Set(channels), async ch => { heard.add(ch) }, c.link, x => notes.push(x)).then(x => { r = x })
+    while (r === undefined) { await new Promise(f => setImmediate(f)); t.mock.timers.tick(1000) }
+    return { r: typeof r === 'string' ? r : r.driver.id, notes }
+  }
+  const now = () => NOW
+  assert.equal((await tryOn(new FakeH59({ now }))).r, 'yawell')
+  const ultra = await tryOn(new FakeUltra({ now }))
+  assert.equal(ultra.r, 'gloryfit')
+  assert.match(ultra.notes[0], /QWatch Pro.*does not have its channels/)
+  // The channels of both, but it only answers in one
+  const both = [...new FakeH59({ now }).channels, ...new FakeUltra({ now }).channels].flatMap(s => s.chars)
+  const quiet = await tryOn(new FakeUltra({ now }), both)
+  assert.equal(quiet.r, 'gloryfit')
+  assert.match(quiet.notes[0], /does not answer/)
+  assert.equal((await tryOn(new FakeUltra({ now, silent: [SAY.battery] }))).r, 'silent')
+  assert.equal((await tryOn(new FakeUltra({ now }), [GLORY.write])).r, 'no-channels')
+})

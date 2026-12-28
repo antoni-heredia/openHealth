@@ -4,8 +4,8 @@
 import { useSyncExternalStore } from 'react'
 import { ApiError, kv, localApi, serverApi } from '../api.ts'
 import { BandError, createLink, type BandLink, type Heard } from '../../../core/bands/link.ts'
-import { keepClocks, type BandAlarm, type BandContext, type BandDriver, type BandModel } from '../../../core/bands/driver.ts'
-import { recognise } from '../../../core/bands/index.ts'
+import { keepClocks, type BandAlarm, type BandContext, type BandDriver } from '../../../core/bands/driver.ts'
+import { recognise, speaks, type Known } from '../../../core/bands/index.ts'
 import { readBand, type BandSink } from '../../../core/bands/read.ts'
 import { bytesHex, hexBytes } from '../../../core/gatt.ts'
 import type { CurveInput } from '../../../core/curves.ts'
@@ -39,11 +39,8 @@ function patch(address: string, p: Partial<PhoneBand>) {
   if (band?.address === address) { setPhoneSettings({ band: { ...band, ...p } }); set({}) }
 }
 
-/** The model of a band by its name, and its driver. */
-export function modelOf(name: string): { driver: BandDriver; model: BandModel } | null {
-  const r = recognise(name)
-  return r?.driver ? r : null
-}
+/** The model of a band and its driver: the one it answered to or, before that, the first it may be. */
+export const modelOf = (band: { name: string; driver?: string }): Known | null => recognise(band.name, band.driver)[0] ?? null
 
 // ---------- Saving: the phone itself, or the server (kept until it takes it) ----------
 
@@ -82,6 +79,8 @@ async function flush() {
 
 /** The last conversation, for the diagnostics (views/Band.tsx): only in memory, gone when the app closes. */
 let talk: Heard[] = []
+/** What goes before it: which band, its channels and what was tried. */
+let about: string[] = []
 const MAX_TALK = 5000
 
 const codeOf = (e: unknown) => (e as { code?: string }).code ?? (e as Error)?.message ?? 'failed'
@@ -112,8 +111,9 @@ async function reach(band: { address: string; name: string }): Promise<Connected
   return Gatt.connect({ address, seconds: 15 })
 }
 
-async function open(band: { address: string; name: string }, driver: BandDriver) {
+async function open(band: { address: string; name: string; driver?: string }) {
   talk = []
+  about = [band.name]
   const c = createLink({
     write: (char, bytes) => Gatt.write({ char, data: bytesHex(bytes) }),
     read: async char => hexBytes((await Gatt.read({ char })).data),
@@ -126,9 +126,10 @@ async function open(band: { address: string; name: string }, driver: BandDriver)
   try {
     const r = await reach(band)
     const chars = new Set(r.services.flatMap(s => s.chars))
-    if (!driver.notify.every(x => chars.has(x))) throw new Error('not-this-band')
-    for (const char of driver.notify) await Gatt.subscribe({ char })
-    return { link: c.link, address: r.address, close }
+    about.push(`mtu ${r.mtu}`, ...r.services.map(s => `service ${s.uuid}: ${s.chars.join(' ')}`))
+    const way = await speaks(recognise(band.name, band.driver), chars, char => Gatt.subscribe({ char }), c.link, x => about.push(x))
+    if (typeof way === 'string') throw new Error(way === 'silent' ? 'silent' : 'not-this-band')
+    return { ...way, link: c.link, address: r.address, close }
   } catch (e) { await close(); throw e }
 }
 
@@ -159,11 +160,10 @@ function extras(link: BandLink, driver: BandDriver, address: string) {
 }
 
 async function session(start: PhoneBand, isNew: boolean) {
-  const known = modelOf(start.name)
-  if (!known) throw new Error('not-this-band')
-  const { driver, model } = known
+  if (!modelOf(start)) throw new Error('not-this-band')
   set({ phase: 'connecting' })
-  const c = await open(start, driver)
+  const c = await open(start)
+  const { driver, model } = c
   try {
     set({ phase: 'reading' })
     const now = Date.now()
@@ -172,7 +172,7 @@ async function session(start: PhoneBand, isNew: boolean) {
     // A new band is kept from here on: it has answered as one of its kind
     if (isNew) setPhoneSettings({ band: { ...start, address: c.address } })
     else if (c.address !== start.address && phoneSettings().band?.address === start.address) setPhoneSettings({ band: { ...phoneSettings().band!, address: c.address } })
-    patch(c.address, { clocks: keepClocks(start.clocks, { at: now, tz: ctx.tz }), battery: info.battery, charging: info.charging, firmware: info.firmware ?? start.firmware })
+    patch(c.address, { driver: driver.id, clocks: keepClocks(start.clocks, { at: now, tz: ctx.tz }), battery: info.battery, charging: info.charging, firmware: info.firmware ?? start.firmware })
     const between = extras(c.link, driver, c.address)
     await between()
     const save: BandSink = {
@@ -265,10 +265,12 @@ export async function forgetBand(data: boolean) {
 
 // ---------- Diagnostics: what a band nobody has tried needs (docs/BANDS.md) ----------
 
+/** How many packets went by in the last conversation; null when there has been none. */
+export const talkSize = () => (about.length ? talk.length : null)
+
 /** The last conversation as text: one line per packet, "09:41:07.120 > 6e400002… 0300…". It holds what the band measured. */
 export function talkText(): string {
-  const band = phoneSettings().band
-  const head = [`openHealth · ${band ? `${band.name} · ${band.firmware ?? '?'}` : 'no band'}${state.problem ? ` · ${state.problem}` : ''}`]
+  const head = [`openHealth · ${phoneSettings().band?.firmware ?? '?'}${state.problem ? ` · ${state.problem}` : ''}`, ...about]
   return [...head, ...talk.map(h => `${new Date(h.at).toISOString().slice(11, 23)} ${h.way === 'out' ? '>' : '<'} ${h.char.slice(0, 8)} ${bytesHex(h.bytes)}`)].join('\n')
 }
 

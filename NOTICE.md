@@ -21,7 +21,8 @@ Copyright (C) openScale contributors, GPL-3.0-or-later, which may be combined wi
 
 How the Yawell bands and rings talk (`core/bands/yawell.ts`: the H59 band and the Colmi and Yawell rings) is ported from
 [Gadgetbridge](https://codeberg.org/Freeyourgadget/Gadgetbridge), Copyright (C) 2024-2026 Arjan Schrijver, Thomas Kuehne,
-José Rebelo and the Gadgetbridge contributors, AGPL-3.0-or-later.
+José Rebelo and the Gadgetbridge contributors, AGPL-3.0-or-later. So is GloryFit's (`core/bands/gloryfit.ts`), Copyright (C)
+2025-2026 José Rebelo and the Gadgetbridge contributors, with what its pull request #7666, by MPJ31, found of the H59 Ultra.
 
 ## MuscleMap
 

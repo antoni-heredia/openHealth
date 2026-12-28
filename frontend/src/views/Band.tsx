@@ -8,7 +8,7 @@ import { Icon } from '../components/icons.tsx'
 import { Card, Group, Row, Screen, Spinner, useData, useToast } from '../components/ui.tsx'
 import { kv } from '../api.ts'
 import { BAND_PROBLEMS } from '../lib/bandText.ts'
-import { addBand, findBand, forgetBand, lookAround, modelOf, readNow, saveAlarms, servicesOf, talkText, useBand } from '../lib/bands.ts'
+import { addBand, findBand, forgetBand, lookAround, modelOf, readNow, saveAlarms, servicesOf, talkSize, talkText, useBand } from '../lib/bands.ts'
 import { whenText } from '../lib/describe.ts'
 import { bluetoothReady, phoneSettings, type Connected, type Nearby, type PhoneBand } from '../lib/native.ts'
 import { recognise } from '../../../core/bands/index.ts'
@@ -49,7 +49,7 @@ function Search() {
   const { list, looking, problem, start, stop } = useNearby()
   const band = useBand()
   const [adding, setAdding] = useState(false)
-  const known = list.map(n => ({ n, r: recognise(n.name) })).filter(x => x.r !== null)
+  const known = list.flatMap(n => { const r = recognise(n.name)[0]; return r ? [{ n, label: r.model.label }] : [] })
   const add = async (n: Nearby) => { stop(); setAdding(true); await addBand(n); setAdding(false) }
   const busy = adding || band.phase !== 'idle'
   const wrong = problem ?? band.problem
@@ -57,9 +57,7 @@ function Search() {
     <>
       {busy ? band.phase === 'reading' ? <FirstRead /> : <Card><div className="small muted" style={{ textAlign: 'center' }}>{t('Connecting…')}</div><Spinner /></Card> : (
         <Group title={looking ? t('Looking for bands…') : t('Bands nearby')} foot={t('Close its maker’s app first (or remove the band from it): it talks to one app at a time.')}>
-          {known.map(({ n, r }) => r!.driver
-            ? <Row key={n.address} icon={<Icon.band />} color="var(--indigo)" title={r!.driver ? r!.model.label : n.name} sub={n.name} onClick={() => add(n)} />
-            : <Row key={n.address} plain icon={<Icon.band />} color="var(--label-3)" title={(r as { label: string }).label} sub={`${n.name} · ${t('openHealth does not read it yet')}`} />)}
+          {known.map(({ n, label }) => <Row key={n.address} icon={<Icon.band />} color="var(--indigo)" title={label} sub={n.name} onClick={() => add(n)} />)}
           {looking && !known.length && <div style={{ padding: 16 }}><Spinner /></div>}
           {!looking && !known.length && <Row plain title={t('None found')} />}
           {!looking && <Row icon={<Icon.repeat />} color="var(--blue)" title={t('Look again')} chevron={false} onClick={start} />}
@@ -130,7 +128,8 @@ function Details({ band }: { band: PhoneBand }) {
   const state = useBand()
   const [forgetting, setForgetting] = useState(false)
   const [toast, say] = useToast()
-  const model = modelOf(band.name)?.model
+  const known = modelOf(band)
+  const model = known?.model
   const waiting = useData(() => kv.keys('bandOutbox'), [state.news, state.phase])
   const busy = state.phase !== 'idle'
   const forget = async (data: boolean) => {
@@ -143,6 +142,7 @@ function Details({ band }: { band: PhoneBand }) {
       <Group>
         <Row plain title={t('Battery')} value={band.battery === null ? '—' : `${num(band.battery)} %${band.charging ? ` · ${t('charging')}` : ''}`} />
         <Row plain title={t('Last read')} value={band.lastRead ? whenText(band.lastRead) : '—'} />
+        {band.driver && <Row plain title={t('Speaks like')} value={known?.driver.app} />}
         <Row icon={<Icon.repeat />} color="var(--blue)" title={state.phase === 'connecting' ? t('Looking for the band…') : state.phase === 'reading' ? t('Reading the band…') : t('Read now')}
           chevron={false} onClick={busy ? undefined : () => readNow()} />
         {model?.finds && <Row icon={<Icon.vibrate />} color="var(--indigo)" title={t('Find it')} chevron={false} onClick={() => findBand()} />}
@@ -176,7 +176,7 @@ function Details({ band }: { band: PhoneBand }) {
 export function Band() {
   useBand()
   const band = phoneSettings().band
-  const model = band && modelOf(band.name)?.model
+  const model = band && modelOf(band)?.model
   return (
     <Screen title={band ? model?.label ?? band.name : t('Add a band')} subtitle={band ? [band.name, band.firmware].filter(Boolean).join(' · ') : undefined} back={() => navigate('/you')}>
       {band ? <Details band={band} /> : <Search />}
@@ -202,7 +202,7 @@ export function BandNearby() {
       ...(typeof s === 'string' ? [`  ${s}`] : (s ?? []).flatMap(x => [`  service ${x.uuid}`, ...x.chars.map(c => `    ${c}`)]))].join('\n')
   }
   const sorted = [...list].sort((a, b) => Number(!!b.name) - Number(!!a.name) || b.rssi - a.rssi)
-  const talk = talkText()
+  const packets = talkSize()
   return (
     <Screen title={t('Diagnostics')} back={() => navigate('/you/band')}>
       {problem && <Card><div className="error">{problemText(problem)}</div></Card>}
@@ -216,10 +216,10 @@ export function BandNearby() {
         {!looking && <Row icon={<Icon.repeat />} color="var(--blue)" title={t('Look again')} chevron={false} onClick={start} />}
         {sorted.length > 0 && <Row icon={<Icon.copy />} color="var(--indigo)" title={t('Copy the list')} chevron={false} onClick={() => copy(sorted.map(asText).join('\n\n'))} />}
       </Group>
-      {talk.includes('\n') && (
+      {packets !== null && (
         <Group title={t('The last conversation with the band')} foot={t('Every packet as it came. It holds what the band measured: share it only with someone you trust.')}>
-          <Row plain title={tn(talk.split('\n').length - 1, '{n} packet', '{n} packets')} />
-          <Row icon={<Icon.copy />} color="var(--indigo)" title={t('Copy it')} chevron={false} onClick={() => copy(talk)} />
+          <Row plain title={tn(packets, '{n} packet', '{n} packets')} />
+          <Row icon={<Icon.copy />} color="var(--indigo)" title={t('Copy it')} chevron={false} onClick={() => copy(talkText())} />
         </Group>
       )}
       {toast}

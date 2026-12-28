@@ -19,7 +19,7 @@ export interface BandSink {
 
 export async function readBand(driver: BandDriver, link: BandLink, device: string, ctx: BandContext, save: BandSink): Promise<{ points: number; sleeps: number }> {
   const n = { points: 0, sleeps: 0 }
-  const from = (what: What) => { const s = ctx.since(what); return s ? s - MARGIN : 0 }
+  const from = (what: What) => { const s = ctx.since(what); return s ? s - (driver.late ?? MARGIN) : 0 }
   for await (const d of driver.sync(link, ctx)) {
     if (d.kind === 'curve') {
       const [a, b] = [from(d.metric) / 60_000, ctx.now / 60_000]

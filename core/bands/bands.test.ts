@@ -41,16 +41,21 @@ function sink() {
 }
 
 test('which band is a Bluetooth name', () => {
-  const label = (n: string) => { const r = recognise(n); return r && (r.driver ? r.model.label : `not yet: ${r.label}`) }
+  const label = (n: string) => recognise(n)[0]?.model.label ?? null
   assert.equal(label('H59_1A2B'), 'H59')
   assert.equal(label('H59MAX_00FF'), 'H59')
-  assert.equal(label('H59 Ultra(ID-8D3F)'), 'not yet: H59 Ultra')
+  assert.equal(label('H59 Ultra'), 'H59 Ultra')
   assert.equal(label('R02_4F1C'), 'Colmi / Yawell')
   assert.equal(label('COLMI R12_4F1C'), 'Colmi / Yawell')
   assert.equal(label('MIBFS'), null)
   assert.equal(label(''), null)
-  const r09 = recognise('R09_4F1C')
-  assert.ok(r09?.driver && r09.model.reads.includes('temp') && r09.model.alarms === 0)
+  const r09 = recognise('R09_4F1C')[0]
+  assert.ok(r09.model.reads.includes('temp') && r09.model.alarms === 0)
+  // One name, two ways of talking: both to be tried, and the one it answered to first from then on
+  const ways = (n: string, spoke?: string) => recognise(n, spoke).map(w => w.driver.id)
+  assert.deepEqual(ways('H59 Ultra(ID-8D3F)'), ['yawell', 'gloryfit'])
+  assert.deepEqual(ways('H59 Ultra', 'gloryfit'), ['gloryfit', 'yawell'])
+  assert.deepEqual(ways('H59_1A2B'), ['yawell'])
 })
 
 test('the packets as Gadgetbridge writes them', () => {
@@ -243,7 +248,8 @@ test('another brand is one driver', async () => {
   const say = (o: object) => new TextEncoder().encode(JSON.stringify(o))
   const hear = (b: Uint8Array) => JSON.parse(new TextDecoder().decode(b))
   const other: BandDriver = {
-    id: 'other', notify: ['n'],
+    id: 'other', app: 'Other', notify: ['n'],
+    answers: async () => true,
     models: [{ name: /^OTHER/, label: 'Other', reads: ['hr', 'sleep'], alarms: 0, finds: false }],
     setup: async link => ({ battery: hear((await link.ask('w', say({ q: 'battery' }), { match: () => true }))[0]).pct, charging: false, firmware: null }),
     async *sync(link) {

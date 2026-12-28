@@ -37,6 +37,7 @@ export const BAND_PROBLEMS: Record<string, string> = {
   'scan-failed': 'Android did not let the search start. Wait half a minute and try again.',
   'not-found': 'The band was not found. Bring it near, check it has battery, and close its maker’s app: it talks to one app at a time.',
   'not-this-band': 'It has the name of a band openHealth reads, but it does not speak like one.',
+  silent: 'It connected, but it did not answer in any of the ways openHealth knows. Try again and, if it happens again, copy the conversation from Diagnostics.',
   timeout: 'The band did not answer. Bring it near, and close its maker’s app: it talks to one app at a time.',
   disconnected: 'The connection with the band was lost. What it had already given is saved.',
   'alarms-not-taken': 'The band did not confirm the alarms. Try again.',

@@ -217,7 +217,7 @@ function ThisPhone({ say }: { say: (s: string) => void }) {
       </Group>
       <Group title={t('Band')}>
         {p.band
-          ? <Row icon={<Icon.band />} color="var(--indigo)" title={modelOf(p.band.name)?.model.label ?? p.band.name} href={linkTo('/you/band')}
+          ? <Row icon={<Icon.band />} color="var(--indigo)" title={modelOf(p.band)?.model.label ?? p.band.name} href={linkTo('/you/band')}
             sub={p.band.lastRead ? t('Read {date}', { date: whenText(p.band.lastRead) }) : t('Not read yet')} value={p.band.battery !== null ? `${p.band.battery} %` : undefined} />
           : <Row icon={<Icon.band />} color="var(--indigo)" title={t('Add a band')} href={linkTo('/you/band')} />}
       </Group>

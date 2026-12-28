@@ -6,7 +6,7 @@ import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { FakeH59 } from '../core/bands/fake.ts'
-import { CHARS } from '../core/bands/yawell.ts'
+import { FakeUltra } from '../core/bands/fakeUltra.ts'
 import { bytesHex, hexBytes } from '../core/gatt.ts'
 
 const URL = process.env.OH_URL ?? 'http://localhost:8112'
@@ -49,12 +49,12 @@ async function open({ token = null, radio = {}, url = URL } = {}) {
   const page = await context.newPage()
   page.on('pageerror', e => failures.push(`page error: ${e.message}`))
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) failures.push(`console: ${m.text()}`) })
-  const world = { band: new FakeH59({ now: Date.now }), near: true, online: true, cutAfter: Infinity, connections: 0, ...radio }
+  const world = { band: new FakeH59({ now: Date.now }), near: true, online: true, cutAfter: Infinity, connections: 0, heard: new Set(), ...radio }
   const emit = (key, data) => page.evaluate(([k, d]) => window.__emit(k, d), [key, data]).catch(() => {})
   let connected = false
   // In order: as the phone's Bluetooth does
   let queue = Promise.resolve()
-  const tell = (char, bytes) => { if (connected) queue = queue.then(() => emit('Gatt.notify', { char, data: bytesHex(bytes) })) }
+  const tell = (char, bytes) => { if (connected && world.heard.has(char)) queue = queue.then(() => emit('Gatt.notify', { char, data: bytesHex(bytes) })) }
   const answer = {
     'Ble.status': () => ({ bluetooth: 'on' }), 'Ble.checkPermissions': () => ({ bluetooth: 'granted' }), 'Ble.requestPermissions': () => ({ bluetooth: 'granted' }),
     'Health.status': () => ({ available: 'yes', granted: false }), 'Update.info': () => ({ versionName: '99.0.0', versionCode: 99 }),
@@ -67,17 +67,17 @@ async function open({ token = null, radio = {}, url = URL } = {}) {
     'Gatt.scan'(o) {
       setTimeout(() => emit('Gatt.found', { address: 'AA:BB:CC:00:00:01', name: '', rssi: -81, services: [] }), 150)
       setTimeout(() => emit('Gatt.found', { address: 'AA:BB:CC:00:00:02', name: 'Televisor', rssi: -70, services: [] }), 200)
-      if (world.near) setTimeout(() => emit('Gatt.found', { address: 'AA:BB:CC:00:1A:2B', name: world.name ?? world.band.name, rssi: -52, services: [CHARS.write.replace('0002', '0001')] }), 400)
+      if (world.near) setTimeout(() => emit('Gatt.found', { address: 'AA:BB:CC:00:1A:2B', name: world.name ?? world.band.name, rssi: -52, services: [world.band.channels[0].uuid] }), 400)
       setTimeout(() => emit('Gatt.scanned', {}), Math.min(2500, o.seconds * 1000))
     },
     'Gatt.stopScan': () => {},
     async 'Gatt.connect'(o) {
       if (!world.near) { await new Promise(r => setTimeout(r, 300)); throw 'timeout' }
-      connected = true; world.connections++
-      return { address: o.address, name: world.band.name, mtu: 247, services: [{ uuid: CHARS.write.replace('0002', '0001'), chars: [CHARS.write, CHARS.notify] }, { uuid: 'de5bf728-d711-4e47-af26-65e3012a5dc7', chars: [CHARS.bigWrite, CHARS.bigNotify] }] }
+      connected = true; world.connections++; world.heard.clear()
+      return { address: o.address, name: world.band.name, mtu: 247, services: world.band.channels }
     },
     'Gatt.disconnect': async () => { if (connected) { connected = false; await emit('Gatt.gone', { status: -1 }) } },
-    'Gatt.subscribe': o => { if (o.char === CHARS.notify) world.band.listen(tell) },
+    'Gatt.subscribe': o => { world.heard.add(o.char); if (o.char === world.band.channels[0].chars[1]) world.band.listen(tell) },
     'Gatt.read': async o => ({ data: bytesHex(await world.band.read(o.char)) }),
     async 'Gatt.write'(o) {
       if (!connected) throw 'disconnected'
@@ -171,6 +171,44 @@ await step('opening the app again soon does not read it again; later it does, qu
   assert.equal(alone.world.connections, before + 1)
 })
 await alone.close()
+
+const ultra = await open({ radio: { band: new FakeUltra({ now: Date.now }) } })
+await step('one called H59 Ultra: not the way of QWatch Pro, GloryFit\'s', async () => {
+  await ultra.go('/you/band')
+  await row(ultra.page, 'H59 Ultra(ID-8D3F)').click()
+  const b = await ultra.read()
+  assert.deepEqual([b.driver, b.battery, b.firmware], ['gloryfit', 82, 'RB396L73AV001150'])
+  assert.equal(await ultra.waiting(), 0)
+  await ultra.shot('ultra-band')
+  for (const [path, name] of [['/', 'today'], ['/health', 'health'], ['/sleep', 'sleep'], ['/vitals/hr', 'hr'], ['/vitals/spo2', 'spo2'], ['/activity', 'activity']]) { await ultra.go(path); await ultra.page.waitForTimeout(400); await ultra.shot('ultra-' + name) }
+  await ultra.go('/you/band')
+  await row(ultra.page, 'Alarma nueva').click()
+  await ultra.page.getByRole('button', { name: 'Guardar' }).click()
+  for (let i = 0; i < 80 && ultra.world.band.alarms.length < 3; i++) await ultra.page.waitForTimeout(250)
+  assert.deepEqual(ultra.world.band.alarms[0], [0xab, 0b0111110, 7, 30, 2, 10, 2, 0, 1])
+  await ultra.page.waitForTimeout(4000)
+  await row(ultra.page, 'Buscarla').click()
+  for (let i = 0; i < 60 && ultra.world.band.buzzes < 3; i++) await ultra.page.waitForTimeout(250)
+  assert.equal(ultra.world.band.buzzes, 3)
+})
+await ultra.close()
+
+const mute = await open({ radio: { band: new FakeUltra({ now: Date.now, silent: [0xa1, 0xa2] }) } })
+await step('one that does not answer is not added, and what went by can be copied', async () => {
+  await mute.go('/you/band')
+  await row(mute.page, 'H59 Ultra(ID-8D3F)').click()
+  await mute.page.getByText('no contestó de ninguna de las formas').waitFor({ timeout: 20_000 })
+  assert.equal(await mute.settings() ?? null, null)
+  await mute.shot('mute')
+  await row(mute.page, 'Mi pulsera no está en la lista').click()
+  await row(mute.page, 'Copiarla').click()
+  const text = await mute.page.evaluate(() => navigator.clipboard.readText())
+  assert.match(text, /QWatch Pro.*does not have its channels/)
+  assert.match(text, /GloryFit: it has its channels but does not answer/)
+  assert.match(text, /service 000055ff/)
+  await mute.shot('mute-diagnostics')
+})
+await mute.close()
 
 const account = async (name, url = URL, invite = INVITE) => {
   const r = await fetch(url + '/api/register/password', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ handle: name, password: 'una frase larga de prueba', invite, device: true }) })

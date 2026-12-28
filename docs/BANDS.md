@@ -7,9 +7,12 @@ together and **how to add one**.
 |---|---|---|---|
 | H59 (sold as LIGE and others), H59 MAX | `H59_…`, `H59MAX_…` | QWatch Pro | written, waiting to be tried with a real one |
 | Colmi R02, R03, R06, R07, R09, R10, R12; Yawell R05, R10, R11, Y27 (rings) | `R02_…`, `COLMI R07_…`, `R05_XXXX`… | QRing | the same protocol; nobody has tried them |
-| H59 Ultra | `H59 Ultra(ID-XXXX)` | GloryFit | recognised by name, not read yet |
+| H59 Ultra (sold as the H59 too) | `H59 Ultra`, `H59 Ultra(ID-XXXX)` | GloryFit | written, waiting to be tried with a real one |
 
-Two bands that look the same may speak differently: **the Bluetooth name decides**, not the box or the advert.
+Two bands that look the same, sold with the same photo, may speak differently, and it cannot be changed: it is in the band.
+The Bluetooth name says which it may be (`recognise`), and when a name may be of two families the band itself decides on
+connecting (`speaks`): the first whose channels it has and that it answers to. The H59 Ultra is asked in QWatch Pro's way
+first, then in GloryFit's. Its screen says which it was ("Speaks like").
 
 ## Three layers
 
@@ -23,7 +26,8 @@ Two bands that look the same may speak differently: **the Bluetooth name decides
 
 `frontend/src/lib/bands.ts` ties them on the phone: it reads the band when the app opens (if the last read is older than ten
 minutes), keeps each piece on the phone until the server takes it, and sends the alarms when they changed. Not in the
-background: the H59 keeps about a week (a band that kept less would need another answer).
+background: the H59 keeps about a week (how long the H59 Ultra does is not known yet; a band that kept less than a few days
+would need another answer).
 
 ## Adding a band
 
@@ -37,29 +41,33 @@ it reads, how many alarms it keeps and whether it can be found.
 2. **Look for its protocol.** [Gadgetbridge](https://codeberg.org/Freeyourgadget/Gadgetbridge) (AGPL-3.0, as openHealth, so its
    code can be ported) knows hundreds. Credit it in the file's header and in [NOTICE.md](../NOTICE.md).
 3. **Write `core/bands/<family>.ts`**, a `BandDriver` (`core/bands/driver.ts` explains each part):
-   - `models` and `notify`, the characteristics it listens to. A device without them is refused.
+   - `app`, its maker's; `models`; and `notify`, the characteristics it listens to. A device without them is not one of these.
+   - `answers`: does it speak this? One harmless question, such as its battery; any answer will do.
    - `setup`: sets its clock and turns on what it measures by itself. Only what is needed: no name, no personal details. A
      step the band does not answer must not stop the rest.
    - `sync`: yields what the band kept, `{ kind: 'curve' | 'sleep' }`, and `{ kind: 'read', what }` once *all* there was of
-     something has been handed over: from then on it is not asked for again.
+     something has been handed over: from then on it is not asked for again, but for the last hour (`late`, when the band
+     takes longer to hand over what it measured).
    - `setAlarms` and `find`, if it can.
 4. **Add it to `DRIVERS`** in `core/bands/index.ts`.
 5. **Test it** in `core/bands/`: each packet by hand, the empty ones, an answer cut half way, a night that begins before
-   midnight. `core/bands/bands.test.ts` has them for the H59, and a made-up brand that proves this list is complete.
+   midnight. `core/bands/bands.test.ts` has them for the H59, and a made-up brand that proves this list is complete;
+   `gloryfit.test.ts`, for the H59 Ultra.
 
 Things to know:
 
 - **Its clock.** A band keeps local times and does not say where. `bandClock` turns them into real time, flights and clock
   changes included: use it, never `Date` on your own.
 - **It talks without being asked.** Match each answer by its command, not by its turn.
+- **It may go away half way.** What had come of an answer is in the `BandError` (`got`): `gloryfit.ts` saves it.
 - **One connection at a time.** With its maker's app connected, the band does not even show up.
 - **What is not kept**: blood pressure without a cuff and blood sugar, which some of them claim to measure. The wrist does not
   measure them ([HEALTH.md](HEALTH.md#a-bands-readings)).
 
 ## Trying it without a band
 
-`core/bands/fake.ts` is an H59 made of code that answers the bytes a real one would. `scripts/try-band.sh` opens the whole app
-in a browser that believes it is a phone, with that band at the other end, against the test copy, and takes screenshots:
+`core/bands/fake.ts` is an H59 made of code that answers the bytes a real one would, and `fakeUltra.ts` an H59 Ultra. `scripts/try-band.sh` opens the whole app
+in a browser that believes it is a phone, with one of them at the other end, against the test copy, and takes screenshots:
 
 ```sh
 scripts/test-copy.sh up && scripts/try-band.sh ~/band-shots; scripts/test-copy.sh down
@@ -67,5 +75,6 @@ scripts/test-copy.sh up && scripts/try-band.sh ~/band-shots; scripts/test-copy.s
 
 ## When something does not fit
 
-You → the band → Diagnostics keeps the last conversation while the app is open, packet by packet, to copy. **It holds what the
+You → the band → Diagnostics (or, when it could not be added, You → Add a band → *My band is not in the list*) keeps the last
+conversation while the app is open, to copy: its channels, which ways of talking were tried, and every packet. **It holds what the
 band measured**: never paste it in a public issue, and never commit it.

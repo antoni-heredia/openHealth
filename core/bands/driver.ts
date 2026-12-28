@@ -54,10 +54,16 @@ export interface BandAlarm {
 
 export interface BandDriver {
   id: string
+  /** Its maker's app: what people know its way of talking by. */
+  app: string
   models: BandModel[]
   /** The characteristics it listens to, subscribed to on connecting. A device without them is not one of these. */
   notify: string[]
-  /** On every connection, before anything else: its clock, what it measures by itself. Only what is needed, each step on its own. */
+  /** Does it speak this? Any answer will do. Asked first of all, on every connection. */
+  answers(link: BandLink): Promise<boolean>
+  /** How long after measuring something the band may still not hand it over: that far back is read again. An hour, left out. */
+  late?: number
+  /** On every connection, before asking for what it kept: its clock, what it measures by itself. Only what is needed, each step on its own. */
   setup(link: BandLink, ctx: BandContext): Promise<BandInfo>
   /** What the band kept, piece by piece: each is saved before the next is asked for. */
   sync(link: BandLink, ctx: BandContext): AsyncGenerator<BandData>

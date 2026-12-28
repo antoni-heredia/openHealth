@@ -64,6 +64,7 @@ export interface FakeOptions {
 
 export class FakeH59 implements Radio {
   readonly name = 'H59_1A2B'
+  readonly channels = [{ uuid: CHARS.write.replace('0002', '0001'), chars: [CHARS.write, CHARS.notify] }, { uuid: 'de5bf728-d711-4e47-af26-65e3012a5dc7', chars: [CHARS.bigWrite, CHARS.bigNotify] }]
   readonly prefs = new Map<number, boolean>([[CMD.autoHeartRate, false], [CMD.autoSpo2, false], [CMD.autoStress, false], [CMD.autoHrv, false], [CMD.autoTemp, false]])
   /** Its alarms, as it was told: [flags, minute of the day]. */
   alarms: [number, number][] = []

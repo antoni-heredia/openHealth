@@ -220,17 +220,27 @@ const BAND: What[] = ['sleep', 'hr', 'spo2', 'steps', 'stress', 'hrv']
 
 export const yawell: BandDriver = {
   id: 'yawell',
+  app: 'QWatch Pro / QRing',
   models: [
     { name: /^H59(MAX)?_/, label: 'H59', reads: BAND, alarms: 10, finds: true },
+    // Sold as the same band. Those tried so far speak GloryFit's (gloryfit.ts): this one only if it has its channels and answers
+    { name: /^H59 Ultra/i, label: 'H59 Ultra', reads: BAND, alarms: 10, finds: true },
     // The rings: the same protocol; nobody has tried them with openHealth
     { name: /^(R09_|R05_[0-9A-F]{4}$|R10_[0-9A-F]{4}$)/, label: 'Colmi / Yawell', reads: [...BAND, 'temp'], alarms: 0, finds: true },
     { name: /^(R0[236]_|COLMI R(07|10|12)_|R11C?_[0-9A-F]{4}$|Y27_[0-9A-F]{4}$)/, label: 'Colmi / Yawell', reads: BAND, alarms: 0, finds: true },
   ],
   notify: [CHARS.notify, CHARS.bigNotify],
 
+  async answers(link) {
+    for (let i = 0; i < 2; i++) {
+      // It needs a moment after connecting, and says a few things on its own meanwhile
+      await link.pause(1500)
+      if (await tryStep(() => link.ask(CHARS.write, packet(CMD.battery), { match: (_, c) => c === CHARS.notify, ms: 3000 }))) return true
+    }
+    return false
+  },
+
   async setup(link, ctx): Promise<BandInfo> {
-    // It needs a moment after connecting, and says a few things on its own meanwhile
-    await link.pause(1500)
     const t = new Date(bandClock(ctx).wall(ctx.now))
     await tryStep(() => short(link, [CMD.time, bcd(t.getUTCFullYear() % 100), bcd(t.getUTCMonth() + 1), bcd(t.getUTCDate()), bcd(t.getUTCHours()), bcd(t.getUTCMinutes()), bcd(t.getUTCSeconds())], undefined, 3000))
     // What it measures by itself: turned on when it is not

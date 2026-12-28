@@ -5,7 +5,9 @@
 /** no-answer: silence; refused: the band says it does not know that; disconnected: it is gone. */
 export class BandError extends Error {
   code: 'no-answer' | 'refused' | 'disconnected'
-  constructor(code: 'no-answer' | 'refused' | 'disconnected') { super(code); this.code = code }
+  /** What had come of the answer by then. */
+  got: Uint8Array[]
+  constructor(code: 'no-answer' | 'refused' | 'disconnected', got: Uint8Array[] = []) { super(code); this.code = code; this.got = got }
 }
 
 export interface Radio {
@@ -56,7 +58,7 @@ export function createLink(radio: Radio, opts: { log?: (h: Heard) => void; pause
       const got: Uint8Array[] = []
       const answer = new Promise<Uint8Array[]>((resolve, reject) => {
         const settle = (e: BandError | null) => { clearTimeout(timer); waiting = null; if (e) reject(e); else resolve(got) }
-        const touch = () => { clearTimeout(timer); timer = setTimeout(() => settle(new BandError('no-answer')), q.ms ?? 8000) }
+        const touch = () => { clearTimeout(timer); timer = setTimeout(() => settle(new BandError('no-answer', got)), q.ms ?? 8000) }
         waiting = { ...q, got, settle, touch }
         touch()
       })
@@ -81,6 +83,6 @@ export function createLink(radio: Radio, opts: { log?: (h: Heard) => void; pause
       if (!w.done || w.done(w.got)) w.settle(null); else w.touch()
     },
     /** The band hung up. */
-    gone() { gone = true; waiting?.settle(new BandError('disconnected')) },
+    gone() { gone = true; waiting?.settle(new BandError('disconnected', waiting.got)) },
   }
 }

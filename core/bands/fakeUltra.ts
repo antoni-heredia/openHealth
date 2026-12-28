@@ -1,0 +1,99 @@
+// An H59 Ultra made of code (GloryFit's way of talking), for the tests and for trying the screens: core/bands/fake.ts is
+// the other one, and its days are used here too. Not part of the app.
+
+import { sampleDay, type FakeDay, type FakeOptions } from './fake.ts'
+import { GLORY, SAY } from './gloryfit.ts'
+import type { Radio } from './link.ts'
+
+const DAY = 86400_000
+const hi = (n: number) => (n >> 8) & 0xff
+
+export class FakeUltra implements Radio {
+  readonly name = 'H59 Ultra(ID-8D3F)'
+  readonly channels = [{ uuid: '000055ff-0000-1000-8000-00805f9b34fb', chars: [GLORY.write, GLORY.notify] }, { uuid: '000056ff-0000-1000-8000-00805f9b34fb', chars: [GLORY.dataWrite, GLORY.dataNotify] }]
+  /** Its three alarms, as it was told: nine bytes each, by slot. */
+  alarms: number[][] = []
+  buzzes = 0
+  heartRate = false
+  /** Minutes between two of oxygen; 0, off. */
+  spo2 = 0
+  asked: number[] = []
+  private ahead = -400 * DAY
+  private o: Pick<FakeOptions, 'now' | 'silent' | 'battery'>
+  private tell: (char: string, bytes: Uint8Array) => void = () => {}
+
+  constructor(o: Pick<FakeOptions, 'now' | 'silent' | 'battery'>) { this.o = o }
+
+  listen(f: (char: string, bytes: Uint8Array) => void) { this.tell = f }
+  wall = () => this.o.now() + this.ahead
+
+  async read(): Promise<Uint8Array> { throw new Error('no such characteristic') }
+
+  async write(char: string, b: Uint8Array): Promise<void> {
+    if (char !== GLORY.write) throw new Error('not for this band')
+    this.asked.push(b[0])
+    if (this.o.silent?.includes(b[0])) return
+    const say = (...bytes: number[]) => this.tell(GLORY.notify, Uint8Array.from(bytes))
+    const fetch = b[1] === 0xfa
+    switch (b[0]) {
+      case SAY.version: return say(SAY.version, ...new TextEncoder().encode('RB396L73AV001150'))
+      case SAY.battery: return say(SAY.battery, this.o.battery ?? 82, 0)
+      case SAY.time:
+        this.ahead = Date.UTC((b[1] << 8) | b[2], b[3] - 1, b[4], b[5], b[6], b[7]) - this.o.now()
+        return say(SAY.time)
+      case SAY.heartRate:
+        if (!fetch) { this.heartRate = b[1] === 1; return say(SAY.heartRate, b[1]) }
+        // In the middle of it, one just measured: not part of the answer
+        say(SAY.heartRate, 0x11, 64)
+        for (const [date, h, value] of this.pairs((d, m) => d.hr[m / 5])) say(SAY.heartRate, ...date, h, ...value(0))
+        return say(SAY.heartRate, 0xfd, 0x3c)
+      case SAY.spo2:
+        if (!fetch) { if (b[1] === 3) this.spo2 = b[2] ? b[4] : 0; return say(SAY.spo2, b[1]) }
+        say(SAY.spo2, 0x11)
+        for (const [date, h, value] of this.pairs((d, m) => d.spo2[Math.floor(m / 60)][1])) say(SAY.spo2, 0xfa, ...date, h, 0, ...value(0xff))
+        return say(SAY.spo2, 0xfa, 0xfd, 0x11)
+      case SAY.steps:
+        for (const [n, date, d] of this.days()) for (let h = 0; h < 24 && (n || h <= this.minute() / 60); h++) {
+          const steps = d.steps.slice(h * 4, h * 4 + 4).reduce((a, x) => a + x, 0)
+          if (steps) say(SAY.steps, ...date, h, hi(steps), steps & 0xff, 0, 0, 0, 0, 0, 0, 59, 9, hi(steps), steps & 0xff)
+        }
+        return say(SAY.steps, 0xfd, 0x20)
+      case SAY.sleep: {
+        const number = { 3: 1, 2: 2, 5: 3, 4: 4 } as Record<number, number>
+        for (const [n, date, d] of this.days()) for (const s of d.sleep ?? []) {
+          if (!n && s.end > this.minute()) continue
+          say(SAY.sleep, 1, ...date, s.stages.length)
+          let at = s.start
+          const all = s.stages.map(([stage, minutes]) => { const t = at % 1440; at += minutes; return [Math.floor(t / 60), t % 60, number[stage], 1, hi(minutes), minutes & 0xff] })
+          // As many as fit in a notification
+          for (let i = 0; i < all.length; i += 10) this.tell(GLORY.dataNotify, Uint8Array.from([SAY.stages, ...all.slice(i, i + 10).flat()]))
+        }
+        return say(SAY.sleep, 2)
+      }
+      case SAY.vibrate:
+        if (b.length === 9) this.alarms[b[8] - 1] = [...b]; else this.buzzes += b[5]
+        return
+    }
+  }
+
+  private minute = () => Math.floor((this.wall() % DAY) / 60_000)
+
+  /** The days it keeps, the oldest first. */
+  private days(): [n: number, date: number[], day: FakeDay][] {
+    return [7, 6, 5, 4, 3, 2, 1, 0].map(n => {
+      const at = new Date(this.wall() - n * DAY)
+      return [n, [hi(at.getUTCFullYear()), at.getUTCFullYear() & 0xff, at.getUTCMonth() + 1, at.getUTCDate()], sampleDay(Math.floor(at.getTime() / DAY) % 97)]
+    })
+  }
+
+  /** Two hours each, by the date and hour they end at; those that are over. Midnight's are the evening before. */
+  private pairs(at: (day: FakeDay, minute: number) => number) {
+    const days = this.days()
+    return days.flatMap(([n, date, day], k) => [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22].filter(h => n || h * 60 <= this.minute()).map(h =>
+      [date, h, (none: number) => Array.from({ length: 12 }, (_, i) => {
+        const minute = h * 60 - 10 * (11 - i)
+        const d = minute < 0 ? days[k - 1]?.[2] : day
+        return (d && at(d, (minute + 1440) % 1440)) || none
+      })] as const))
+  }
+}

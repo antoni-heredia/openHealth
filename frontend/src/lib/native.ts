@@ -176,6 +176,8 @@ export interface PhoneBand {
   address: string
   /** Its Bluetooth name: which band it is (core/bands/index.ts), and how what it measures is kept. */
   name: string
+  /** The driver it answered to the last time: a name may be of two (core/bands/index.ts). */
+  driver?: string
   clocks: BandClock[]
   /** Up to when each thing has been read. */
   until: Partial<Record<What, number>>
