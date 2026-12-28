@@ -20,6 +20,7 @@ release's notes say what its betas brought too.
 - You is a short list that says how each thing stands, with a screen for each.
 - The web on a computer: the sections at the side, the cards across the width and the lists in two columns.
 - The phone's back button closes a sheet instead of leaving the screen.
+- Health no longer lists skin temperature among what is still to come: only some rings measure it, and it shows when one does.
 
 ## 0.4.0-beta.9 — 2026-12-28
 

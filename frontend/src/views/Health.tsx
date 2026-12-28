@@ -39,9 +39,9 @@ function MeasureRow({ id, all }: { id: Part; all: Everything }) {
 
 export function Health() {
   const all = useLatest()
-  // Nobody looks for a band's estimate of the blood pressure: it is there when a band gives it
+  // Only some bands give these two: they are there when one does
   const some = (ids: Part[]) => ids.filter(id => all.of[id])
-  const none = [...HEART, ...REST, ...BODY].filter(id => !all.of[id] && id !== 'bp_sys')
+  const none = [...HEART, ...REST, ...BODY].filter(id => !all.of[id] && id !== 'bp_sys' && id !== 'temp')
   const part = (title: string, ids: Part[]) => some(ids).length > 0 && <Group title={title}>{some(ids).map(id => <MeasureRow key={id} id={id} all={all} />)}</Group>
   return (
     <Screen title={t('Health')}>

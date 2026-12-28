@@ -76,6 +76,9 @@ Things to know:
   two minutes (`c7 11`; `c7 00` stops it; `c7 00 00 <high> <low>` is the result), and says in its first list that it can. That comes from
   what its maker's app does, which keeps the result itself because this band does not; it asks for older ones with `c8 fa`. Not
   seen yet from a real one.
+- **What the H59 Ultra does not have**, by its own lists: a temperature sensor, an ECG, blood sugar, and blood pressure by itself (GloryFit
+  has an order for that, `ce 03`, only for bands that say they can: this one does not, so it is not sent one). With each stress it
+  sends a mood and a tiredness, always the same in the one tried: not kept.
 - **It talks without being asked.** Match each answer by its command, not by its turn.
 - **Its button may say nothing.** The H59 Ultra's sends nothing pressed once, twice or three times: it only lights up its LED. With
   the maker's camera mode open (`c4 01`; `c4 03` closes it) each press sends `c4 02`, but so does a shake of the wrist, so it is
