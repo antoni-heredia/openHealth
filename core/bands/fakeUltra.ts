@@ -8,6 +8,13 @@ import type { Radio } from './link.ts'
 const DAY = 86400_000
 const hi = (n: number) => (n >> 8) & 0xff
 
+interface UltraOptions extends Pick<FakeOptions, 'now' | 'silent' | 'battery' | 'days'> {
+  /** Between two values of what it measures there and then, in ms. */
+  every?: number
+  /** Left on the table: it measures nothing. */
+  off?: boolean
+}
+
 export class FakeUltra implements Radio {
   readonly name = 'H59 Ultra(ID-8D3F)'
   readonly channels = [{ uuid: '000055ff-0000-1000-8000-00805f9b34fb', chars: [GLORY.write, GLORY.notify] }, { uuid: '000056ff-0000-1000-8000-00805f9b34fb', chars: [GLORY.dataWrite, GLORY.dataNotify] }]
@@ -15,20 +22,39 @@ export class FakeUltra implements Radio {
   alarms: number[][] = []
   buzzes = 0
   heartRate = false
-  /** Minutes between two of oxygen; 0, off. */
-  spo2 = 0
+  /** Minutes between two of oxygen, stress and variability, by what they are asked with; 0, off. */
+  every = new Map<number, number>()
   asked: number[] = []
+  /** What it is measuring there and then. */
+  measuring = 0
   private ahead = -400 * DAY
-  private o: Pick<FakeOptions, 'now' | 'silent' | 'battery' | 'days'>
+  private o: UltraOptions
   private tell: (char: string, bytes: Uint8Array) => void = () => {}
 
   /** [days]: any, one just out of its box, with nothing kept. */
-  constructor(o: Pick<FakeOptions, 'now' | 'silent' | 'battery' | 'days'>) { this.o = o }
+  constructor(o: UltraOptions) { this.o = o }
 
   listen(f: (char: string, bytes: Uint8Array) => void) { this.tell = f }
   wall = () => this.o.now() + this.ahead
 
-  async read(): Promise<Uint8Array> { throw new Error('no such characteristic') }
+  /** What it can do, a bit for each thing: stress among the first ones; variability among the others, after the size of its packets. */
+  async read(char: string): Promise<Uint8Array> {
+    if (char !== GLORY.write && char !== GLORY.dataWrite) throw new Error('no such characteristic')
+    const bits = new Uint8Array(20)
+    if (char === GLORY.write) bits[4] = 0x20; else { bits[1] = 0xf4; bits[10] = 0x20 }
+    return bits
+  }
+
+  /** A value now and then, the first ones not good yet, until the one that begins with [end]; heart rate has none and goes on until told. */
+  private measureNow(cmd: number, values: number[][], end = 0) {
+    this.measuring = cmd
+    const next = (i: number) => setTimeout(() => {
+      if (this.measuring !== cmd) return
+      this.tell(GLORY.notify, Uint8Array.of(cmd, ...values[Math.min(i, values.length - 1)]))
+      if (values[i]?.[0] === end) this.measuring = 0; else next(i + 1)
+    }, this.o.every ?? 1)
+    next(0)
+  }
 
   async write(char: string, b: Uint8Array): Promise<void> {
     if (char !== GLORY.write) throw new Error('not for this band')
@@ -48,8 +74,27 @@ export class FakeUltra implements Radio {
         say(SAY.heartRate, 0x11, 64)
         for (const [date, h, value] of this.pairs((d, m) => d.hr[m / 5])) say(SAY.heartRate, ...date, h, ...value(0))
         return say(SAY.heartRate, 0xfd, 0x3c)
-      case SAY.spo2:
-        if (!fetch) { if (b[1] === 3) this.spo2 = b[2] ? b[4] : 0; return say(SAY.spo2, b[1]) }
+      case SAY.person: return say(SAY.person)
+      case SAY.pulseMode: return say(SAY.pulseMode, b[1])
+      case SAY.hrv:
+        if (b[1] === 0x10) { say(SAY.hrv, 0x10); return this.measureNow(SAY.hrv, [this.o.off ? [0x11, 1, 0, 0] : [0x11, 0, 0, 58]], 0x11) }
+        if (b[1] === 0x11) { this.measuring = 0; return say(SAY.hrv, 0x11) }
+        if (b[1] !== 0xea) { if (b[1] === 0x13) this.every.set(SAY.hrv, b[2] ? b[4] : 0); return say(SAY.hrv, b[1]) }
+        // An hour each, in two bytes
+        for (const [date, h, value] of this.pairs((d, m) => d.hrv[Math.floor(m / 30)], 1)) say(SAY.hrv, 0xea, ...date, h, 0, ...value(0xffff).flatMap(v => [v >> 8, v & 0xff]))
+        return say(SAY.hrv, 0xea, 0xfd, 0x11)
+      case SAY.stress:
+        if (!fetch) { if (b[1] === 3) this.every.set(SAY.stress, b[2] ? b[4] : 0); return say(SAY.stress, b[1], b[2]) }
+        // Between the mood and the tiredness, and on the other channel: it is long
+        for (const [date, h, value] of this.pairs((d, m) => d.stress[Math.floor(m / 30)])) this.tell(GLORY.dataNotify, Uint8Array.of(SAY.stress, 0xfa, ...date, h, 0, ...value(0xff).flatMap(v => (v === 0xff ? [v, v, v] : [1, v, 0]))))
+        return this.tell(GLORY.dataNotify, Uint8Array.of(SAY.stress, 0xfa, 0xfd, 0x4d))
+      case SAY.pulse: case SAY.spo2:
+        if (b[1] === 0x11) {
+          say(b[0], 0x11)
+          return this.measureNow(b[0], this.o.off ? [[0x11, 1, 0]] : b[0] === SAY.pulse ? [[0x11, 1, 0], [0x11, 0, 0], [0x11, 0, 71], [0x11, 0, 68], [0x11, 0, 66]] : [[0x11, 1, 0], [0, 0, 97]])
+        }
+        if (b[1] === 0) { this.measuring = 0; return say(b[0], 0) }
+        if (!fetch) { if (b[1] === 3) this.every.set(SAY.spo2, b[2] ? b[4] : 0); return say(SAY.spo2, b[1]) }
         say(SAY.spo2, 0x11)
         for (const [date, h, value] of this.pairs((d, m) => d.spo2[Math.floor(m / 60)][1])) say(SAY.spo2, 0xfa, ...date, h, 0, ...value(0xff))
         return say(SAY.spo2, 0xfa, 0xfd, 0x11)
@@ -90,12 +135,13 @@ export class FakeUltra implements Radio {
     })
   }
 
-  /** Two hours each, by the date and hour they end at, with those in course. Midnight's are the evening before. */
-  private pairs(at: (day: FakeDay, minute: number) => number) {
+  /** Two hours each (or [long]), by the date and hour they end at, with those in course. Midnight's are the evening before. */
+  private pairs(at: (day: FakeDay, minute: number) => number, long = 2) {
     const days = this.days()
-    return days.flatMap(([n, date, day], k) => [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22].filter(h => n || (h - 2) * 60 < this.minute()).map(h =>
-      [date, h, (none: number) => Array.from({ length: 12 }, (_, i) => {
-        const minute = h * 60 - 10 * (11 - i)
+    const hours = Array.from({ length: 24 / long }, (_, i) => i * long)
+    return days.flatMap(([n, date, day], k) => hours.filter(h => n || (h - long) * 60 < this.minute()).map(h =>
+      [date, h, (none: number) => Array.from({ length: 6 * long }, (_, i) => {
+        const minute = h * 60 - 10 * (6 * long - 1 - i)
         const d = minute < 0 ? days[k - 1]?.[2] : day
         return (d && (n || minute <= this.minute()) && at(d, (minute + 1440) % 1440)) || none
       })] as const))

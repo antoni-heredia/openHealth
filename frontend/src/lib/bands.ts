@@ -8,7 +8,7 @@ import { keepClocks, type BandAlarm, type BandContext, type BandDriver } from '.
 import { recognise, speaks, type Known } from '../../../core/bands/index.ts'
 import { readBand, type BandSink } from '../../../core/bands/read.ts'
 import { bytesHex, hexBytes } from '../../../core/gatt.ts'
-import type { CurveInput } from '../../../core/curves.ts'
+import type { CurveInput, Metric } from '../../../core/curves.ts'
 import type { SleepInput } from '../../../core/sleep.ts'
 import { Ble, bluetoothReady, Gatt, mode, phoneSettings, setPhoneSettings, type Connected, type Nearby, type PhoneBand } from './native.ts'
 
@@ -20,15 +20,17 @@ const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone
 // ---------- What the screens see ----------
 
 export interface BandState {
-  phase: 'idle' | 'connecting' | 'reading'
+  phase: 'idle' | 'connecting' | 'reading' | 'measuring'
   /** Why the last read did not work (lib/deviceText.ts BAND_PROBLEMS); null when it did. */
   problem: string | null
   /** Goes up when something new has been saved: the screens load again. */
   news: number
   /** The server has no room for what a band measures (it is older than the app): that waits on the phone. */
   oldServer: boolean
+  /** What is being measured there and then, or was the last time: its last value (null, none came), and whether it is over. */
+  now: { metric: Metric; value: number | null; over: boolean } | null
 }
-let state: BandState = { phase: 'idle', problem: null, news: 0, oldServer: false }
+let state: BandState = { phase: 'idle', problem: null, news: 0, oldServer: false, now: null }
 const listeners = new Set<() => void>()
 const set = (p: Partial<BandState>) => { state = { ...state, ...p }; listeners.forEach(f => f()) }
 export const useBand = () => useSyncExternalStore(f => { listeners.add(f); return () => { listeners.delete(f) } }, () => state)
@@ -219,14 +221,14 @@ async function readAs({ driver, model }: Known, link: BandLink, address: string,
 
 const current = () => { const band = phoneSettings().band; return band && { band, isNew: false } }
 
-/** One read at a time: asked for again during it, what came too late for it is done after. */
-function run(start: () => { band: PhoneBand; isNew: boolean } | null, quiet = false): Promise<void> {
+/** One read at a time: asked for again during it, what came too late for it is done after. [work]: the read, or a measurement. */
+function run(start: () => { band: PhoneBand; isNew: boolean } | null, quiet = false, work = session): Promise<void> {
   if (running) return running.then(() => (!state.problem && (wantFind || phoneSettings().band?.alarmsPending) ? run(current) : undefined))
   const s = start()
   if (!s) return Promise.resolve()
   lastTry = Date.now()
   set({ problem: null })
-  running = session(s.band, s.isNew).catch(e => {
+  running = work(s.band, s.isNew).catch(e => {
     wantFind = false
     const code = codeOf(e)
     // Not near, or another device needed the radio: nothing to say unless someone asked for it
@@ -252,6 +254,59 @@ export async function readOnOpening() {
   const [p, s] = await Promise.all([Ble.checkPermissions(), Ble.status()]).catch(() => [null, null])
   if (p?.bluetooth !== 'granted' || s?.bluetooth !== 'on') return
   await run(current, true)
+}
+
+// ---------- Measuring there and then ----------
+
+/** Without a value for this long, none is coming: the band is loose, moving, or on a table. Variability takes the longest. */
+const NOTHING = 120_000
+/** How long it goes on from the first value: they settle as it finds the pulse, and the last one is the good one. */
+const SETTLE = 20_000
+
+let enough: AbortController | null = null
+/** That will do: the last value is saved. */
+export function stopMeasuring() {
+  enough?.abort()
+  if (state.now && !state.now.over && state.phase === 'connecting') Gatt.disconnect().catch(() => {})
+}
+
+/** The band measures [metric] now; its values are in the state as they come, and the last one goes to that day's curve. */
+export async function measureNow(metric: Metric): Promise<void> {
+  const stop = (enough = new AbortController())
+  set({ now: { metric, value: null, over: false }, problem: null })
+  try {
+    const missing = await bluetoothReady().catch(() => 'none' as const)
+    if (missing) { if (enough === stop) set({ problem: missing }); return }
+    // The band does one thing at a time: a read that is going on comes first
+    while (running) await running
+    if (stop.signal.aborted) return
+    await run(current, false, band => measure(band, metric, stop))
+  } finally { if (enough === stop && state.now) set({ now: { ...state.now, over: true } }) }
+}
+
+async function measure(band: PhoneBand, metric: Metric, stop: AbortController) {
+  set({ phase: 'connecting' })
+  const c = await open(band)
+  const last: { value: number | null } = { value: null }
+  let timer = setTimeout(() => stop.abort(), NOTHING)
+  try {
+    const way = c.ways.find(w => w.model.measures?.includes(metric))
+    if (!way?.driver.measure) throw new Error('not-this-band')
+    if (stop.signal.aborted) return
+    set({ phase: 'measuring' })
+    await way.driver.measure(c.link, metric, value => {
+      if (last.value === null) { clearTimeout(timer); timer = setTimeout(() => stop.abort(), SETTLE) }
+      last.value = value
+      set({ now: { metric, value, over: false } })
+    }, stop.signal)
+  } finally {
+    clearTimeout(timer)
+    await c.close()
+    if (last.value !== null) {
+      await keep({ curve: { device: band.name, metric, tz: tz(), points: [[Math.floor(Date.now() / MINUTE), last.value]] } })
+      await flushBand().catch(() => {})
+    }
+  }
 }
 
 /** The band gives way: another device (the ECG, the blood-pressure monitor) is about to be used. */

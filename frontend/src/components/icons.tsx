@@ -69,3 +69,6 @@ export const Icon = {
   eyeOff: () => <I><path d="M10.6 5.1A10.6 10.6 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-2.6 3.6M6.6 6.6C3.8 8.4 2 12 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18" /></I>,
   download: () => <I><path d="M12 3v12M7.5 10.5 12 15l4.5-4.5" /><path d="M5 19h14" /></I>,
 }
+
+/** What a band measures. */
+export const VITAL_ICONS = { hr: Icon.pulse, spo2: Icon.drop, hrv: Icon.activity, stress: Icon.gauge, temp: Icon.flame }

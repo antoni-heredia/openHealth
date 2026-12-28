@@ -9,6 +9,10 @@ release's notes say what its betas brought too.
 - The H59 Ultra, the other band sold as LIGE's H59: it speaks like GloryFit's, ported from Gadgetbridge. On connecting, both ways
   of talking are tried, QWatch Pro's first; the one that hands something over stays, and the band's
   screen says which it was. A real one answers; a whole night and day are still to be compared.
+- Measure now, from the band's screen or a measure's: the H59 Ultra takes the heart rate, the oxygen or the variability there and
+  then, and it is saved in that day's curve.
+- The H59 Ultra's heart rate variability and stress, every ten minutes; it is told to measure them, as its maker's app does, and
+  asked what it can do before asking for it.
 - A band that answers in no known way is no longer added empty: it says so, and Diagnostics has its channels and what was tried.
 
 ## 0.4.0-beta.7 — 2026-12-28

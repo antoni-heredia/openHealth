@@ -7,7 +7,7 @@ together and **how to add one**.
 |---|---|---|---|
 | H59 (sold as LIGE and others), H59 MAX | `H59_…`, `H59MAX_…` | QWatch Pro | written, waiting to be tried with a real one |
 | Colmi R02, R03, R06, R07, R09, R10, R12; Yawell R05, R10, R11, Y27 (rings) | `R02_…`, `COLMI R07_…`, `R05_XXXX`… | QRing | the same protocol; nobody has tried them |
-| H59 Ultra (sold as the H59 too) | `H59 Ultra`, `H59 Ultra(ID-XXXX)` | GloryFit | tried with a real one: it answers, battery and oxygen; a night, heart rate and steps still to be seen |
+| H59 Ultra (sold as the H59 too) | `H59 Ultra`, `H59 Ultra(ID-XXXX)` | GloryFit | tried with a real one: it answers, battery and oxygen; a night, heart rate, variability, stress and steps still to be seen |
 
 Two bands that look the same, sold with the same photo, may speak differently, and it cannot be changed: it is in the band.
 The Bluetooth name says which it may be (`recognise`), and when a name may be of two families the band itself decides on
@@ -32,7 +32,7 @@ would need another answer).
 ## Adding a band
 
 **A new model of a family that is there** is one line in its driver's `models`: the pattern of its name, how it is shown, what
-it reads, how many alarms it keeps and whether it can be found.
+it reads, what it measures when asked to, how many alarms it keeps and whether it can be found.
 
 **A new brand** is one file:
 
@@ -43,12 +43,14 @@ it reads, how many alarms it keeps and whether it can be found.
 3. **Write `core/bands/<family>.ts`**, a `BandDriver` (`core/bands/driver.ts` explains each part):
    - `app`, its maker's; `models`; and `notify`, the characteristics it listens to. A device without them is not one of these.
    - `answers`: does it speak this? One harmless question, such as its battery; any answer will do.
-   - `setup`: sets its clock and turns on what it measures by itself. Only what is needed: no name, no personal details. A
-     step the band does not answer must not stop the rest.
+   - `setup`: sets its clock and turns on what it measures by itself. Only what is needed, and nothing about the person: a
+     band that wants to know who wears it is told somebody made up (`NOBODY` in `gloryfit.ts`). A step the band does not
+     answer must not stop the rest.
    - `sync`: yields what the band kept, `{ kind: 'curve' | 'sleep' }`, and `{ kind: 'read', what }` once *all* there was of
      something has been handed over: from then on it is not asked for again, but for the last hour (`late`, when the band
      takes longer to hand over what it measured).
-   - `setAlarms` and `find`, if it can.
+   - `setAlarms` and `find`, if it can; and `measure`, one of the model's `measures` there and then: it tells each value as
+     it comes, until the band ends or it is told to stop, and leaves the band measuring by itself as `setup` did.
 4. **Add it to `DRIVERS`** in `core/bands/index.ts`.
 5. **Test it** in `core/bands/`: each packet by hand, the empty ones, an answer cut half way, a night that begins before
    midnight. `core/bands/bands.test.ts` has them for the H59, and a made-up brand that proves this list is complete;
@@ -58,6 +60,10 @@ Things to know:
 
 - **Its clock.** A band keeps local times and does not say where. `bandClock` turns them into real time, flights and clock
   changes included: use it, never `Date` on your own.
+- **Not every band of a family does the same.** GloryFit's say what they can do in two lists of bits (`abilities`): what one
+  does not have is not asked for, and how often it measures comes from there too.
+- **It measures by itself only once told to.** Just added, a band has kept nothing: the first values come minutes later, and a
+  night, the next morning. "Measure now" is there to see that it works.
 - **It talks without being asked.** Match each answer by its command, not by its turn.
 - **It may go away half way.** What had come of an answer is in the `BandError` (`got`): `gloryfit.ts` saves it.
 - **One connection at a time.** With its maker's app connected, the band does not even show up.

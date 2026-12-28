@@ -5,12 +5,14 @@ import { useMemo, useState } from 'react'
 import { api } from '../api.ts'
 import { num, t } from '../i18n.ts'
 import { navigate } from '../router.ts'
-import { Icon } from '../components/icons.tsx'
-import { Card, Empty, Screen, Spinner, Tile, useData } from '../components/ui.tsx'
+import { Icon, VITAL_ICONS } from '../components/icons.tsx'
+import { MeasureSheet } from '../components/MeasureSheet.tsx'
+import { Card, Empty, Group, Row, Screen, Spinner, Tile, useData } from '../components/ui.tsx'
 import { TrendChart, type Series } from '../components/TrendChart.tsx'
 import { VITAL_COLORS, VITAL_DIGITS, VITAL_NAMES, VITAL_NOTES, VITAL_UNITS, type VitalMetric } from '../lib/bandText.ts'
-import { useBand } from '../lib/bands.ts'
+import { modelOf, useBand } from '../lib/bands.ts'
 import { chartStart, dayStart, dayText } from '../lib/describe.ts'
+import { isNative, phoneSettings } from '../lib/native.ts'
 import { useRange } from './History.tsx'
 
 const localDay = (ms: number) => new Intl.DateTimeFormat('en-CA').format(ms)
@@ -53,6 +55,10 @@ export function Vital({ metric }: { metric: VitalMetric }) {
       ...(lows.length ? [{ name: t('Lowest'), color: 'var(--label-2)', dots: true, digits, points: lows.map(x => ({ x: noon(x.day), y: x.min })) }] : []),
     ]
   }, [days.data, metric])
+  const band = isNative ? phoneSettings().band : null
+  const measures = !!band && !!modelOf(band)?.model.measures?.includes(metric)
+  const [measuring, setMeasuring] = useState(false)
+  const MetricIcon = VITAL_ICONS[metric]
   const pts = (points?: [number, number][]) => (points ?? []).map(p => ({ x: p[0] * 60_000, y: p[1] }))
 
   return (
@@ -81,6 +87,8 @@ export function Vital({ metric }: { metric: VitalMetric }) {
           </div>
         </Card>
       )}
+      {measures && <Group><Row icon={<MetricIcon />} color={color} title={t('Measure now')} chevron={false} onClick={() => setMeasuring(true)} /></Group>}
+      {measuring && <MeasureSheet metric={metric} onClose={() => { setPicked(null); setMeasuring(false) }} />}
       {whole.length > 1 && (
         <Card>
           <div className="card-head"><span className="kicker" style={{ color }}>{t('Day by day')}</span></div>

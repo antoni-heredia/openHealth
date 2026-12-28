@@ -5,6 +5,9 @@
 // A question and its answers begin with the same byte. Most goes on 33f1/33f2; the stages of a night come on 34f2. What
 // the band kept comes whole, a notification for each stretch, until one that says it is over: there is no asking for a
 // day. Dates are year (two bytes, the high one first), month and day. Tried with an H59 Ultra (firmware RB396L73AV001150).
+//
+// Heart rate variability, stress, measuring there and then, and the list of what each band can do are not in Gadgetbridge:
+// which bytes those are was found by looking at what its maker's app sends and expects (NOTICE.md).
 
 import type { Point } from '../curves.ts'
 import type { Stage, StageSpan } from '../sleep.ts'
@@ -14,7 +17,7 @@ import { BandError, type BandLink, type Question } from './link.ts'
 const uuid = (short: string) => `0000${short}-0000-1000-8000-00805f9b34fb`
 export const GLORY = { write: uuid('33f1'), notify: uuid('33f2'), dataWrite: uuid('34f1'), dataNotify: uuid('34f2') }
 
-export const SAY = { version: 0xa1, battery: 0xa2, time: 0xa3, steps: 0xb2, heartRate: 0xf7, spo2: 0x34, sleep: 0x31, stages: 0x32, vibrate: 0xab }
+export const SAY = { version: 0xa1, battery: 0xa2, time: 0xa3, steps: 0xb2, heartRate: 0xf7, spo2: 0x34, sleep: 0x31, stages: 0x32, vibrate: 0xab, person: 0xa9, pulseMode: 0xd6, pulse: 0xe5, stress: 0x44, hrv: 0x5c }
 const FETCH = 0xfa, END = 0xfd
 
 type Clock = ReturnType<typeof bandClock>
@@ -41,19 +44,34 @@ export function parseHours(packets: Uint8Array[], clock: Clock): Point[] {
   return out
 }
 
+type Slotted = 'hr' | 'spo2' | 'stress' | 'hrv'
 /**
- * Heart rate (f7, date, hour) and oxygen (34 fa, date, hour, minute): the values of two hours, one every ten minutes, and
- * the last one is that hour's. 0 and ff, not measured: the two hours in course come too, with what is still to be as ff. [at]: where the date begins; [minutes]: whether a minute follows.
+ * What it kept of each, in stretches of an hour or two: how it is asked for, where the date begins in the answer (the hour
+ * follows it) and the values, how many bytes each takes, which of them it is, and how many come before the one of that hour.
+ * Stress comes between the mood (0 to 2) and the tiredness, which are not kept.
  */
-export function parseTens(packets: Uint8Array[], at: number, minutes: boolean, clock: Clock): Point[] {
+const SLOTS: Record<Slotted, { ask: number[]; date: number; from: number; size: number; value: (b: Uint8Array, i: number) => number; before: number }> = {
+  hr: { ask: [SAY.heartRate, FETCH], date: 1, from: 6, size: 1, value: (b, i) => b[i], before: 11 },
+  spo2: { ask: [SAY.spo2, FETCH], date: 2, from: 8, size: 1, value: (b, i) => b[i], before: 11 },
+  stress: { ask: [SAY.stress, FETCH], date: 2, from: 8, size: 3, value: (b, i) => b[i + 1], before: 11 },
+  hrv: { ask: [SAY.hrv, 0xea], date: 2, from: 8, size: 2, value: u16, before: 5 },
+}
+
+/**
+ * The values of [metric], one every [step] minutes up to the hour of its packet; midnight's are the evening before. All
+ * ones, or 0, not measured: the stretch in course comes too, with what is still to be as ff.
+ */
+export function parseSlots(metric: Slotted, packets: Uint8Array[], clock: Clock, step = 10): Point[] {
+  const { date, from, size, value, before } = SLOTS[metric]
+  const none = size === 2 ? 0xffff : 0xff
   const out: Point[] = []
   for (const b of packets) {
-    const first = at + (minutes ? 6 : 5)
-    const day = b.length > first ? dateAt(b, at) : null
-    if (!day || b[at + 4] > 24) continue
-    const last = b[at + 4] * 60 + (minutes ? b[at + 5] : 0)
-    for (let i = first; i < b.length; i++) {
-      if (b[i] && b[i] !== 0xff) out.push([Math.floor(clock.at(day, last - 10 * (b.length - 1 - i)) / 60_000), b[i]])
+    const day = b.length > from ? dateAt(b, date) : null
+    const hour = b[date + 4]
+    if (!day || hour > 24) continue
+    for (let i = 0; from + (i + 1) * size <= b.length; i++) {
+      const v = value(b, from + i * size)
+      if (v && v !== none) out.push([Math.floor(clock.at(day, hour * 60 - step * (before - i)) / 60_000), v])
     }
   }
   return out
@@ -118,11 +136,75 @@ export function alarmBytes(slot: number, a: BandAlarm | undefined): Uint8Array {
   return Uint8Array.of(SAY.vibrate, days, a.hour, a.minute, ...(a.on ? [2, 10, 2] : [0, 0, 0]), 0, slot)
 }
 
+/**
+ * Who wears it: its maker's app says it on every connection, before turning the heart rate on, and so does Gadgetbridge. It is
+ * nobody in particular (170 cm, 70 kg, 40 years old): what the band works out from it, distance and calories, is not
+ * read. The rest, off: lighting up on raising the wrist, and warning of a high (ff) or low (0) heart rate.
+ */
+export const NOBODY = Uint8Array.of(SAY.person, 0, 170, 0, 70, 5, 0, 0, 8000 >> 8, 8000 & 0xff, 0, 0xff, 0, 40, 1, 0, 2, 1, 0)
+
+type Measured = Exclude<Slotted, 'stress'>
+/** How each is measured there and then: what starts it and what stops it. */
+const NOW: Record<Measured, { start: number[]; stop: number[] }> = {
+  hr: { start: [SAY.pulse, 0x11], stop: [SAY.pulse, 0] },
+  spo2: { start: [SAY.spo2, 0x11], stop: [SAY.spo2, 0] },
+  hrv: { start: [SAY.hrv, 0x10], stop: [SAY.hrv, 0x11] },
+}
+const LIMITS: Record<Measured, [least: number, most: number]> = { hr: [30, 220], spo2: [70, 100], hrv: [1, 300] }
+
+/**
+ * What it says while it measures [metric]: the value, when there is a good one, and whether it is over; null, that is
+ * something else. After what it was asked with, 11 is more to come and 0 is over (variability: 10 and 11, with its only
+ * value at the end, in two bytes); then 0 when it is a good one, and the value.
+ */
+export function parseNow(metric: Measured, b: Uint8Array): { value: number | null; over: boolean } | null {
+  const { start, stop } = NOW[metric]
+  if (b[0] !== start[0] || (b[1] !== start[1] && b[1] !== stop[1])) return null
+  const value = metric === 'hrv' ? (b.length < 5 ? 0 : u16(b, 3)) : b.length < 4 ? 0 : b[3]
+  const [least, most] = LIMITS[metric]
+  return { value: b[2] === 0 && value >= least && value <= most ? value : null, over: b[1] === stop[1] }
+}
+
+/** What a band says it can do: thirteen lists of 24 bits, the first seven read from 33f1 and the rest from 34f1, each backwards. */
+export function abilities(low: Uint8Array, high: Uint8Array) {
+  const has = (list: number, bit: number) => {
+    const [b, end] = list < 8 ? [low, 20 - 3 * (list - 1)] : [high, 20 - 3 * (list - 8)]
+    if (b.length < 20) return false
+    return (((b[end - 3] ?? 0) << 16 | b[end - 2] << 8 | b[end - 1]) & bit) !== 0
+  }
+  return {
+    stress: has(6, 0x20), hrv: has(11, 0x20),
+    /** Heart rate, oxygen and variability every five minutes instead of ten. */
+    fives: has(8, 0x200),
+    /** Its heart rate through the day is told how often. */
+    pulseEvery: has(11, 0x800000),
+  }
+}
+type Abilities = ReturnType<typeof abilities>
+/** Of a band that does not hand its lists over, what an H59 Ultra does. */
+const UNKNOWN: Abilities = { stress: true, hrv: true, fives: false, pulseEvery: false }
+const known = new WeakMap<BandLink, Abilities>()
+
 // ---------- The conversation ----------
 
+/** What is long may come on either. */
+const anyOf = (c: string) => c === GLORY.notify || c === GLORY.dataNotify
 const say = (link: BandLink, bytes: number[], q: Partial<Question> = {}) => link.ask(GLORY.write, Uint8Array.from(bytes), {
   match: (b, c) => c === GLORY.notify && b[0] === bytes[0], ms: 3000, ...q,
 })
+
+/** Read once in each connection. */
+async function can(link: BandLink): Promise<Abilities> {
+  let a = known.get(link)
+  if (!a) {
+    try { a = abilities(await link.read(GLORY.write), await link.read(GLORY.dataWrite)) } catch (e) {
+      if (e instanceof BandError) throw e
+      a = UNKNOWN
+    }
+    known.set(link, a)
+  }
+  return a
+}
 
 /** One step that a band may not answer without spoiling the rest; one that is gone does. */
 async function tryStep(f: () => Promise<Uint8Array[]>): Promise<Uint8Array | null> {
@@ -144,7 +226,7 @@ const last = (g: Uint8Array[]) => g[g.length - 1]
 export const gloryfit: BandDriver = {
   id: 'gloryfit',
   app: 'GloryFit',
-  models: [{ name: /^H59 Ultra/i, label: 'H59 Ultra', reads: ['sleep', 'hr', 'spo2', 'steps'], alarms: 3, finds: true }],
+  models: [{ name: /^H59 Ultra/i, label: 'H59 Ultra', reads: ['sleep', 'hr', 'spo2', 'hrv', 'stress', 'steps'], alarms: 3, finds: true, measures: ['hr', 'spo2', 'hrv'] }],
   notify: [GLORY.notify, GLORY.dataNotify],
   // It gives two hours at a time, maybe once they are over, and a night when it thinks it has ended
   late: 24 * 3600_000,
@@ -152,7 +234,7 @@ export const gloryfit: BandDriver = {
   async answers(link) {
     for (let i = 0; i < 2; i++) {
       await link.pause(700)
-      if (await tryStep(() => say(link, [SAY.battery], { match: (_, c) => c === GLORY.notify || c === GLORY.dataNotify }))) return true
+      if (await tryStep(() => say(link, [SAY.battery], { match: (_, c) => anyOf(c) }))) return true
     }
     return false
   },
@@ -163,11 +245,16 @@ export const gloryfit: BandDriver = {
     const t = new Date(bandClock(ctx).wall(ctx.now))
     const y = t.getUTCFullYear()
     await tryStep(() => say(link, [SAY.time, y >> 8, y & 0xff, t.getUTCMonth() + 1, t.getUTCDate(), t.getUTCHours(), t.getUTCMinutes(), t.getUTCSeconds()]))
-    // What it measures by itself: heart rate, and oxygen every ten minutes, all day
-    const set = (bytes: number[]) => tryStep(() => say(link, bytes, { match: (b, c) => c === GLORY.notify && b[0] === bytes[0] && b[1] === bytes[1], ms: 1500 }))
-    await set([SAY.heartRate, 0x01])
-    await set([SAY.spo2, 0x03, 0x01, 0, 10])
-    await set([SAY.spo2, 0x04, 0x00, 6, 0, 22, 0])
+    await tryStep(() => say(link, [...NOBODY], { ms: 1500 }))
+    // What it measures by itself: heart rate, and the rest every ten minutes, all day (0: not only between those hours)
+    const set = (...bytes: number[]) => tryStep(() => say(link, bytes, { match: (b, c) => anyOf(c) && b[0] === bytes[0] && b[1] === bytes[1], ms: 1500 }))
+    const does = await can(link)
+    await set(SAY.heartRate, 0x01)
+    if (does.pulseEvery) { await set(SAY.heartRate, 0x09, 1, 0, 10); await set(SAY.heartRate, 0x0f, 0, 6, 0, 22, 0) }
+    await set(SAY.spo2, 0x03, 1, 0, 10)
+    await set(SAY.spo2, 0x04, 0, 6, 0, 22, 0)
+    if (does.stress) { await set(SAY.stress, 0x03, 1, 0, 10); await set(SAY.stress, 0x04, 0, 6, 0, 22, 0) }
+    if (does.hrv) { await set(SAY.hrv, 0x13, 1, 0, 10); await set(SAY.hrv, 0x14, 0, 6, 0, 22, 0) }
     return {
       battery: b ? Math.min(100, b[1]) : null, charging: b?.[2] === 1,
       firmware: version ? new TextDecoder().decode(version.subarray(1)).replace(/\0+$/, '').trim() || null : null,
@@ -184,13 +271,16 @@ export const gloryfit: BandDriver = {
     if (nights.error) throw nights.error
     if (nights.whole) yield { kind: 'read', what: 'sleep' }
 
-    // The third byte of oxygen's is the second of the others': the high one of the year, or the end
-    for (const [metric, cmd, at] of [['hr', SAY.heartRate, 1], ['spo2', SAY.spo2, 2], ['steps', SAY.steps, 1]] as const) {
-      const r = await fetch(link, [cmd, FETCH], {
-        match: (b, c) => c === GLORY.notify && b[0] === cmd && (at === 1 || b[1] === FETCH) && (b[at] === 0x07 || b[at] === END),
-        done: g => last(g)[at] === END,
-      })
-      const points = metric === 'steps' ? parseHours(r.got, clock) : parseTens(r.got, at, metric === 'spo2', clock)
+    const does = await can(link)
+    // Where the date would be: the high byte of the year, or the end
+    const all = async (ask: number[], date: number) => fetch(link, ask, {
+      match: (b, c) => anyOf(c) && ask.slice(0, date).every((x, i) => b[i] === x) && (b[date] === 0x07 || b[date] === END),
+      done: g => last(g)[date] === END,
+    })
+    for (const metric of ['hr', 'spo2', 'hrv', 'stress', 'steps'] as const) {
+      if ((metric === 'hrv' && !does.hrv) || (metric === 'stress' && !does.stress)) continue
+      const r = metric === 'steps' ? await all([SAY.steps, FETCH], 1) : await all(SLOTS[metric].ask, SLOTS[metric].date)
+      const points = metric === 'steps' ? parseHours(r.got, clock) : parseSlots(metric, r.got, clock, does.fives && metric !== 'stress' ? 5 : 10)
       yield { kind: 'curve', metric, points: points.sort((a, b) => a[0] - b[0]) }
       if (r.error) throw r.error
       if (r.whole) yield { kind: 'read', what: metric }
@@ -208,4 +298,27 @@ export const gloryfit: BandDriver = {
 
   /** Three buzzes. */
   async find(link) { await link.write(GLORY.write, Uint8Array.of(SAY.vibrate, 0, 0, 0, 1, 3, 7, 1)) },
+
+  async measure(link, metric, heard, stop) {
+    if (metric !== 'hr' && metric !== 'spo2' && metric !== 'hrv') return
+    // One measurement, not a workout's: its maker's app says it first, and gives it a second and a half
+    if (metric === 'hr') { await tryStep(() => say(link, [SAY.pulseMode, 1], { ms: 1500 })); await link.pause(1500) }
+    if (stop.aborted) return
+    let over = false
+    try {
+      await say(link, NOW[metric].start, {
+        match: (b, c) => {
+          const now = anyOf(c) ? parseNow(metric, b) : null
+          if (!now) return false
+          over = now.over
+          if (now.value !== null) heard(now.value)
+          return true
+        },
+        done: () => over, ms: 180_000, stop,
+      })
+    } catch (e) { if (!(e instanceof BandError) || e.code === 'disconnected') throw e }
+    if (!over) await tryStep(() => say(link, NOW[metric].stop, { match: (b, c) => anyOf(c) && !!parseNow(metric, b)?.over, ms: 1500 }))
+    // Whatever that did to the one it measures by itself
+    if (metric === 'hr') await tryStep(() => say(link, [SAY.heartRate, 1], { ms: 1500 }))
+  },
 }

@@ -5,7 +5,7 @@ import { api } from '../api.ts'
 import { useSession } from '../context.ts'
 import { lang, num, t, tn } from '../i18n.ts'
 import { linkTo } from '../router.ts'
-import { Icon } from '../components/icons.tsx'
+import { Icon, VITAL_ICONS } from '../components/icons.tsx'
 import { Group, Row, Screen, useData } from '../components/ui.tsx'
 import { BP_NAMES, weightText } from '../lib/describe.ts'
 import { flagOf } from '../../../core/labs.ts'
@@ -17,7 +17,6 @@ import { dayText as shortDay } from '../lib/describe.ts'
 
 const dayText = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString(lang, { day: 'numeric', month: 'short', year: 'numeric' })
 
-const VITAL_ICONS = { hr: Icon.pulse, spo2: Icon.drop, hrv: Icon.activity, stress: Icon.gauge, temp: Icon.flame }
 
 export function Health() {
   const { imperial } = useSession()

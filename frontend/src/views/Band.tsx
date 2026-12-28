@@ -4,10 +4,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { lang, num, t, tn } from '../i18n.ts'
 import { linkTo, navigate } from '../router.ts'
-import { Icon } from '../components/icons.tsx'
+import { Icon, VITAL_ICONS } from '../components/icons.tsx'
 import { Card, Group, Row, Screen, Spinner, useData, useToast } from '../components/ui.tsx'
 import { kv } from '../api.ts'
-import { BAND_PROBLEMS } from '../lib/bandText.ts'
+import { MeasureSheet } from '../components/MeasureSheet.tsx'
+import { BAND_PROBLEMS, VITAL_COLORS, VITAL_NAMES, VITALS, type VitalMetric } from '../lib/bandText.ts'
 import { addBand, findBand, forgetBand, lookAround, modelOf, readNow, saveAlarms, servicesOf, talkSize, talkText, useBand } from '../lib/bands.ts'
 import { whenText } from '../lib/describe.ts'
 import { bluetoothReady, phoneSettings, type Connected, type Nearby, type PhoneBand } from '../lib/native.ts'
@@ -127,6 +128,7 @@ function Alarms({ band, room }: { band: PhoneBand; room: number }) {
 function Details({ band }: { band: PhoneBand }) {
   const state = useBand()
   const [forgetting, setForgetting] = useState(false)
+  const [measuring, setMeasuring] = useState<VitalMetric | null>(null)
   const [toast, say] = useToast()
   const known = modelOf(band)
   const model = known?.model
@@ -147,7 +149,16 @@ function Details({ band }: { band: PhoneBand }) {
           chevron={false} onClick={busy ? undefined : () => readNow()} />
         {model?.finds && <Row icon={<Icon.vibrate />} color="var(--indigo)" title={t('Find it')} chevron={false} onClick={() => findBand()} />}
       </Group>
-      {state.problem && <Card><div className="error">{problemText(state.problem)}</div></Card>}
+      {state.problem && !measuring && <Card><div className="error">{problemText(state.problem)}</div></Card>}
+      {!!model?.measures?.length && (
+        <Group title={t('Measure now')}>
+          {VITALS.filter(v => model.measures!.includes(v)).map(v => {
+            const I = VITAL_ICONS[v]
+            return <Row key={v} icon={<I />} color={VITAL_COLORS[v]} title={t(VITAL_NAMES[v])} chevron={false} onClick={() => setMeasuring(v)} />
+          })}
+        </Group>
+      )}
+      {measuring && <MeasureSheet metric={measuring} onClose={() => setMeasuring(null)} />}
       {!!waiting.data?.length && !busy && (
         <Card><div className="small muted">{state.oldServer ? t('Your server is older than the app and has no room for this yet. It waits on the phone until the server is updated.')
           : t('What the band gave is on the phone: it goes to the server when there is a connection.')}</div></Card>

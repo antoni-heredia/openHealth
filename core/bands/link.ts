@@ -24,6 +24,8 @@ export interface Question {
   refused?: (bytes: Uint8Array, char: string) => boolean
   /** How long to wait in silence, from the question or from the last piece. */
   ms?: number
+  /** Enough: what came so far is the answer. */
+  stop?: AbortSignal
 }
 
 export interface BandLink {
@@ -50,21 +52,33 @@ export function createLink(radio: Radio, opts: { log?: (h: Heard) => void; pause
 
   const link: BandLink = {
     write,
-    async read(char) { alive(); return radio.read(char) },
+    async read(char) {
+      alive()
+      const bytes = await radio.read(char)
+      log('in', char, bytes)
+      return bytes
+    },
     async ask(char, bytes, q) {
       alive()
       if (waiting) throw new Error('one question at a time')
       let timer: ReturnType<typeof setTimeout> | undefined
       const got: Uint8Array[] = []
+      let end: (e: BandError | null) => void = () => {}
       const answer = new Promise<Uint8Array[]>((resolve, reject) => {
-        const settle = (e: BandError | null) => { clearTimeout(timer); waiting = null; if (e) reject(e); else resolve(got) }
+        const enough = () => settle(null)
+        const settle = (e: BandError | null) => {
+          clearTimeout(timer); q.stop?.removeEventListener('abort', enough); waiting = null
+          if (e) reject(e); else resolve(got)
+        }
+        end = settle
         const touch = () => { clearTimeout(timer); timer = setTimeout(() => settle(new BandError('no-answer', got)), q.ms ?? 8000) }
         waiting = { ...q, got, settle, touch }
         touch()
+        q.stop?.addEventListener('abort', enough)
       })
       // Listening before asking: a quick band answers before the write is confirmed
       answer.catch(() => {})
-      try { await write(char, bytes) } catch (e) { clearTimeout(timer); waiting = null; throw e }
+      try { await write(char, bytes) } catch (e) { end(e as BandError); throw e }
       return answer
     },
     pause: opts.pause ?? (ms => new Promise(r => setTimeout(r, ms))),
@@ -80,6 +94,8 @@ export function createLink(radio: Radio, opts: { log?: (h: Heard) => void; pause
       if (w.refused?.(bytes, char)) return w.settle(new BandError('refused'))
       if (!w.match(bytes, char)) return
       w.got.push(bytes)
+      // It was enough with this one
+      if (waiting !== w) return
       if (!w.done || w.done(w.got)) w.settle(null); else w.touch()
     },
     /** The band hung up. */
