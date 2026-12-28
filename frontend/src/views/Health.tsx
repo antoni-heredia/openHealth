@@ -1,60 +1,60 @@
-// Health: the body's measures in one place: weight, blood pressure, lab tests, the ECG and what a band gives. Each opens its
-// own screen.
+// Health: every measure of the body with its last value, by what it is about; each opens its own screen. What there is
+// nothing of goes last, with where it would come from.
 
-import { api } from '../api.ts'
-import { useSession } from '../context.ts'
-import { lang, t, tn } from '../i18n.ts'
+import type { ReactNode } from 'react'
+import { t } from '../i18n.ts'
 import { linkTo } from '../router.ts'
-import { Icon, VITAL_ICONS } from '../components/icons.tsx'
-import { Group, Row, Screen, useData } from '../components/ui.tsx'
-import { BP_NAMES, lowerOf, vitalText, weightText } from '../lib/describe.ts'
-import { flagOf } from '../../../core/labs.ts'
-import { useChartNumbers } from '../lib/chartNumbers.ts'
-import { VITAL_COLORS, VITAL_NAMES, VITAL_UNITS, VITALS } from '../lib/bandText.ts'
-import { useBand } from '../lib/bands.ts'
-import { durationText } from '../lib/activityText.tsx'
-import { dayText as shortDay } from '../lib/describe.ts'
+import { Card, Group, Row, Screen, Spinner } from '../components/ui.tsx'
+import { CARD_ICONS, cardPath } from '../components/TodayCards.tsx'
+import { CARD_COLORS, CARD_NAMES } from '../lib/cardText.ts'
+import { BP_NAMES } from '../lib/describe.ts'
+import { useLatest, type Everything } from '../lib/latest.ts'
+import type { CardId } from '../../../core/today.ts'
+import { Fab } from './Add.tsx'
 
-const dayText = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString(lang, { day: 'numeric', month: 'short', year: 'numeric' })
+type Part = Exclude<CardId, 'measure' | 'activity'>
+const HEART: Part[] = ['bp', 'hr', 'resting_hr', 'hrv', 'ecg', 'bp_sys']
+const REST: Part[] = ['sleep', 'spo2', 'stress', 'temp']
+const BODY: Part[] = ['weight', 'labs']
 
+/** Where each one comes from, for when there is none. */
+function comesFrom(id: Part): string {
+  if (id === 'weight') return t('From the scale, or typed in')
+  if (id === 'bp') return t('From the monitor, or typed in')
+  if (id === 'labs') return t('From the lab’s PDF, or typed in')
+  if (id === 'ecg') return t('From an ECG recorder, with the phone app')
+  if (id === 'resting_hr') return t('Typed in, or from Health Connect')
+  if (id === 'spo2') return t('From a band, or typed in')
+  return t('From a band, with the phone app')
+}
+
+function MeasureRow({ id, all }: { id: Part; all: Everything }) {
+  const I = CARD_ICONS[id], last = all.of[id]
+  const more: ReactNode = id === 'bp' && all.summary?.bp ? `${t(BP_NAMES[all.summary.bp.category])} · ` : ''
+  return (
+    <Row icon={<I />} color={CARD_COLORS[id]} title={t(CARD_NAMES[id])} href={linkTo(cardPath(id, all))} sub={last ? <>{more}{last.when}</> : comesFrom(id)}
+      value={last && <span className="last">{last.value}{last.unit && <small>{last.unit}</small>}</span>} />
+  )
+}
 
 export function Health() {
-  const { imperial } = useSession()
-  const [numbers] = useChartNumbers()
-  const summary = useData(() => api.summary())
-  const labs = useData(() => api.labs())
-  const ecg = useData(() => api.ecgStrips())
-  const { news } = useBand()
-  const band = useData(() => api.vitals(), [news])
-  const lastEcg = ecg.data?.strips[0]
-  const s = summary.data
-  const last = labs.data?.reports[0]
-  const out = last ? last.results.filter(r => flagOf(r) !== null).length : 0
+  const all = useLatest()
+  // Nobody looks for a band's estimate of the blood pressure: it is there when a band gives it
+  const some = (ids: Part[]) => ids.filter(id => all.of[id])
+  const none = [...HEART, ...REST, ...BODY].filter(id => !all.of[id] && id !== 'bp_sys')
+  const part = (title: string, ids: Part[]) => some(ids).length > 0 && <Group title={title}>{some(ids).map(id => <MeasureRow key={id} id={id} all={all} />)}</Group>
   return (
     <Screen title={t('Health')}>
-      <Group>
-        <Row icon={<Icon.scale />} color="var(--d-weight)" title={t('Weight')} href={linkTo('/weight')}
-          sub={s?.weight ? (numbers ? `${weightText((s.weight.latest.value as { kg: number }).kg, imperial)} · ${t('trend')} ${weightText(s.weight.trend, imperial)}` : t('Trend over time')) : t('No weigh-ins yet')} />
-        <Row icon={<Icon.pressure />} color="var(--d-sys)" title={t('Blood pressure')} href={linkTo('/pressure')}
-          sub={s?.bp ? `${(s.bp.latest.value as { sys: number }).sys}/${(s.bp.latest.value as { dia: number }).dia} · ${t(BP_NAMES[s.bp.category])}` : t('No readings yet')} />
-        <Row icon={<Icon.drop />} color="var(--red)" title={t('Lab tests')} href={linkTo('/labs')}
-          sub={last ? `${dayText(last.date)}${out ? ' · ' + tn(out, '{n} out of range', '{n} out of range') : ' · ' + t('all within range')}` : t('None yet')} />
-        <Row icon={<Icon.pulse />} color="var(--pink)" title={t('ECG')} href={linkTo('/ecg')}
-          sub={lastEcg ? `${new Date(lastEcg.start).toLocaleDateString(lang, { day: 'numeric', month: 'short', year: 'numeric' })}${lastEcg.summary.hr !== null ? ` · ${lastEcg.summary.hr} ${t('bpm')}` : ''}` : t('None yet')} />
-      </Group>
-      {band.data && (band.data.night || band.data.metrics.length > 0) && (
-        <Group title={t('From the band')}>
-          {band.data.night && <Row icon={<Icon.moon />} color="var(--sl-kicker)" title={t('Sleep')} href={linkTo('/sleep')}
-            sub={`${durationText(band.data.night.total.asleep * 60_000)} · ${shortDay(band.data.night.day)}`} />}
-          {VITALS.map(v => {
-            const m = band.data!.metrics.find(x => x.metric === v)
-            if (!m) return null
-            const I = VITAL_ICONS[v]
-            return <Row key={v} icon={<I />} color={VITAL_COLORS[v]} title={t(VITAL_NAMES[v])} href={linkTo(`/vitals/${v}`)}
-              sub={`${v === 'bp_sys' ? vitalText(v, m.last[1], lowerOf(m, band.data!.metrics)) : `${vitalText(v, m.min)}–${vitalText(v, m.max)}`} ${v === 'hr' ? t('bpm') : VITAL_UNITS[v]} · ${shortDay(m.day)}`} />
-          })}
-        </Group>
+      {!all.ready ? <Spinner /> : (
+        <>
+          {all.error && !all.summary && <Card className="wide"><div className="error">{t('Could not load. Try again.')}</div></Card>}
+          {part(t('Heart'), HEART)}
+          {part(t('Rest and breathing'), REST)}
+          {part(t('Body'), BODY)}
+          {none.length > 0 && <Group title={t('Nothing yet')}>{none.map(id => <MeasureRow key={id} id={id} all={all} />)}</Group>}
+        </>
       )}
+      <Fab />
     </Screen>
   )
 }

@@ -1,25 +1,24 @@
-// Weight and Blood pressure: the readings over a range (a month, three, a year, all), on a chart and in a list.
+// Weight, Blood pressure, and the resting heart rate and the oxygen that are typed in or come from Health Connect: the
+// readings over a range (a month, three, a year, all), on a chart and in a list.
 
 import { useEffect, useState } from 'react'
 import { api, type Measurement, type MeasurementType } from '../api.ts'
 import { useSession } from '../context.ts'
-import { navigate } from '../router.ts'
-import { lang, t, tn } from '../i18n.ts'
+import { goBack, linkTo } from '../router.ts'
+import { lang, num, t, tn } from '../i18n.ts'
 import { Icon } from '../components/icons.tsx'
-import { Card, Chips, Empty, Screen, Spinner, Tile, useData } from '../components/ui.tsx'
+import { Card, Chips, Empty, Group, Row, Screen, Spinner, Tile, useData } from '../components/ui.tsx'
 import { TrendChart } from '../components/TrendChart.tsx'
-import { ageOn, bpAverage, fatRanges, HOME_LIMIT, trendDays } from '../../../core/health.ts'
+import { ageOn, bpAverage, bpCategory, fatRanges, HOME_LIMIT, trendDays } from '../../../core/health.ts'
 import type { BpValue, WeightValue } from '../../../core/measurements.ts'
-import { RANGE_NAMES, weightIn, weightText, weightUnit } from '../lib/describe.ts'
+import { BP_NAMES, bpColor, RANGE_NAMES, TYPE_NAMES, weightIn, weightText, weightUnit, whenText } from '../lib/describe.ts'
 import { CompositionCard, METRICS, metricText, type Metric } from '../components/Composition.tsx'
 import { ShareSheet } from '../components/ShareSheet.tsx'
 import type { ChartCard, Ink } from '../lib/shareCard.ts'
 import { useToast } from '../components/ui.tsx'
 import { ReadingRow, ReadingSheet, Tick } from './Reading.tsx'
-import { AddSheet } from './Add.tsx'
-import { Fab } from './Today.tsx'
-import { isNative } from '../lib/native.ts'
-import { typedIn } from '../lib/devices.ts'
+import { Fab, TYPE_COLORS, TYPE_ICONS } from './Add.tsx'
+import { VITAL_NAMES } from '../lib/bandText.ts'
 import { DIRECTION_ARROWS, DIRECTION_NAMES, direction, useChartNumbers } from '../lib/chartNumbers.ts'
 
 const DAY = 86400_000
@@ -123,8 +122,11 @@ function meanText(items: Measurement[], imperial: boolean) {
     const v = items.map(m => m.value as BpValue)
     return `${Math.round(v.reduce((a, x) => a + x.sys, 0) / v.length)}/${Math.round(v.reduce((a, x) => a + x.dia, 0) / v.length)}`
   }
-  return ''
+  if (items[0]?.type === 'spo2') return `${num(items.reduce((a, m) => a + single(m), 0) / items.length, 0)} %`
+  return `${num(items.reduce((a, m) => a + single(m), 0) / items.length, 0)} ${t('bpm')}`
 }
+/** The number of a reading that has only one. */
+const single = (m: Measurement) => (m.type === 'spo2' ? (m.value as { pct: number }).pct : (m.value as { bpm: number }).bpm)
 
 /**
  * The readings, grouped by month or week. Select some (one by one, or a whole week or month) to delete them; an undo
@@ -188,7 +190,7 @@ function List({ list, reload }: { list: Measurement[]; reload: () => void }) {
                 : <span>{g.label}</span>}
               <span className="num">{tn(g.items.length, '{n} reading', '{n} readings')} · {meanText(g.items, imperial)}</span>
             </div>
-            <div className="group">
+            <div className="group pairs">
               {g.items.map(m => <ReadingRow key={m.id} m={m} selecting={selecting} selected={sel.has(m.id)} onOpen={() => (selecting ? toggle([m.id], !sel.has(m.id)) : setOpen(m))} />)}
             </div>
           </div>
@@ -219,7 +221,6 @@ export function Weight() {
   const { imperial, profile } = useSession()
   const R = useRange('weight', '90')
   const [metric, setMetric] = useState<Metric>('kg')
-  const [adding, setAdding] = useState(false)
   // Two months before the range too: the trend has warmed up by the time the range starts, it does not start from its
   // first weigh-in
   const data = useReadings('weight', R.from === undefined ? undefined : R.from - WARM_UP, R.to)
@@ -271,7 +272,7 @@ export function Weight() {
   }
 
   return (
-    <Screen title={t('Weight')} back={() => navigate('/health')}>
+    <Screen title={t('Weight')} back={() => goBack('/health')}>
       {R.chips}
       {!data.data && <Spinner />}
       {data.data && !list.length && <Empty icon={<Icon.scale />} title={t('No weigh-ins here')} text={t('Type one in with +, or wait for the scale once the phone app reads it.')} />}
@@ -293,12 +294,12 @@ export function Weight() {
               ) : (
                 <span className="reading"><span className="big" style={{ fontSize: 30 }}>{DIRECTION_ARROWS[way]} {t(DIRECTION_NAMES[way])}</span><span className="unit">{t('trend')}</span></span>
               )}
-              {shareButton(() => setSharing(true))}
               {numbers && (
                 <span className={'delta ' + (METRICS[shown].up === null || last.trend === first.trend ? '' : (last.trend > first.trend) === METRICS[shown].up ? 'good' : 'bad')}>
                   {last.trend - first.trend > 0 ? '▲' : last.trend < first.trend ? '▼' : ''} {metricText(shown, Math.abs(last.trend - first.trend), imperial)}
                 </span>
               )}
+              {shareButton(() => setSharing(true))}
             </div>
             {numbers && <div className="small muted" style={{ marginBottom: 6 }}>{t('Trend {w}', { w: metricText(shown, last.trend, imperial) })}</div>}
             <TrendChart unit={unit} from={from} to={R.to} height={220} refs={refs}
@@ -314,17 +315,15 @@ export function Weight() {
           <List list={list} reload={data.reload} />
         </>
       )}
- {sharing && card() && <ShareSheet card={card()!} name={`openhealth-${shown}-${new Date().toISOString().slice(0, 10)}`} onClose={() => setSharing(false)} say={say} />}
+      {sharing && card() && <ShareSheet card={card()!} name={`openhealth-${shown}-${new Date().toISOString().slice(0, 10)}`} onClose={() => setSharing(false)} say={say} />}
       {toast}
-      <Fab onClick={() => setAdding(true)} />
-      {adding && <AddSheet type="weight" onClose={() => setAdding(false)} onSaved={m => { setAdding(false); data.reload(); if (isNative) typedIn(m) }} />}
+      <Fab what={{ is: 'type', type: 'weight' }} />
     </Screen>
   )
 }
 
 export function Pressure() {
   const R = useRange('pressure', '30')
-  const [adding, setAdding] = useState(false)
   const data = useReadings('bp', R.from, R.to)
   const list = data.data?.measurements ?? []
   const from = R.from
@@ -332,6 +331,9 @@ export function Pressure() {
   const week = bpAverage(list, R.to - 7 * DAY)
   const weekName = R.custom && R.to < Date.now() - DAY ? t('7 days to {date}', { date: new Date(R.to).toLocaleDateString(lang, { day: 'numeric', month: 'short' }) }) : t('Last 7 days')
   const all = list.length ? bpAverage(list, 0) : null
+  // Newest first
+  const latest = (list[0]?.value ?? { sys: 0, dia: 0 }) as BpValue
+  const { category } = bpCategory(latest.sys, latest.dia)
   const [sharing, setSharing] = useState(false)
   const [toast, say] = useToast()
   const card = (): ChartCard | null => {
@@ -356,23 +358,31 @@ export function Pressure() {
   }
 
   return (
-    <Screen title={t('Blood pressure')} back={() => navigate('/health')}>
+    <Screen title={t('Blood pressure')} back={() => goBack('/health')}>
       {R.chips}
       {!data.data && <Spinner />}
       {data.data && !list.length && <Empty icon={<Icon.pressure />} title={t('No readings here')} text={t('Type one in with +, or wait for the monitor once the phone app reads it.')} />}
       {list.length > 0 && (
         <>
           <Card>
-            <div className="metric-head">{shareButton(() => setSharing(true))}</div>
+            <div className="metric-head">
+              <span className="reading"><span className="big" style={{ fontSize: 30 }}>{latest.sys}/{latest.dia}</span><span className="unit">mmHg</span></span>
+              <span className="pill" style={{ background: bpColor(category) }}>{t(BP_NAMES[category])}</span>
+              {shareButton(() => setSharing(true))}
+            </div>
+            <div className="small muted" style={{ marginBottom: 6 }}>{whenText(list[0].at)}{latest.pulse ? ` · ${latest.pulse} ${t('bpm')}` : ''}</div>
             <TrendChart unit="mmHg" from={from} to={R.to} height={220}
               refs={[{ y: HOME_LIMIT.sys, label: '135', color: 'var(--d-sys)' }, { y: HOME_LIMIT.dia, label: '85', color: 'var(--d-dia)' }]}
               series={[
                 { name: t('Systolic'), color: 'var(--d-sys)', dots: true, points: list.map(m => ({ x: m.at, y: (m.value as BpValue).sys })) },
                 { name: t('Diastolic'), color: 'var(--d-dia)', dots: true, points: list.map(m => ({ x: m.at, y: (m.value as BpValue).dia })) },
               ]} />
+            <div className="mass-legend">
+              <span><i style={{ background: 'var(--d-sys)' }} />{t('Systolic')}</span><span><i style={{ background: 'var(--d-dia)' }} />{t('Diastolic')}</span>
+            </div>
             <div className="note" style={{ marginTop: 8 }}>{t('At home, an average of 135/85 or more counts as high. Measure for 7 days, morning and evening, two readings each time.')}</div>
           </Card>
-          <div className="row2">
+          <div className="row2 over">
             {week && <Tile label={weekName} value={`${week.sys}/${week.dia}`} note={t('{n} readings · {m} mornings · {e} evenings', { n: week.n, m: week.morning, e: week.evening })} />}
             {all && <Tile label={t('Whole range')} value={`${all.sys}/${all.dia}`} note={all.pulse ? `${all.pulse} ${t('bpm')}` : undefined} />}
           </div>
@@ -381,8 +391,43 @@ export function Pressure() {
       )}
       {sharing && card() && <ShareSheet card={card()!} name={`openhealth-pressure-${new Date().toISOString().slice(0, 10)}`} onClose={() => setSharing(false)} say={say} />}
       {toast}
-      <Fab onClick={() => setAdding(true)} />
-      {adding && <AddSheet type="bp" onClose={() => setAdding(false)} onSaved={m => { setAdding(false); data.reload(); if (isNative) typedIn(m) }} />}
+      <Fab what={{ is: 'type', type: 'bp' }} />
+    </Screen>
+  )
+}
+
+/** The resting heart rate and the oxygen of a finger: one number each. What a band measures through the day is apart (Vital.tsx). */
+export function Readings({ type }: { type: 'resting_hr' | 'spo2' }) {
+  const R = useRange('readings.' + type, '90')
+  const data = useReadings(type, R.from, R.to)
+  const vitals = useData(() => api.vitals())
+  const list = data.data?.measurements ?? []
+  const Mark = TYPE_ICONS[type], unit = type === 'spo2' ? '%' : t('bpm')
+  const values = list.map(single)
+  const band = type === 'spo2' ? 'spo2' as const : 'hr' as const
+  return (
+    <Screen title={t(TYPE_NAMES[type])} back={() => goBack('/health')}>
+      {R.chips}
+      {!data.data && !data.error && <Spinner />}
+      {data.error && <Card><div className="error">{t('Could not load. Try again.')}</div></Card>}
+      {data.data && !list.length && <Empty icon={<Mark />} title={t('No readings here')} text={t('Type one in with +, or let them come from Health Connect.')} />}
+      {list.length > 0 && (
+        <Card>
+          <div className="metric-head">
+            <span className="reading"><span className="big" style={{ fontSize: 30 }}>{num(values[0], 0)}</span><span className="unit">{unit}</span></span>
+            <span className="small muted">{whenText(list[0].at)}</span>
+          </div>
+          <TrendChart unit={unit} from={R.from} to={R.to} height={200} series={[{ name: t(TYPE_NAMES[type]), color: TYPE_COLORS[type], dots: true, digits: 0, points: list.map(m => ({ x: m.at, y: single(m) })) }]} />
+          <div className="row3" style={{ marginTop: 10 }}>
+            <Tile label={t('Average')} value={num(values.reduce((a, v) => a + v, 0) / values.length, 0)} unit={unit} />
+            <Tile label={t('Lowest')} value={num(Math.min(...values), 0)} unit={unit} />
+            <Tile label={t('Highest')} value={num(Math.max(...values), 0)} unit={unit} />
+          </div>
+        </Card>
+      )}
+      {vitals.data?.metrics.some(m => m.metric === band) && <Group><Row icon={<Mark />} color={TYPE_COLORS[type]} title={t('What the band measures')} sub={t(VITAL_NAMES[band])} href={linkTo(`/vitals/${band}`)} /></Group>}
+      {list.length > 0 && <List list={list} reload={data.reload} />}
+      <Fab what={{ is: 'type', type }} />
     </Screen>
   )
 }

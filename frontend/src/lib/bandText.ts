@@ -14,10 +14,12 @@ export const VITAL_NAMES: Record<VitalMetric, string> = {
   hr: 'Heart rate', spo2: 'Oxygen saturation', hrv: 'Heart rate variability', stress: 'Stress', temp: 'Skin temperature',
   bp_sys: 'Estimated blood pressure',
 }
+/** For under a button. */
+export const VITAL_SHORT: Record<VitalMetric, string> = { hr: 'Pulse', spo2: 'Oxygen', hrv: 'Variability', stress: 'Stress', temp: 'Temperature', bp_sys: 'Pressure' }
 export const VITAL_UNITS: Record<VitalMetric, string> = { hr: 'bpm', spo2: '%', hrv: 'ms', stress: '', temp: '°C', bp_sys: 'mmHg' }
 export const VITAL_DIGITS: Record<VitalMetric, number> = { hr: 0, spo2: 0, hrv: 0, stress: 0, temp: 1, bp_sys: 0 }
 export const VITAL_COLORS: Record<VitalMetric, string> = {
-  hr: 'var(--d-hr)', spo2: 'var(--d-water)', hrv: 'var(--d-muscle)', stress: 'var(--d-fat)', temp: 'var(--d-visceral)', bp_sys: 'var(--d-cuffless)',
+  hr: 'var(--d-hr)', spo2: 'var(--d-spo2)', hrv: 'var(--d-hrv)', stress: 'var(--d-stress)', temp: 'var(--d-temp)', bp_sys: 'var(--d-cuffless)',
 }
 export const VITAL_NOTES: Record<VitalMetric, string> = {
   hr: 'One reading every few minutes, from the wrist: a workout’s peaks may fall between two of them.',

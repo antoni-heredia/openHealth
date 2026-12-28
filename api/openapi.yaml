@@ -1804,6 +1804,13 @@ components:
         goalWeightKg: { type: [number, 'null'] }
         compositionMethod: { enum: [xiaomi, wu2015, sun2003], description: 'How body composition comes from the impedance (docs/HEALTH.md)' }
         activityLevel: { enum: [sedentary, light, active, heavy, null], description: 'A day without exercise, for the energy estimate (docs/HEALTH.md#energy)' }
+        todayCards:
+          type: [object, 'null']
+          description: The cards of Today (core/today.ts); null, as they come. A card the server does not know is kept
+          required: [order, hidden]
+          properties:
+            order: { type: array, maxItems: 60, items: { type: string }, description: 'Every card, shown or not, from the first to the last' }
+            hidden: { type: array, maxItems: 60, items: { type: string } }
         recomputed: { type: integer, readOnly: true, description: 'On a PUT: how many weigh-ins were worked out again' }
         updatedAt: { type: integer, readOnly: true }
 

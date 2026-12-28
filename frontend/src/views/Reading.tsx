@@ -4,13 +4,14 @@ import { useState } from 'react'
 import { api, type Measurement } from '../api.ts'
 import { useSession } from '../context.ts'
 import { num, t } from '../i18n.ts'
-import { Row } from '../components/ui.tsx'
+import { Row, Sheet } from '../components/ui.tsx'
 import { Icon } from '../components/icons.tsx'
 import { bpCategory } from '../../../core/health.ts'
 import type { BpValue, WeightValue } from '../../../core/measurements.ts'
 import { BP_NAMES, bpColor, SOURCE_NAMES, TYPE_NAMES, weightText, whenText } from '../lib/describe.ts'
 import { CompositionCard } from '../components/Composition.tsx'
 import { METHOD_NAMES } from '../lib/compositionText.ts'
+import { TYPE_COLORS, TYPE_ICONS } from './Add.tsx'
 
 /** The headline of a reading: "80.4 kg", "128/82", "52 bpm", "97 %". */
 export function readingText(m: Measurement, imperial: boolean): string {
@@ -20,15 +21,12 @@ export function readingText(m: Measurement, imperial: boolean): string {
   return `${num((m.value as { pct: number }).pct, 0)} %`
 }
 
-const ICONS = { weight: Icon.scale, bp: Icon.pressure, resting_hr: Icon.pulse, spo2: Icon.drop }
-const COLORS = { weight: 'var(--d-weight)', bp: 'var(--d-sys)', resting_hr: 'var(--d-hr)', spo2: 'var(--blue)' }
-
 /** A round tick, for choosing readings to delete. */
 export const Tick = ({ on }: { on: boolean }) => <span className={'check' + (on ? ' on' : '')} aria-hidden="true">{on && <Icon.check />}</span>
 
 export function ReadingRow({ m, onOpen, selecting = false, selected = false }: { m: Measurement; onOpen: () => void; selecting?: boolean; selected?: boolean }) {
   const { imperial } = useSession()
-  const I = ICONS[m.type]
+  const I = TYPE_ICONS[m.type]
   let sub = whenText(m.at)
   if (m.type === 'bp') {
     const v = m.value as BpValue
@@ -41,8 +39,8 @@ export function ReadingRow({ m, onOpen, selecting = false, selected = false }: {
   const right = m.type === 'bp'
     ? (() => { const c = bpCategory((m.value as BpValue).sys, (m.value as BpValue).dia).category; return <span className="pill" style={{ background: bpColor(c) }}>{t(BP_NAMES[c])}</span> })()
     : undefined
-  if (selecting) return <Row icon={<Tick on={selected} />} color="transparent" title={<span className="num">{readingText(m, imperial)}</span>} sub={sub} right={right} onClick={onOpen} chevron={false} />
-  return <Row icon={<I />} color={COLORS[m.type]} title={<span className="num">{readingText(m, imperial)}</span>} sub={sub} right={right} onClick={onOpen} />
+  if (selecting) return <Row icon={<Tick on={selected} />} title={<span className="num">{readingText(m, imperial)}</span>} sub={sub} right={right} onClick={onOpen} chevron={false} />
+  return <Row icon={<I />} color={TYPE_COLORS[m.type]} title={<span className="num">{readingText(m, imperial)}</span>} sub={sub} right={right} onClick={onOpen} />
 }
 
 export function ReadingSheet({ m, onClose, onChanged }: { m: Measurement; onClose: () => void; onChanged: () => void }) {
@@ -78,24 +76,20 @@ export function ReadingSheet({ m, onClose, onChanged }: { m: Measurement; onClos
     try { await api.deleteMeasurement(m.id); onChanged(); onClose() } finally { setBusy(false) }
   }
   return (
-    <div className="sheet-back" onClick={() => { saveNote(); onClose() }}>
-      <div className="sheet appear" onClick={e => e.stopPropagation()} role="dialog" aria-label={t(TYPE_NAMES[m.type])}>
-        <div className="stack">
-          <div>
-            <div className="small muted">{t(TYPE_NAMES[m.type])} · {whenText(m.at)}</div>
-            <div className="reading"><span className="big">{readingText(m, imperial)}</span>{m.type === 'bp' && <span className="unit">mmHg</span>}</div>
-          </div>
-          {composed && <CompositionCard bare list={[m]} profile={profile} imperial={imperial} />}
-          <div className="group">
-            {lines.map(([k, v]) => <Row key={k} plain title={k} value={v} />)}
-          </div>
-          <label className="field"><span>{t('Note')}</span>
-            <input className="input" value={note} maxLength={500} onChange={e => setNote(e.target.value)} onBlur={saveNote} placeholder={t('Optional')} />
-          </label>
-          <button className="btn danger" disabled={busy} onClick={remove}><Icon.trash />{t('Delete')}</button>
-          <button className="linklike" onClick={() => { saveNote(); onClose() }}>{t('Done')}</button>
-        </div>
+    <Sheet label={t(TYPE_NAMES[m.type])} onClose={() => { saveNote(); onClose() }}>
+      <div>
+        <div className="small muted">{t(TYPE_NAMES[m.type])} · {whenText(m.at)}</div>
+        <div className="reading"><span className="big">{readingText(m, imperial)}</span>{m.type === 'bp' && <span className="unit">mmHg</span>}</div>
       </div>
-    </div>
+      {composed && <CompositionCard bare list={[m]} profile={profile} imperial={imperial} />}
+      <div className="group">
+        {lines.map(([k, v]) => <Row key={k} plain title={k} value={v} />)}
+      </div>
+      <label className="field"><span>{t('Note')}</span>
+        <input className="input" value={note} maxLength={500} onChange={e => setNote(e.target.value)} onBlur={saveNote} placeholder={t('Optional')} />
+      </label>
+      <button className="btn danger" disabled={busy} onClick={remove}><Icon.trash />{t('Delete')}</button>
+      <button className="linklike" onClick={() => { saveNote(); onClose() }}>{t('Done')}</button>
+    </Sheet>
   )
 }

@@ -98,7 +98,8 @@ CREATE TABLE profiles (
                  CHECK (composition_method IN ('xiaomi', 'wu2015', 'sun2003')),
   activity_level TEXT                               -- a day without exercise (core/energy.ts), for the energy estimate
                  CHECK (activity_level IN ('sedentary', 'light', 'active', 'heavy')),
-  updated_at     INTEGER NOT NULL
+  updated_at     INTEGER NOT NULL,
+  today_cards    TEXT                               -- JSON { order, hidden }: the cards of Today (core/today.ts); null, as they come
 );
 
 -- ---------- Measurements ----------

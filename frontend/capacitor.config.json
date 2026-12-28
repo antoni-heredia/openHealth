@@ -2,7 +2,7 @@
   "appId": "com.toniheredia.openhealth",
   "appName": "openHealth",
   "webDir": "dist",
-  "backgroundColor": "#000000",
+  "backgroundColor": "#0b0d12",
   "android": {
     "allowMixedContent": false
   },

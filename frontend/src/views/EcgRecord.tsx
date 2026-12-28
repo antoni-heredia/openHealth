@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api.ts'
 import { t } from '../i18n.ts'
-import { navigate } from '../router.ts'
+import { goBack, navigate } from '../router.ts'
 import { Icon } from '../components/icons.tsx'
 import { Card, Chips, Screen, Spinner, Tile } from '../components/ui.tsx'
 import { cleanEcg, encodeSamples } from '../../../core/ecg.ts'
@@ -115,7 +115,7 @@ export function EcgRecord() {
   const connected = !!conn.current && (phase === 'ready' || phase === 'recording' || phase === 'saving')
 
   return (
-    <Screen title={t('Record an ECG')} subtitle={conn.current?.name} back={() => navigate('/ecg')}>
+    <Screen title={t('Record an ECG')} subtitle={conn.current?.name} back={() => goBack('/ecg')}>
       {phase !== 'recording' && phase !== 'saving' && (
         <Card>
           <div className="small muted" style={{ marginBottom: 10 }}>{t('Where the electrodes go')}</div>

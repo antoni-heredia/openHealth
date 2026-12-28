@@ -4,8 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSession } from '../context.ts'
 import { num, t } from '../i18n.ts'
-import { Icon } from '../components/icons.tsx'
-import { Row, Segmented } from '../components/ui.tsx'
+import { Row, Segmented, Sheet } from '../components/ui.tsx'
 import { bluetoothReady, phoneSettings, setPhoneSettings, type MonitorEvent } from '../lib/native.ts'
 import { BLUETOOTH_PROBLEMS, MONITOR_PROBLEMS, PHASES } from '../lib/deviceText.ts'
 import { readMonitor, saveReadings, watchScale, weighInReading, type MonitorResult } from '../lib/devices.ts'
@@ -14,16 +13,6 @@ import type { BpValue, WeightValue } from '../../../core/measurements.ts'
 import { BP_NAMES, bpColor, weightIn, weightUnit } from '../lib/describe.ts'
 import { CompositionCard } from '../components/Composition.tsx'
 
-
-function Sheet({ label, onClose, children }: { label: string; onClose: () => void; children: React.ReactNode }) {
-  return (
-    <div className="sheet-back" onClick={onClose}>
-      <div className="sheet appear" onClick={e => e.stopPropagation()} role="dialog" aria-label={label}>
-        <div className="stack">{children}</div>
-      </div>
-    </div>
-  )
-}
 
 const saved = (queued: boolean) => (queued ? t('Saved on the phone: it goes to the server when there is a connection.') : t('Saved'))
 
@@ -91,7 +80,7 @@ export function ScaleSheet({ onClose, onSaved }: { onClose: () => void; onSaved:
 
 
 
-/** The Pressure button reads only the latest; You → Devices reads the monitor's whole memory. */
+/** The Pressure button reads only the latest; You → Scale and monitor reads the monitor's whole memory. */
 type Which = 'latest' | 'all'
 
 /** The readings of [user] (or everyone's on a one-person monitor), newest first. */
@@ -184,20 +173,5 @@ export function MonitorSheet({ which = 'latest', onClose, onSaved }: { which?: W
       )}
       <button className="linklike" onClick={onClose}>{result || problem ? t('Done') : t('Cancel')}</button>
     </Sheet>
-  )
-}
-
-/** The two buttons on Today, in the phone app. */
-export function DeviceButtons({ onSaved }: { onSaved: () => void }) {
-  const [open, setOpen] = useState<'scale' | 'monitor' | null>(null)
-  return (
-    <>
-      <div className="row2">
-        <button className="btn secondary" onClick={() => setOpen('scale')}><Icon.scale />{t('Weigh in')}</button>
-        <button className="btn secondary" onClick={() => setOpen('monitor')}><Icon.pressure />{t('Pressure')}</button>
-      </div>
-      {open === 'scale' && <ScaleSheet onClose={() => setOpen(null)} onSaved={onSaved} />}
-      {open === 'monitor' && <MonitorSheet onClose={() => setOpen(null)} onSaved={onSaved} />}
-    </>
   )
 }

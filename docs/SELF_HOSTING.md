@@ -10,7 +10,7 @@ docker compose logs api        # "Create the first one (the admin) with the invi
 ```
 
 Open `ORIGIN`, choose **Create account**, and use that code. The code also sits in `data/first-invite` until it is
-used. That first account is the admin: it makes the invites for everyone else (You → Invites).
+used. That first account is the admin: it makes the invites for everyone else (You → People and invites).
 
 ## Settings
 
@@ -34,7 +34,7 @@ phone kept on its own goes to the server then. Build it with `scripts/android.sh
 
 **Getting it and keeping it up to date.** Each release on GitHub carries the APK as `openHealth.apk`, so
 <https://github.com/antoni-heredia/openHealth/releases/latest/download/openHealth.apk> is always the latest (the web
-shows it as a QR code in You → Android app, and the sign-in screen links it). Android asks once to allow installs from
+shows it as a QR code in You → Phone app, and the sign-in screen links it). Android asks once to allow installs from
 the browser. From then on the app updates itself, as openGym does (`frontend/src/lib/update.ts`): once a session it
 asks GitHub for the newest release of its channel; when it is newer than the one installed, Today shows it with an
 Update button. The APK is downloaded natively, checked against its SHA-256 and handed to Android's installer (Android
@@ -52,7 +52,7 @@ signed with the debug key, and a phone with one of those can't take a release ov
 
 ## Someone lost every passkey
 
-An admin makes a recovery code in You → People, or on the server:
+An admin makes a recovery code in You → People and invites, or on the server:
 
 ```sh
 docker compose exec -u node api node api/recover.js "their name"

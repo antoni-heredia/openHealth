@@ -42,7 +42,7 @@ of the last weigh-ins while losing about 0.4 kg a week; the earlier 10 %-per-rea
 ## Body composition
 
 Xiaomi's scales measure only weight and impedance (a weak current from foot to foot, one frequency). Everything else is
-worked out from the impedance with the person's height, age and sex, by the method chosen in You → Body composition
+worked out from the impedance with the person's height, age and sex, by the method chosen in You → Body composition and energy
 (`core/body.ts`). No formula is exact for one person: they are population estimates that move with hydration, the time
 of day and wet or dry feet, so the trend over weeks means more than one number. Keep one method and compare trends.
 
@@ -108,7 +108,7 @@ is shown as it is. When none saved it, openHealth estimates it, marked ≈:
   weigh-in's own basal within 90 days; otherwise Mifflin–St Jeor (1990) with the latest weight then, the height, the age
   and the sex: 10·kg + 6.25·cm − 5·age + 5 (men) or − 161 (women). The lean mass is the better guide: two people of the
   same weight burn differently at rest by their muscle, not their fat.
-- **The day without exercise** (You → Your day, without exercise), as a physical activity level of FAO/WHO/UNU, *Human
+- **The day without exercise** (You → Body composition and energy → Your day, without exercise), as a physical activity level of FAO/WHO/UNU, *Human
   energy requirements* (2004), whose ranges are sedentary 1.40–1.69, active 1.70–1.99 and vigorous 2.00–2.40; the low end
   of each is taken, as the ranges already hold some leisure activity, and the exercise is added apart: sitting most of
   the day 1.40 (the default), on your feet now and then 1.55, most of the day 1.70, hard physical work 1.90. These

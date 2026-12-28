@@ -1,7 +1,8 @@
 // Readings over time: each series as dots (the readings) and/or a 2 px line (a trend), quiet grid lines, optional
 // reference lines (the home blood-pressure limits) and a crosshair that reads the nearest day. Without numbers
 // (lib/chartNumbers.ts, the eye in its corner): the same shape and dates, no values. With [hours], one day by its hours.
-// It opens with two fingers (lib/useZoom.ts); then its scale is that of what shows, and each reading is a dot.
+// With [bars], a column a day from zero: what adds up through it (steps). It opens with two fingers (lib/useZoom.ts); then
+// its scale is that of what shows, and each reading is a dot.
 
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { lang, num, t } from '../i18n.ts'
@@ -11,13 +12,15 @@ import { dayTicks, hourTicks } from '../lib/zoom.ts'
 import { zoneOffset } from '../../../core/gatt.ts'
 import { Icon } from './icons.tsx'
 
-export interface Series { name: string; color: string; points: { x: number; y: number }[]; dots?: boolean; line?: boolean; digits?: number }
+export interface Series { name: string; color: string; points: { x: number; y: number }[]; dots?: boolean; line?: boolean; bars?: boolean; digits?: number }
 
 const PAD = { l: 40, r: 10, t: 22, b: 22 }
 /** Without the values on the left, the plot takes the room. */
 const BARE = { ...PAD, l: 10 }
 const DAY = 86400_000
 const HOUR = 3600_000
+/** What is left, in days, beside the first and the last column. */
+const EDGE = 0.6
 
 function niceStep(span: number, ticks: number) {
   const raw = span / ticks
@@ -110,14 +113,17 @@ export function TrendChart({ series, refs = [], height = 200, unit = '', from, t
     return () => ro.disconnect()
   }, [])
 
+  const bars = series.some(s => s.bars)
   const w = Math.max(60, width - P.l - P.r)
   const h = height - P.t - P.b
   const base = useMemo(() => {
     const all = series.flatMap(s => s.points)
     if (!all.length) return null
     const xs = all.map(p => p.x)
-    const x0 = from ?? Math.min(...xs)
-    return { x0, x1: Math.max(to ?? Math.max(...xs), x0 + DAY), scale: scaleOf([...all.map(p => p.y), ...refs.map(r => r.y)]) }
+    // The first and the last column whole
+    const room = bars ? DAY * EDGE : 0
+    const x0 = (bars ? Math.min(...xs) : from ?? Math.min(...xs)) - room
+    return { x0, x1: Math.max((bars ? Math.max(...xs) : to ?? Math.max(...xs)) + room, x0 + DAY), scale: scaleOf([...all.map(p => p.y), ...refs.map(r => r.y), ...(bars ? [0] : [])]) }
   }, [series, refs, from, to])
   const long = base ? base.x1 - base.x0 : DAY
   const zoom = useZoom(ref, {
@@ -133,7 +139,7 @@ export function TrendChart({ series, refs = [], height = 200, unit = '', from, t
   const shown = useMemo(() => (zoom.zoomed ? sorted.map(s => ({ ...s, points: within(s.points, x0, x1) })) : series), [sorted, zoom.zoomed, x0, x1])
   const scale = useMemo(() => {
     const ys = zoom.zoomed ? shown.flatMap(s => s.points.filter(p => p.x >= x0 && p.x <= x1).map(p => p.y)) : []
-    return ys.length ? scaleOf(ys) : base?.scale ?? { lo: 0, hi: 1, step: 1 }
+    return ys.length ? scaleOf(bars ? [0, ...ys] : ys) : base?.scale ?? { lo: 0, hi: 1, step: 1 }
   }, [base, shown, zoom.zoomed])
   const { at: dom, open } = useGlide(scale, zoom.moving, zoom.zoomed)
 
@@ -151,7 +157,8 @@ export function TrendChart({ series, refs = [], height = 200, unit = '', from, t
     }
     // About one date label per 90 px
     const n = hours ? 5 : Math.max(2, Math.min(6, Math.floor(w / 90)))
-    return { sx, sy, yTicks, step, xTicks: Array.from({ length: n }, (_, i) => x0 + ((x1 - x0) * i) / (n - 1)) }
+    const edge = bars ? DAY * EDGE : 0
+    return { sx, sy, yTicks, step, xTicks: Array.from({ length: n }, (_, i) => x0 + edge + ((x1 - x0 - 2 * edge) * i) / (n - 1)) }
   }, [base, x0, x1, w, h, P, hours, dom.lo, dom.hi, scale.step, zoom.zoomed, zoom.moving])
 
   const fmtTime = (ms: number) => new Date(ms).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit', timeZone: hours?.tz })
@@ -196,17 +203,23 @@ export function TrendChart({ series, refs = [], height = 200, unit = '', from, t
           ))}
           {shown.map(s => (
             <g key={s.name}>
+              {s.bars && s.points.map((p, i) => {
+                const wide = Math.max(1.5, Math.min(22, (w * DAY) / (x1 - x0) - 2)), top = g.sy(p.y), r = Math.min(4, wide / 2)
+                const x = g.sx(p.x) - wide / 2, foot = g.sy(0)
+                return p.y > 0 && <path key={i} fill={s.color} opacity={read && read[0]?.p !== p ? 0.55 : 1}
+                  d={`M${x} ${foot}V${Math.min(foot, top + r)}q0 ${-r} ${r} ${-r}h${wide - 2 * r}q${r} 0 ${r} ${r}V${foot}z`} />
+              })}
               {s.line && stretches(s.points, hours?.gap).map((part, i) => (
                 <polyline key={i} fill="none" stroke={s.color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round"
                   points={(part.length > 1 ? part : [part[0], part[0]]).map(p => `${g.sx(p.x).toFixed(1)},${g.sy(p.y).toFixed(1)}`).join(' ')} />
               ))}
               {/* Open enough, a line shows the readings it goes through */}
-              {((s.dots ?? !s.line) || (zoom.zoomed && s.points.length * 9 < w)) && s.points.map((p, i) => <circle key={i} cx={g.sx(p.x)} cy={g.sy(p.y)} r={s.points.length > 120 ? 2 : 3} fill={s.color} opacity={s.line && s.dots !== false ? 0.5 : 0.9} />)}
+              {!s.bars && ((s.dots ?? !s.line) || (zoom.zoomed && s.points.length * 9 < w)) && s.points.map((p, i) => <circle key={i} cx={g.sx(p.x)} cy={g.sy(p.y)} r={s.points.length > 120 ? 2 : 3} fill={s.color} opacity={s.line && s.dots !== false ? 0.5 : 0.9} />)}
             </g>
           ))}
           </g>
           {read?.[0] && <line x1={g.sx(read[0].p.x)} x2={g.sx(read[0].p.x)} y1={P.t} y2={P.t + h} stroke="var(--label-3)" strokeWidth="1" />}
-          {read?.map(({ s, p }) => <circle key={s.name} cx={g.sx(p.x)} cy={g.sy(p.y)} r="4.5" fill={s.color} stroke="var(--surface)" strokeWidth="2" />)}
+          {read?.filter(({ s }) => !s.bars).map(({ s, p }) => <circle key={s.name} cx={g.sx(p.x)} cy={g.sy(p.y)} r="4.5" fill={s.color} stroke="var(--surface)" strokeWidth="2" />)}
         </svg>
       )}
       {read?.length ? (

@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react'
 import { api, type Measurement, type Session } from '../api.ts'
 import { lang, num, t, tn } from '../i18n.ts'
 import { Icon } from '../components/icons.tsx'
-import { Card, Tile, useData } from '../components/ui.tsx'
+import { Card, Sheet, Tile, useData } from '../components/ui.tsx'
 import { durationText, SPORT_COLORS, SPORT_NAMES } from '../lib/activityText.tsx'
 import { SessionRow, SessionSheet } from './Activity.tsx'
 import { ReadingRow, ReadingSheet } from './Reading.tsx'
@@ -83,7 +83,7 @@ export function ActivityCalendar() {
           const future = k > today
           return (
             <button key={k} className={'cal-day' + (k === today ? ' today' : '') + (future ? ' future' : '')} disabled={future}
-              style={{ background: share > 0 ? `color-mix(in srgb, var(--green) ${Math.round(8 + share * 30)}%, transparent)` : undefined }}
+              style={{ background: share > 0 ? `color-mix(in srgb, var(--d-activity) ${Math.round(8 + share * 30)}%, transparent)` : undefined }}
               aria-label={new Date(ym.y, ym.m, d).toLocaleDateString(lang, { weekday: 'long', day: 'numeric', month: 'long' }) + (sports.length ? ': ' + sports.map(s => t(SPORT_NAMES[s])).join(', ') : '')}
               onClick={() => setOpen(k)}>
               <span className="num">{d}</span>
@@ -119,44 +119,42 @@ function DaySheet({ day, onClose, onChanged }: { day: Day; onClose: () => void; 
   const hr = day.sessions.filter(s => s.hrAvg)
   const nothing = !day.sessions.length && !day.readings.length && !e
   return (
-    <div className="sheet-back" onClick={onClose}>
-      <div className="sheet appear" onClick={ev => ev.stopPropagation()} role="dialog" aria-label={date}>
-        <div className="stack">
-          <h3 style={{ margin: 0 }}>{date.charAt(0).toUpperCase() + date.slice(1)}</h3>
-          {nothing && <div className="muted">{t('Nothing this day')}</div>}
-          {e && (
+    <>
+      <Sheet label={date} onClose={onClose}>
+        <h3 style={{ margin: 0 }}>{date.charAt(0).toUpperCase() + date.slice(1)}</h3>
+        {nothing && <div className="muted">{t('Nothing this day')}</div>}
+        {e && (
+          <div className="row3">
+            <Tile label={t('Steps')} value={e.steps !== null ? num(e.steps) : '—'} />
+            <Tile label={t('Active')} value={e.activeKcal !== null ? num(e.activeKcal) : '—'} unit="kcal" />
+            <Tile label={t('Total')} value={e.totalKcal !== null ? (e.totalEstimated ? '≈ ' : '') + num(e.totalKcal) : '—'} unit="kcal" />
+          </div>
+        )}
+        {e?.totalEstimated && e.bmrKcal !== null && (
+          <div className="small muted">{t('≈ basal {bmr} kcal × your day, plus the sessions', { bmr: num(e.bmrKcal) })}</div>
+        )}
+        {day.sessions.length > 0 && (
+          <>
             <div className="row3">
-              <Tile label={t('Steps')} value={e.steps !== null ? num(e.steps) : '—'} />
-              <Tile label={t('Active')} value={e.activeKcal !== null ? num(e.activeKcal) : '—'} unit="kcal" />
-              <Tile label={t('Total')} value={e.totalKcal !== null ? (e.totalEstimated ? '≈ ' : '') + num(e.totalKcal) : '—'} unit="kcal" />
+              <Tile label={t('Training')} value={durationText(trained)} />
+              {distance > 0 && <Tile label={t('Distance')} value={num(distance / 1000, 1)} unit="km" />}
+              {hr.length > 0 && <Tile label={t('Heart rate')} value={Math.round(hr.reduce((a, s) => a + s.hrAvg! * (s.end - s.start), 0) / hr.reduce((a, s) => a + s.end - s.start, 0))} unit={t('bpm')} />}
             </div>
-          )}
-          {e?.totalEstimated && e.bmrKcal !== null && (
-            <div className="small muted">{t('≈ basal {bmr} kcal × your day, plus the sessions', { bmr: num(e.bmrKcal) })}</div>
-          )}
-          {day.sessions.length > 0 && (
-            <>
-              <div className="row3">
-                <Tile label={t('Training')} value={durationText(trained)} />
-                {distance > 0 && <Tile label={t('Distance')} value={num(distance / 1000, 1)} unit="km" />}
-                {hr.length > 0 && <Tile label={t('Heart rate')} value={Math.round(hr.reduce((a, s) => a + s.hrAvg! * (s.end - s.start), 0) / hr.reduce((a, s) => a + s.end - s.start, 0))} unit={t('bpm')} />}
+            {bySport.size > 1 && (
+              <div className="sport-split" style={{ marginTop: 0 }}>
+                {[...bySport].map(([s, ms]) => <span key={s} className="small"><i style={{ background: SPORT_COLORS[s] }} />{t(SPORT_NAMES[s])} <span className="muted num">{durationText(ms)}</span></span>)}
               </div>
-              {bySport.size > 1 && (
-                <div className="sport-split" style={{ marginTop: 0 }}>
-                  {[...bySport].map(([s, ms]) => <span key={s} className="small"><i style={{ background: SPORT_COLORS[s] }} />{t(SPORT_NAMES[s])} <span className="muted num">{durationText(ms)}</span></span>)}
-                </div>
-              )}
-              <div className="group">{day.sessions.map(s => <SessionRow key={s.id} s={s} onOpen={() => setSession(s)} />)}</div>
-            </>
-          )}
-          {day.readings.length > 0 && (
-            <div className="group">{day.readings.sort((a, b) => a.at - b.at).map(m => <ReadingRow key={m.id} m={m} onOpen={() => setReading(m)} />)}</div>
-          )}
-          <button className="linklike" onClick={onClose}>{t('Done')}</button>
-        </div>
-      </div>
-      {session && <div onClick={ev => ev.stopPropagation()}><SessionSheet s={session} onClose={() => setSession(null)} onDeleted={() => { setSession(null); onChanged(); onClose() }} /></div>}
-      {reading && <div onClick={ev => ev.stopPropagation()}><ReadingSheet m={reading} onClose={() => setReading(null)} onChanged={() => { onChanged(); onClose() }} /></div>}
-    </div>
+            )}
+            <div className="group">{day.sessions.map(s => <SessionRow key={s.id} s={s} onOpen={() => setSession(s)} />)}</div>
+          </>
+        )}
+        {day.readings.length > 0 && (
+          <div className="group">{day.readings.sort((a, b) => a.at - b.at).map(m => <ReadingRow key={m.id} m={m} onOpen={() => setReading(m)} />)}</div>
+        )}
+        <button className="linklike" onClick={onClose}>{t('Done')}</button>
+      </Sheet>
+      {session && <SessionSheet s={session} onClose={() => setSession(null)} onDeleted={() => { setSession(null); onChanged(); onClose() }} />}
+      {reading && <ReadingSheet m={reading} onClose={() => setReading(null)} onChanged={() => { onChanged(); onClose() }} />}
+    </>
   )
 }

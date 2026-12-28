@@ -1,17 +1,17 @@
 // Sleep: the night by its stages, and the nights of the weeks behind it. What a band estimates from movement and pulse
-// (core/bands), said as such. Today's card is here too.
+// (core/bands), said as such.
 
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { api, type Night, type Sleep as SleepRow, type Vitals } from '../api.ts'
+import { api, type Night, type Sleep as SleepRow } from '../api.ts'
 import { lang, t } from '../i18n.ts'
-import { navigate } from '../router.ts'
+import { goBack, navigate } from '../router.ts'
 import { Icon } from '../components/icons.tsx'
-import { Card, Empty, Group, lit, Row, Screen, Spinner, Tile, useData } from '../components/ui.tsx'
+import { Card, Empty, Group, Row, Screen, Spinner, Tile, useData } from '../components/ui.tsx'
 import { TrendChart, ZoomBack, ZoomPlace } from '../components/TrendChart.tsx'
-import { VitalCard } from '../components/VitalCard.tsx'
-import { STAGE_COLORS, STAGE_NAMES, STAGE_ORDER, VITALS } from '../lib/bandText.ts'
+import { StageLegend } from '../components/Stages.tsx'
+import { STAGE_COLORS, STAGE_NAMES, STAGE_ORDER } from '../lib/bandText.ts'
 import { useBand } from '../lib/bands.ts'
-import { chartStart, dayText, lowerOf, timeText } from '../lib/describe.ts'
+import { chartStart, dayText, timeText } from '../lib/describe.ts'
 import { durationText } from '../lib/activityText.tsx'
 import { useChartNumbers } from '../lib/chartNumbers.ts'
 import { useZoom } from '../lib/useZoom.ts'
@@ -37,17 +37,6 @@ function useWidth() {
     return () => ro.disconnect()
   }, [])
   return [ref, width] as const
-}
-
-/** Each stage with its colour and how long it lasted. */
-function StageLegend({ s }: { s: SleepStats }) {
-  const staged = s.deep + s.light + s.rem > 0
-  if (!staged) return null
-  return (
-    <div className="mass-legend">
-      {[...STAGE_ORDER].reverse().filter(x => s[x] > 0).map(x => <span key={x}><i style={{ background: STAGE_COLORS[x] }} />{t(STAGE_NAMES[x])} <b>{minutes(s[x])}</b></span>)}
-    </div>
-  )
 }
 
 /** The night from left to right, each stage in its own lane: the deeper, the lower. It opens with two fingers. */
@@ -78,7 +67,7 @@ function Hypnogram({ s }: { s: SleepRow }) {
     if (Number(new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', timeZone: s.tz })) % every === 0 && x(ms) - x(s.start) > 48 && x(s.end) - x(ms) > 48) marks.push(ms)
   }
   return (
-    <div className="tchart" ref={ref} {...zoom.on}>
+    <div className="tchart bare" ref={ref} {...zoom.on}>
       <svg width={width} height={T + h + 22} role="img" aria-label={t('The night by its stages')}>
         {lanes.map((stage, i) => (
           <g key={stage}>
@@ -140,7 +129,7 @@ function NightBars({ nights, from, to, open, onOpen }: { nights: Night[]; from: 
     onOpen(near.n.day)
   }
   return (
-    <div className="tchart" ref={ref} {...zoom.on} style={{ cursor: 'pointer' }}>
+    <div className="tchart bare" ref={ref} {...zoom.on} style={{ cursor: 'pointer' }}>
       <svg width={width} height={H} role="img" aria-label={t('Hours of sleep each night')}>
         {Array.from({ length: Math.floor(top / step) + 1 }, (_, i) => i * step).map(hour => (
           <g key={hour}>
@@ -204,7 +193,7 @@ export function Sleep() {
     data.reload()
   }
   return (
-    <Screen title={t('Sleep')} back={() => navigate('/health')}>
+    <Screen title={t('Sleep')} back={() => goBack('/health')}>
       {chips}
       {!data.data && !data.error && <Spinner />}
       {data.error && <Card><div className="error">{t('Could not load. Try again.')}</div></Card>}
@@ -232,11 +221,11 @@ export function Sleep() {
       )}
       {list.length > 1 && (
         <Card>
-          <div className="card-head"><span className="kicker" style={{ color: 'var(--sl-kicker)' }}>{t('Night by night')}</span></div>
+          <div className="card-head"><span className="kicker">{t('Night by night')}</span></div>
           {span <= 92
             ? <NightBars nights={list} from={start} to={last} open={night!.day} onOpen={setPicked} />
             : <TrendChart height={180} unit="h" from={Date.parse(start + 'T12:00:00Z')} to={Date.parse(last + 'T12:00:00Z')}
-              series={[{ name: t('Asleep'), color: STAGE_COLORS.light, dots: true, digits: 1, points: list.map(n => ({ x: Date.parse(n.day + 'T12:00:00Z'), y: n.total.asleep / 60 })) }]} />}
+              series={[{ name: t('Asleep'), color: 'var(--d-sleep)', dots: true, digits: 1, points: list.map(n => ({ x: Date.parse(n.day + 'T12:00:00Z'), y: n.total.asleep / 60 })) }]} />}
           <div className="row3" style={{ marginTop: 10 }}>
             <Tile label={t('Average')} value={minutes(mean(s => s.asleep))} />
             {mean(s => s.deep) > 0 && <Tile label={t('Deep sleep')} value={minutes(mean(s => s.deep))} />}
@@ -245,44 +234,7 @@ export function Sleep() {
         </Card>
       )}
       {night && <div className="note" style={{ padding: '0 4px' }}>{t('The stages are the band’s estimate from movement and pulse: the hours asleep are more to be trusted than the split between them.')}</div>}
-      {night && <Group><Row icon={<Icon.trash />} color="var(--label-3)" title={t('Delete this night')} chevron={false} onClick={remove} /></Group>}
+      {night && <Group><Row icon={<Icon.trash />} title={t('Delete this night')} chevron={false} onClick={remove} /></Group>}
     </Screen>
   )
-}
-
-/** On Today: last night, once its day has come, and the last the band measured today. */
-export function BandToday({ vitals }: { vitals: Vitals | null }) {
-  const { phase, news, pulled } = useBand()
-  const today = localDay(Date.now())
-  const curves = useData(() => api.curves({ from: today, to: today }), [today, news])
-  const night = vitals?.night?.day === today ? vitals.night : null
-  const latest = VITALS.flatMap(v => vitals?.metrics.find(m => m.metric === v && m.day === today) ?? [])
-  return (
-    <>
-      {phase !== 'idle' && !pulled && <div className="band-line" role="status"><span className="spinner" />{phase === 'connecting' ? t('Looking for the band…') : t('Reading the band…')}</div>}
-      {night && (
-        <Card className="appear lit" style={lit('var(--sl-kicker)')} onClick={() => navigate('/sleep')}>
-          <div className="card-head">
-            <span className="kicker" style={{ color: 'var(--sl-kicker)' }}>{t('Sleep')}</span>
-            <span className="small muted">{timeText(night.sleeps[0].start, night.sleeps[0].tz)} – {timeText(night.sleeps[0].end, night.sleeps[0].tz)}</span>
-          </div>
-          <div className="reading"><span className="big">{minutes(night.total.asleep)}</span></div>
-          <StageBar s={night.total} />
-          <StageLegend s={night.total} />
-        </Card>
-      )}
-      {latest.length > 0 && (
-        <div className="vital-cards">
-          {latest.map(m => <VitalCard key={m.metric} latest={m} points={curves.data?.curves.find(c => c.metric === m.metric)?.points} dia={lowerOf(m, vitals!.metrics)} />)}
-        </div>
-      )}
-    </>
-  )
-}
-
-/** A night in one thin bar, split by its stages; the legend under it says how long each. */
-function StageBar({ s }: { s: SleepStats }) {
-  const parts = [...STAGE_ORDER].reverse().filter(x => s[x] > 0)
-  if (parts.length < 2) return null
-  return <div className="mass-bar" style={{ height: 8, marginTop: 8 }}>{parts.map(x => <span key={x} style={{ flexGrow: s[x], background: STAGE_COLORS[x] }} />)}</div>
 }

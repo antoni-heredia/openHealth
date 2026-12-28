@@ -40,7 +40,7 @@ export function UpdateCard() {
   if (!check?.hasUpdate || !check.latest) return null
   return (
     <Card className="appear">
-      <div className="card-head"><span className="kicker" style={{ color: 'var(--acc)' }}>{t('New version')}</span></div>
+      <div className="card-head"><span className="kicker">{t('New version')}</span></div>
       <div style={{ fontWeight: 600, fontSize: 17 }}>
         {t('openHealth {version} is ready', { version: check.latest.version })}
         {check.latest.beta && <span className="tag" style={{ marginLeft: 8 }}>{t('Beta')}</span>}
@@ -67,13 +67,13 @@ export function AppVersionGroup() {
     : check.hasUpdate && check.latest ? t('{version} is ready to install', { version: check.latest.version })
     : t('Up to date')
   return (
-    <Group title={t('App')} foot={problem ?? undefined}>
-      <Row plain icon={<Icon.health />} color="var(--pink)" title={check ? t('Version {version}', { version: check.installed }) : 'openHealth'} sub={sub} />
+    <Group foot={problem ?? undefined}>
+      <Row plain icon={<Icon.health />} title={check ? t('Version {version}', { version: check.installed }) : 'openHealth'} sub={sub} />
       {check?.hasUpdate && (
-        <Row icon={<Icon.download />} color="var(--acc)" chevron={false} title={progress !== null ? t('Downloading… {p}', { p: percent(progress) }) : t('Update')}
+        <Row icon={<Icon.download />} chevron={false} title={progress !== null ? t('Downloading… {p}', { p: percent(progress) }) : t('Update')}
           onClick={progress !== null ? undefined : install} />
       )}
-      <Row plain icon={<Icon.bolt />} color="var(--orange)" title={t('I want betas')} sub={t('New versions before anyone else; they may have faults.')} chevron={false}
+      <Row plain icon={<Icon.bolt />} title={t('I want betas')} sub={t('New versions before anyone else; they may have faults.')} chevron={false}
         right={<label className="switch"><input type="checkbox" checked={channel} onChange={e => toggle(e.target.checked)} /><span /></label>} />
     </Group>
   )
@@ -95,10 +95,10 @@ export function AndroidAppGroup() {
       {qr ? (
         <div style={{ padding: '18px 16px', display: 'flex', justifyContent: 'center' }}><QrCode text={APK_URL} label={t('QR code to download the app')} /></div>
       ) : (
-        <Row icon={<Icon.image />} color="var(--acc)" title={t('Show the QR code to download it')} chevron={false} onClick={() => setQr(true)} />
+        <Row icon={<Icon.image />} title={t('Show the QR code to download it')} chevron={false} onClick={() => setQr(true)} />
       )}
-      <Row icon={<Icon.download />} color="var(--indigo)" title={t('Download the app')} href={{ href: APK_URL }} />
-      {beta && <Row icon={<Icon.bolt />} color="var(--orange)" title={t('Try the beta')} sub={t('{version}: new things to try, and it may have faults.', { version: beta.version })} href={{ href: beta.apkUrl }} />}
+      <Row icon={<Icon.download />} title={t('Download the app')} href={{ href: APK_URL }} />
+      {beta && <Row icon={<Icon.bolt />} title={t('Try the beta')} sub={t('{version}: new things to try, and it may have faults.', { version: beta.version })} href={{ href: beta.apkUrl }} />}
     </Group>
   )
 }

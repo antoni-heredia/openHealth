@@ -40,3 +40,11 @@ list of alarms is the good one: the band is told when it changed.
 
 **D10. One device a day for each measure.** With two bands (or a band and Health Connect's steps) the day is the one's
 that has most of it: never mixed, never added up.
+
+**D11. A colour is a measure, and the interface is ink.** With ten measures on one screen, an accent of its own for the
+buttons was one more colour that meant nothing, and measures sharing one could not be told apart. Now each has its own
+everywhere and nothing else is coloured (docs/dev/DESIGN_SYSTEM.md).
+
+**D12. Today's cards belong to the person, not to the device.** Which show and their order are in the profile
+(`today_cards`), so choosing on the phone changes the web too. The server only checks their shape: a card it does not know is
+kept, so a newer app loses nothing on an older server, and a card that arrives later finds its place by itself.

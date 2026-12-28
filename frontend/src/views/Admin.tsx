@@ -8,7 +8,7 @@ import type { AdminUser, AdminUserDetail, AuditEntry } from '../endpoints.ts'
 import { useSession } from '../context.ts'
 import { t, tn } from '../i18n.ts'
 import { Icon } from '../components/icons.tsx'
-import { Group, Row, useData, useToast } from '../components/ui.tsx'
+import { Group, Row, Sheet, useData, useToast } from '../components/ui.tsx'
 import { clock } from '../../../core/format.ts'
 
 const when = (ms: number | null) => (ms ? new Date(ms).toLocaleString() : '—')
@@ -50,42 +50,40 @@ function PersonSheet({ id, onClose, onChanged, onRecovery }: {
     run(() => api.deleteUser(u.id, u.handle), 'close')
   }
   return (
-    <div className="sheet-back" onClick={onClose}>
-      <div className="sheet appear share-sheet" onClick={e => e.stopPropagation()} role="dialog" aria-label={u?.displayName ?? t('People')}>
-        {!u ? <div className="muted">{error || t('Loading') + '…'}</div> : (
-          <>
-            <div>
-              <h3 style={{ margin: 0 }}>{u.displayName || u.handle}</h3>
-              <div className="small muted">@{u.handle} · {u.owner ? t('Owner') : u.role === 'admin' ? t('Admin') : t('Member')}{u.disabled ? ` · ${t('Locked')}` : ''}</div>
-            </div>
+    <Sheet label={u?.displayName ?? t('People')} onClose={onClose} className="share-sheet">
+      {!u ? <div className="muted">{error || t('Loading') + '…'}</div> : (
+        <>
+          <div>
+            <h3 style={{ margin: 0 }}>{u.displayName || u.handle}</h3>
+            <div className="small muted">@{u.handle} · {u.owner ? t('Owner') : u.role === 'admin' ? t('Admin') : t('Member')}{u.disabled ? ` · ${t('Locked')}` : ''}</div>
+          </div>
+          <Group>
+            <Row plain title={t('Last seen')} value={when(d.lastSeenAt)} />
+            <Row plain title={t('Signed in on')} value={tn(d.devices, '{n} phone or app', '{n} phones or apps')} />
+            <Row plain title={t('Ways in')} value={`${tn(u.passkeys, '{n} passkey', '{n} passkeys')}${u.hasPassword ? ` · ${t('Password')}` : ''}`} />
+            <Row plain title={t('Tracks on disk')} value={megabytes(d.storageBytes)} />
+            <Row plain title={t('Joined')} value={new Date(u.createdAt).toLocaleDateString()} />
+            {d.invitedBy && <Row plain title={t('Invited by')} value={d.invitedBy} />}
+            {d.recoveryUntil && <Row plain title={t('Recovery code until')} value={when(d.recoveryUntil)} />}
+          </Group>
+          {error && <div className="error" role="alert">{error}</div>}
+          {reachable && (
             <Group>
-              <Row plain title={t('Last seen')} value={when(d.lastSeenAt)} />
-              <Row plain title={t('Signed in on')} value={tn(d.devices, '{n} phone or app', '{n} phones or apps')} />
-              <Row plain title={t('Ways in')} value={`${tn(u.passkeys, '{n} passkey', '{n} passkeys')}${u.hasPassword ? ` · ${t('Password')}` : ''}`} />
-              <Row plain title={t('Tracks on disk')} value={megabytes(d.storageBytes)} />
-              <Row plain title={t('Joined')} value={new Date(u.createdAt).toLocaleDateString()} />
-              {d.invitedBy && <Row plain title={t('Invited by')} value={d.invitedBy} />}
-              {d.recoveryUntil && <Row plain title={t('Recovery code until')} value={when(d.recoveryUntil)} />}
+              {(u.role !== 'admin' || mine) && !u.owner && <Row icon={<Icon.key />} title={t('Recovery code')} onClick={() => { onRecovery(u); onClose() }} />}
+              <Row icon={<Icon.logout />} title={u.disabled ? t('Unlock the account') : t('Lock the account')} chevron={false}
+                onClick={() => !busy && (u.disabled || confirm(t('Lock {name}? They are signed out everywhere and cannot come back until you unlock them.', { name: u.handle }))) && run(() => u.disabled ? api.enableUser(u.id) : api.disableUser(u.id))} />
+              {mine && <Row icon={<Icon.user />} title={u.role === 'admin' ? t('Remove as admin') : t('Make admin')} chevron={false}
+                onClick={() => !busy && run(() => api.setRole(u.id, u.role === 'admin' ? 'member' : 'admin'))} />}
+              {mine && u.role === 'admin' && !u.disabled && <Row icon={<Icon.crown />} title={t('Hand the instance to them')} chevron={false}
+                onClick={() => !busy && confirm(t('Make {name} the owner? You stay an admin.', { name: u.handle })) && run(async () => { await api.transferOwner(u.id); location.reload() })} />}
+              <Row icon={<Icon.trash />} color="var(--red)" title={t('Delete the account')} chevron={false} onClick={() => !busy && remove()} />
             </Group>
-            {error && <div className="error" role="alert">{error}</div>}
-            {reachable && (
-              <Group>
-                {(u.role !== 'admin' || mine) && !u.owner && <Row icon={<Icon.key />} color="var(--indigo)" title={t('Recovery code')} onClick={() => { onRecovery(u); onClose() }} />}
-                <Row icon={<Icon.logout />} color="var(--orange)" title={u.disabled ? t('Unlock the account') : t('Lock the account')} chevron={false}
-                  onClick={() => !busy && (u.disabled || confirm(t('Lock {name}? They are signed out everywhere and cannot come back until you unlock them.', { name: u.handle }))) && run(() => u.disabled ? api.enableUser(u.id) : api.disableUser(u.id))} />
-                {mine && <Row icon={<Icon.user />} color="var(--teal, var(--indigo))" title={u.role === 'admin' ? t('Remove as admin') : t('Make admin')} chevron={false}
-                  onClick={() => !busy && run(() => api.setRole(u.id, u.role === 'admin' ? 'member' : 'admin'))} />}
-                {mine && u.role === 'admin' && !u.disabled && <Row icon={<Icon.crown />} color="var(--orange)" title={t('Hand the instance to them')} chevron={false}
-                  onClick={() => !busy && confirm(t('Make {name} the owner? You stay an admin.', { name: u.handle })) && run(async () => { await api.transferOwner(u.id); location.reload() })} />}
-                <Row icon={<Icon.trash />} color="var(--red)" title={t('Delete the account')} chevron={false} onClick={() => !busy && remove()} />
-              </Group>
-            )}
-            {!reachable && u.id !== me.id && <p className="small muted" style={{ margin: 0 }}>{u.owner ? t('The owner made this instance. Their way back is the server command (recover.js).') : t('Only the owner looks after another admin.')}</p>}
-            <button className="btn secondary" onClick={onClose}>{t('Close')}</button>
-          </>
-        )}
-      </div>
-    </div>
+          )}
+          {!reachable && u.id !== me.id && <p className="small muted" style={{ margin: 0 }}>{u.owner ? t('The owner made this instance. Their way back is the server command (recover.js).') : t('Only the owner looks after another admin.')}</p>}
+          <button className="btn secondary" onClick={onClose}>{t('Close')}</button>
+        </>
+      )}
+    </Sheet>
   )
 }
 
@@ -115,7 +113,7 @@ export function People() {
         </div>
       )}
       {list.data?.users.map(u => (
-        <Row key={u.id} icon={<Icon.user />} color={u.disabled ? 'var(--red)' : 'var(--label-3)'} title={u.displayName || u.handle}
+        <Row key={u.id} icon={<Icon.user />} color={u.disabled ? 'var(--red)' : undefined} title={u.displayName || u.handle}
           sub={`@${u.handle} · ${u.owner ? t('Owner') : u.role === 'admin' ? t('Admin') : t('Member')}${u.disabled ? ` · ${t('Locked')}` : ''}`}
           onClick={() => setOpen(u.id)} />
       ))}
@@ -136,7 +134,7 @@ export function ActivityLog() {
     setEntries(e => (before ? [...e, ...r.entries] : r.entries)); setMore(r.more)
   }
   useEffect(() => { if (shown) load().catch(() => {}) }, [shown])
-  if (!shown) return <Group><Row icon={<Icon.list />} color="var(--label-3)" title={t('Activity log')} onClick={() => setShown(true)} /></Group>
+  if (!shown) return <Group><Row icon={<Icon.list />} title={t('Activity log')} onClick={() => setShown(true)} /></Group>
   return (
     <Group title={t('Activity log')} foot={t('Sign-ins, recovery codes, locks, roles and deletions, with who and from where.')}>
       {entries.map(e => (
@@ -144,7 +142,7 @@ export function ActivityLog() {
           sub={`${new Date(e.at).toLocaleString()}${e.user ? ` · ${e.user}` : ''}${e.detail ? ` · ${e.detail}` : ''}${e.ip ? ` · ${e.ip}` : ''}`} />
       ))}
       {entries.length === 0 && <Row plain title={<span className="muted">{t('Nothing yet.')}</span>} />}
-      {more && <Row icon={<Icon.down />} color="var(--label-3)" title={t('Older')} chevron={false} onClick={() => load(entries.at(-1)?.id).catch(() => {})} />}
+      {more && <Row icon={<Icon.down />} title={t('Older')} chevron={false} onClick={() => load(entries.at(-1)?.id).catch(() => {})} />}
       {me.owner && <Row icon={<Icon.trash />} color="var(--red)" title={t('Delete entries older than a month')} chevron={false}
         onClick={async () => { if (!confirm(t('Delete the log entries older than 30 days?'))) return; const r = await api.clearAudit(30); say(tn(r.removed, '{n} entry deleted', '{n} entries deleted')); load().catch(() => {}) }} />}
       {toast}

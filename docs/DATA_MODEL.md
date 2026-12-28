@@ -17,6 +17,10 @@ One row per person: `units`, `birth_date`, `sex` (only for the formulas that nee
 `goal_weight_kg`, `composition_method` (`xiaomi`, `wu2015`, `sun2003`: docs/HEALTH.md#body-composition). Changing the
 method, the height, the sex or the date of birth works out again every weigh-in that has an impedance.
 
+`today_cards` is which cards Today shows and in what order (`core/today.ts`), as JSON `{ order, hidden }`: `order` has every
+card, shown or not; null is the order they come in. It is the person's, not the device's: the app and the web show the same. A
+card the server does not know is kept as it is, so a newer app loses nothing.
+
 ## measurements
 
 One reading of the body.
@@ -120,7 +124,7 @@ its day and id.
 `sourceRef` `zepp-<epoch ms>`. The export holds every profile of the Zepp account, so only the person's rows are kept
 (by the height of their profile). A weigh-in within 3 minutes and 0.25 kg of one already here (Health Connect, the
 scale) is the same one: it gets the composition it lacks instead of a second reading. On the server:
-`docker compose exec -T -u node api node api/import-zepp.js "name" Europe/Madrid < BODY_….csv`; on the web, You → Import.
+`docker compose exec -T -u node api node api/import-zepp.js "name" Europe/Madrid < BODY_….csv`; on the web, You → Connected apps and import.
 
 ## changes
 

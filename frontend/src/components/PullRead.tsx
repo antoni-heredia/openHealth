@@ -11,7 +11,7 @@ import { Icon } from './icons.tsx'
 import { reloadAll } from './ui.tsx'
 
 /** The screens that show what is read. Not the ECG's: the band would take its place in the phone's Bluetooth. */
-const SCREENS = /^\/(|health|activity|sleep|weight|pressure|vitals\/\w+|you\/band)$/
+const SCREENS = /^\/(|health|activity|sleep|weight|pressure|vitals\/\w+|readings\/\w+|you\/band)$/
 /** How far down, in px, for it to be read on letting go. */
 const FAR = 76
 /** The finger goes further than what it pulls. */

@@ -1,130 +1,82 @@
-// Today: the latest of each reading with what it means (the weight trend, the blood-pressure category and the week's
-// home average). Training, runs and food join it when the sister apps are linked (ROADMAP.md, v0.3).
+// Today: how one is at a glance. The cards the person chose, in their order (lib/todayCards.ts), each with its last value;
+// a card with nothing to say yet is not there. Everything about each measure is one tap behind it.
 
-import { useState } from 'react'
-import { api, type Measurement } from '../api.ts'
 import { useSession } from '../context.ts'
-import { num, t } from '../i18n.ts'
-import { navigate } from '../router.ts'
+import { lang, t } from '../i18n.ts'
+import { linkTo } from '../router.ts'
 import { Icon } from '../components/icons.tsx'
-import { Card, Empty, lit, Screen, Spinner, Tile, useData } from '../components/ui.tsx'
-import { TrendChart } from '../components/TrendChart.tsx'
-import { BP_CATEGORIES } from '../../../core/health.ts'
-import type { BpValue, WeightValue } from '../../../core/measurements.ts'
-import { ageText, BP_NAMES, bpColor, weightIn, weightText, weightUnit } from '../lib/describe.ts'
-import { AddSheet } from './Add.tsx'
-import { DeviceButtons } from './Devices.tsx'
-import { isNative } from '../lib/native.ts'
-import { typedIn } from '../lib/devices.ts'
-import { useBand } from '../lib/bands.ts'
+import { Card, Group, Row, Screen } from '../components/ui.tsx'
 import { UpdateCard } from '../components/AppUpdate.tsx'
-import { ActivityToday } from './Activity.tsx'
-import { BandToday } from './Sleep.tsx'
-import { DIRECTION_ARROWS, DIRECTION_NAMES, direction, useChartNumbers } from '../lib/chartNumbers.ts'
+import { cardHere, hasCard, TodayCardOf, WIDE } from '../components/TodayCards.tsx'
+import { useLatest } from '../lib/latest.ts'
+import { useTodayCards } from '../lib/todayCards.ts'
+import { isNative, phoneSettings } from '../lib/native.ts'
+import { Fab, useNewReading } from './Add.tsx'
 
-const DAY = 86400_000
-
-export function Fab({ onClick }: { onClick: () => void }) {
-  return <button className="fab" onClick={onClick} aria-label={t('New reading')}><Icon.plus /></button>
+/** Good morning until noon, and so on: the phone is looked at on waking up and before going to bed. */
+function greeting(name: string) {
+  const h = new Date().getHours()
+  if (h >= 5 && h < 13) return name ? t('Good morning, {name}', { name }) : t('Good morning')
+  if (h >= 13 && h < 21) return name ? t('Good afternoon, {name}', { name }) : t('Good afternoon')
+  return name ? t('Good evening, {name}', { name }) : t('Good evening')
 }
 
-export function Today() {
-  const { user, imperial } = useSession()
-  const summary = useData(() => api.summary())
-  const [adding, setAdding] = useState(false)
-  const s = summary.data
-  const today = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })
-  const { news } = useBand()
-  const band = useData(() => api.vitals(), [news])
-  const banded = !!band.data && (band.data.night !== null || band.data.metrics.length > 0)
-  const nothing = s && !s.weight && !s.bp && !s.restingHr && !s.spo2 && !banded
+/** With nothing yet: what can be done, the shortest first. */
+function FirstSteps() {
+  const start = useNewReading()
+  const { profile } = useSession()
+  const about = !!profile && (!profile.birthDate || !profile.heightCm || !profile.sex)
+  return (
+    <>
+      <Card className="appear">
+        <h3>{t('Your health, in one place')}</h3>
+        <div className="note">{t('Your first readings will show here. Start with whatever you have at hand:')}</div>
+      </Card>
+      <Group>
+        {isNative && <Row icon={<Icon.scale />} color="var(--d-weight)" title={t('Weigh in')} sub={t('With the scale, barefoot')} onClick={() => start({ is: 'scale' })} />}
+        {isNative && <Row icon={<Icon.pressure />} color="var(--d-sys)" title={t('Read the blood-pressure monitor')} sub={t('The last one on the monitor')} onClick={() => start({ is: 'monitor' })} />}
+        <Row icon={<Icon.edit />} title={t('Type a reading in')} sub={t('Weight, blood pressure, pulse or oxygen')} onClick={() => start({ is: 'menu' })} />
+        {isNative && !phoneSettings().band && <Row icon={<Icon.band />} title={t('Add a band')} sub={t('Sleep, heart rate, oxygen and steps, on their own')} href={linkTo('/you/band')} />}
+        {isNative && !phoneSettings().health && <Row icon={<Icon.health />} title={t('Use Health Connect')} sub={t('What other apps on this phone already know')} href={linkTo('/you/health-connect')} />}
+        {!isNative && <Row icon={<Icon.phone />} title={t('Get the phone app')} sub={t('It reads the scale, the monitor and a band')} href={linkTo('/you/phone')} />}
+        {about && <Row icon={<Icon.user />} title={t('Tell it about you')} sub={t('Age, height and sex: body composition needs them')} href={linkTo('/you/profile')} />}
+      </Group>
+    </>
+  )
+}
 
-  const w = s?.weight
-  const b = s?.bp
-  const wv = w?.latest.value as WeightValue | undefined
-  const bv = b?.latest.value as BpValue | undefined
-  const since = Date.now() - 30 * DAY
-  const recent = w?.days.filter(d => new Date(d.day + 'T12:00:00Z').getTime() >= since) ?? []
-  // Without numbers (lib/chartNumbers.ts): the weight's way, not its figures; steady within 0.1 kg a week
-  const [numbers] = useChartNumbers()
-  const way = direction(w?.weeklyRate ?? 0, 0.1)
+/** The place of the cards while they come, so nothing jumps. */
+const Waiting = () => (
+  <div className="today-grid" role="status" aria-label={t('Loading')}>
+    {[true, true, false, false, true].map((wide, i) => <span key={i} className={'tcard ghost' + (wide ? ' wide' : '')} />)}
+  </div>
+)
+
+export function Today() {
+  const { user } = useSession()
+  const all = useLatest()
+  const [cards] = useTodayCards()
+  const date = new Date().toLocaleDateString(lang, { weekday: 'long', day: 'numeric', month: 'long' })
+  const here = cards.filter(c => c.on && cardHere(c.id) && hasCard(c.id, all)).map(c => c.id)
+  // Of the small ones, two to a row: an odd one out takes the whole of its own
+  const small = here.filter(id => !WIDE.has(id))
+  const lone = small.length % 2 ? small[small.length - 1] : null
+  const nothing = all.ready && !all.error && Object.keys(all.of).length === 0
 
   return (
-    <Screen title={user.displayName ? t('Hello, {name}', { name: user.displayName }) : t('Hello')} subtitle={today.charAt(0).toUpperCase() + today.slice(1)}>
-      {!s && !summary.error && <Spinner />}
-      {summary.error && <Card><div className="error">{t('Could not load. Try again.')}</div></Card>}
+    <Screen title={greeting(user.displayName)} subtitle={date.charAt(0).toUpperCase() + date.slice(1)}
+      actions={nothing ? undefined : <a className="icon-btn" aria-label={t('Edit the cards')} title={t('Edit the cards')} {...linkTo('/cards')}><Icon.sliders /></a>}>
       {isNative && <UpdateCard />}
-      {isNative && <DeviceButtons onSaved={summary.reload} />}
-      <BandToday vitals={band.data} />
-      {nothing && (
-        <Empty icon={<Icon.health />} title={t('Nothing here yet')} text={isNative ? t('Step on the scale or read the monitor with the buttons above, or type a reading in with +.') : t('Weigh yourself or take your blood pressure, and type it in with +.')}
-          action={<button className="btn small" onClick={() => setAdding(true)}><Icon.plus />{t('New reading')}</button>} />
+      {all.error && !all.summary && <Card className="wide"><div className="error">{t('Could not load. Try again.')}</div></Card>}
+      {!all.ready ? <Waiting /> : nothing ? <FirstSteps /> : (
+        <>
+          <div className="today-grid">{here.map(id => <TodayCardOf key={id} id={id} all={all} lone={id === lone} />)}</div>
+          {!here.length && <Card className="wide"><div className="note center">{t('Every card is hidden. Choose the ones you want to see.')}</div></Card>}
+          <a className="btn small quiet" {...linkTo('/cards')}><Icon.sliders />{t('Edit the cards')}</a>
+          <div className="note center">{t('openHealth is not a medical device: talk to your doctor about what the readings mean for you.')}</div>
+        </>
       )}
-      {w && wv && (
-        <Card className="appear lit" style={lit('var(--d-weight)')} onClick={() => navigate('/weight')}>
-          <div className="card-head">
-            <span className="kicker" style={{ color: 'var(--d-weight)' }}>{t('Weight')}</span>
-            <span className="small muted">{ageText(w.latest.at)}</span>
-          </div>
-          {numbers ? (
-            <>
-            <div className="reading"><span className="big">{num(weightIn(wv.kg, imperial), 1)}</span><span className="unit">{weightUnit(imperial)}</span></div>
-            <div className="small muted" style={{ marginTop: 2 }}>
-              {t('Trend {w}', { w: weightText(w.trend, imperial) })}
-              {w.weeklyRate !== null && ` · ${w.weeklyRate > 0 ? '+' : ''}${weightText(w.weeklyRate, imperial, 2)} ${t('a week')}`}
-            </div>
-            </>
-          ) : (
-            <div className="reading"><span className="big">{DIRECTION_ARROWS[way]} {t(DIRECTION_NAMES[way])}</span><span className="unit">{t('trend')}</span></div>
-          )}
-          {recent.length > 1 && (
-            <div style={{ marginTop: 10 }}>
-              <TrendChart still height={110} unit={weightUnit(imperial)} from={since} to={Date.now()} series={[
-                { name: t('Weigh-ins'), color: 'var(--d-weight)', dots: true, digits: 1, points: recent.map(d => ({ x: new Date(d.day + 'T12:00:00Z').getTime(), y: weightIn(d.kg, imperial) })) },
-                { name: t('Trend'), color: 'var(--d-trend)', line: true, dots: false, digits: 1, points: recent.map(d => ({ x: new Date(d.day + 'T12:00:00Z').getTime(), y: weightIn(d.trend, imperial) })) },
-              ]} />
-            </div>
-          )}
-          {numbers && <div className="row3" style={{ marginTop: 10 }}>
-            {w.bmi !== null && <Tile label={t('BMI')} value={num(w.bmi, 1)} />}
-            {w.toGoal !== null && <Tile label={t('To your goal')} value={w.toGoal === 0 ? t('There') : weightText(Math.abs(w.toGoal), imperial)} note={w.toGoal < 0 ? t('below it') : undefined} />}
-            {wv.fatPct !== undefined && <Tile label={t('Body fat')} value={num(wv.fatPct, 1)} unit="%" />}
-          </div>}
-        </Card>
-      )}
-      {b && bv && (
-        <Card className="appear lit" style={lit('var(--d-sys)')} onClick={() => navigate('/pressure')}>
-          <div className="card-head">
-            <span className="kicker" style={{ color: 'var(--d-sys)' }}>{t('Blood pressure')}</span>
-            <span className="small muted">{ageText(b.latest.at)}</span>
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-            <div className="reading"><span className="big">{bv.sys}/{bv.dia}</span><span className="unit">mmHg{bv.pulse ? ` · ${bv.pulse} ${t('bpm')}` : ''}</span></div>
-            <span className="pill" style={{ background: bpColor(b.category) }}>{t(BP_NAMES[b.category])}</span>
-          </div>
-          <div className="bp-scale" aria-hidden="true">
-            {BP_CATEGORIES.map((c, i) => <span key={c} className={c === b.category ? 'on' : ''} style={{ background: `var(--bp-${i})` }} />)}
-          </div>
-          {b.week && (
-            <div className="small" style={{ marginTop: 10 }}>
-              <span className="muted">{t('Last 7 days at home')}: </span>
-              <span className="num" style={{ fontWeight: 600, color: b.week.high ? 'var(--orange)' : undefined }}>{b.week.sys}/{b.week.dia}</span>
-              <span className="muted"> · {t('{n} readings', { n: b.week.n })}{b.week.high ? ` · ${t('above 135/85')}` : ''}</span>
-            </div>
-          )}
-          {bv.irregular && <div className="small" style={{ marginTop: 6, color: 'var(--orange)' }}>{t('The monitor saw an irregular pulse.')}</div>}
-        </Card>
-      )}
-      {(s?.restingHr || s?.spo2) && (
-        <div className="row2">
-          {s.restingHr && <Tile label={t('Resting heart rate')} icon={<Icon.pulse />} value={(s.restingHr.latest.value as { bpm: number }).bpm} unit={t('bpm')} note={ageText(s.restingHr.latest.at)} />}
-          {s.spo2 && <Tile label={t('Oxygen saturation')} icon={<Icon.drop />} value={num((s.spo2.latest.value as { pct: number }).pct, 0)} unit="%" note={ageText(s.spo2.latest.at)} />}
-        </div>
-      )}
-      <ActivityToday />
-      {s && !nothing && <div className="note" style={{ padding: '0 4px' }}>{t('openHealth is not a medical device: talk to your doctor about what the readings mean for you.')}</div>}
-      <Fab onClick={() => setAdding(true)} />
-      {adding && <AddSheet onClose={() => setAdding(false)} onSaved={(m: Measurement) => { setAdding(false); summary.reload(); if (isNative) typedIn(m) }} />}
+      <Fab />
     </Screen>
   )
 }

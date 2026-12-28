@@ -16,7 +16,7 @@ they do, and read the matching openRunning file first (`~/src/openRunning` on th
 
 ```
 core/       shared TypeScript, no dependencies: measurements.ts (types, checks), health.ts (blood-pressure categories,
-            weight trend, BMI, age), summary.ts (the Today screen), profile.ts; gatt.ts (standard Bluetooth health
+            weight trend, BMI, age), summary.ts (what Today asks for), today.ts (its cards), profile.ts; gatt.ts (standard Bluetooth health
             devices), xiaomi.ts (the scale's advertisements), body.ts (composition from impedance);
             curves.ts and sleep.ts (what a band measures), bands/ (a driver per brand of band: docs/BANDS.md). Erasable syntax only: Node 24 runs it
             as it is, Vite bundles it. Tests: *.test.ts with node:test
@@ -30,7 +30,7 @@ frontend/android/  the Capacitor app; its Kotlin in app/src/main/java/com/tonihe
 firmware/ecg/  the ECG device (ESP32 + AD8232, PlatformIO): one environment and one boards/<board>.h per board;
             src/protocol.h is docs/ECG_BLE.md in C; its own version (OH_FW_VERSION), images on every release
 web/        nginx image: builds the frontend, serves it at BASE_PATH, proxies /api
-docs/       guides; docs/dev/ design notes
+docs/       guides; docs/dev/ design notes (DESIGN_SYSTEM.md before touching a screen: a colour means a measure)
 ```
 
 ## Commands

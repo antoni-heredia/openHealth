@@ -67,6 +67,22 @@ test('fix and delete a reading; a deleted one stays gone', async () => {
   assert.equal(seqs, 3)
 })
 
+test('the cards of Today are the person\'s: kept in order, and back to how they come', async () => {
+  const as = t.signedIn('cards')
+  const get = async () => (await as('/api/v1/profile')).body.todayCards
+  assert.equal(await get(), null)
+  const mine = { order: ['bp', 'weight', 'one_of_a_newer_app'], hidden: ['weight'] }
+  const p = await as('/api/v1/profile', { method: 'PUT', body: { todayCards: mine } })
+  assert.deepEqual([p.status, p.body.todayCards], [200, mine])
+  assert.deepEqual(await get(), mine)
+  assert.equal((await as('/api/v1/profile', { method: 'PUT', body: { todayCards: { order: 'bp', hidden: [] } } })).body.field, 'todayCards')
+  // Another thing changed leaves them alone
+  await as('/api/v1/profile', { method: 'PUT', body: { units: 'imperial' } })
+  assert.deepEqual(await get(), mine)
+  await as('/api/v1/profile', { method: 'PUT', body: { units: 'metric', todayCards: null } })
+  assert.equal(await get(), null)
+})
+
 test('the summary and the profile', async () => {
   const as = t.signedIn('eva')
   assert.equal((await as('/api/v1/summary')).body.weight, null)

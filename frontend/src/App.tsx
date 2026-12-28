@@ -1,16 +1,20 @@
-// The signed-in app: four tabs and the screens behind them. Signed out: the sign-in screen.
+// The signed-in app: four tabs (a bar at the bottom of a phone, at the side of a computer) and the screens behind them.
+// Signed out: the sign-in screen.
 
 import { useEffect, useMemo, useState } from 'react'
-import { api, type Profile, type User } from './api.ts'
+import { api, type MeasurementType, type Profile, type User } from './api.ts'
 import { SessionContext, useSession } from './context.ts'
-import { linkTo, matchPath, navigate, useRoute } from './router.ts'
+import { goBack, linkTo, matchPath, navigate, useRoute } from './router.ts'
 import { t } from './i18n.ts'
 import { Icon } from './components/icons.tsx'
-import { Spinner } from './components/ui.tsx'
+import { forgetKept, Spinner } from './components/ui.tsx'
 import { SignIn } from './views/SignIn.tsx'
 import { Today } from './views/Today.tsx'
-import { Pressure, Weight } from './views/History.tsx'
+import { TodayEdit } from './views/TodayEdit.tsx'
+import { NewReading, useNewReading } from './views/Add.tsx'
+import { Pressure, Readings, Weight } from './views/History.tsx'
 import { You } from './views/You.tsx'
+import { isSetting, Settings } from './views/Settings.tsx'
 import { Activity } from './views/Activity.tsx'
 import { Health } from './views/Health.tsx'
 import { LabMarker, LabReportView, Labs } from './views/Labs.tsx'
@@ -28,30 +32,39 @@ import { PullRead } from './components/PullRead.tsx'
 
 // Health holds the body's measures: weight, blood pressure, lab tests, the ECG and what a band gives
 const TABS = [
-  { path: '/', label: 'Today', icon: Icon.health, also: [] as string[] },
-  { path: '/health', label: 'Health', icon: Icon.pulse, also: ['/weight', '/pressure', '/labs', '/ecg', '/sleep', '/vitals'] },
-  { path: '/activity', label: 'Activity', icon: Icon.activity, also: [] },
-  { path: '/you', label: 'You', icon: Icon.user, also: [] },
+  { path: '/', label: 'Today', icon: Icon.today, also: ['/cards'] },
+  { path: '/health', label: 'Health', icon: Icon.health, also: ['/weight', '/pressure', '/labs', '/ecg', '/sleep', '/vitals', '/readings'] },
+  { path: '/activity', label: 'Activity', icon: Icon.walk, also: [] as string[] },
+  { path: '/you', label: 'You', icon: Icon.user, also: [] as string[] },
 ]
 
+/** The screens of one measure: the button to add goes straight to it. */
+const TYPED: Record<string, MeasurementType> = { '/weight': 'weight', '/pressure': 'bp', '/readings/resting_hr': 'resting_hr', '/readings/spo2': 'spo2' }
+
 function TabBar({ path }: { path: string }) {
-  const active = TABS.find(tab => (tab.path === '/' ? path === '/' : [tab.path, ...tab.also].some(p => path === p || path.startsWith(p + '/'))))?.path
+  const start = useNewReading()
+  const under = (p: string) => path === p || (p !== '/' && path.startsWith(p + '/'))
+  const active = TABS.find(tab => [tab.path, ...tab.also].some(under))?.path
   return (
     <div className="tabs">
+      <div className="brand"><img src="icon.svg" alt="" />openHealth</div>
       <nav>
         {TABS.map(tab => (
           <a key={tab.path} {...linkTo(tab.path)} className={active === tab.path ? 'on' : ''} aria-current={active === tab.path ? 'page' : undefined}>
-            <tab.icon />{t(tab.label)}
+            <span><tab.icon /></span>{t(tab.label)}
           </a>
         ))}
       </nav>
+      <button className="btn" onClick={() => start(TYPED[path] ? { is: 'type', type: TYPED[path] } : { is: 'menu' })}><Icon.plus />{t('New reading')}</button>
     </div>
   )
 }
 
 function Routes() {
   const { path } = useRoute()
+  const { user } = useSession()
   if (path === '/') return <Today />
+  if (path === '/cards') return <TodayEdit />
   if (path === '/weight') return <Weight />
   if (path === '/pressure') return <Pressure />
   if (path === '/activity') return <Activity />
@@ -68,17 +81,20 @@ function Routes() {
   if (path === '/sleep') return <Sleep />
   const vital = matchPath('/vitals/:metric', path)
   if (vital && VITALS.includes(vital.metric as VitalMetric)) return <Vital key={vital.metric} metric={vital.metric as VitalMetric} />
+  if (path === '/readings/resting_hr' || path === '/readings/spo2') return <Readings key={path} type={path === '/readings/spo2' ? 'spo2' : 'resting_hr'} />
   if (path === '/you') return <You />
   if (isNative && path === '/you/band') return <Band />
   if (isNative && path === '/you/band/nearby') return <BandNearby />
   if (path === '/you/connect') return <Connect />
+  const setting = matchPath('/you/:screen', path)
+  if (setting && isSetting(setting.screen, user.role === 'admin')) return <Settings key={setting.screen} screen={setting.screen} />
   return <Redirect to="/" />
 }
 
 /** Standalone mode → a server: everything on the phone goes there first (views/Pair.tsx). */
 function Connect() {
   const { restart } = useSession()
-  return <Pair onUser={() => { navigate('/', { replace: true }); restart() }} onBack={() => history.back()} />
+  return <Pair onUser={() => { navigate('/', { replace: true }); restart() }} onBack={() => goBack('/you/server')} />
 }
 
 /** On opening the phone app: what was read without a connection goes up, and Health Connect is read. */
@@ -127,17 +143,19 @@ export function App() {
     profile,
     imperial: profile?.units === 'imperial',
     setProfile,
-    signOut: () => { api.logout().finally(() => { if (isNative) forgetToken(); setUser(null); setProfile(null); navigate('/', { replace: true }) }) },
-    restart: () => { setProfile(null); setUser(undefined); boot() },
+    signOut: () => { api.logout().finally(() => { if (isNative) forgetToken(); forgetKept(); setUser(null); setProfile(null); navigate('/', { replace: true }) }) },
+    restart: () => { forgetKept(); setProfile(null); setUser(undefined); boot() },
   } : null, [user, profile])
 
   if (user === undefined) return <Spinner />
   if (!user || !session) return isNative ? <Welcome onLocal={boot} onUser={setUser} /> : <SignIn onUser={setUser} />
   return (
     <SessionContext.Provider value={session}>
-      <Routes />
-      {isNative && <PullRead path={path} />}
-      {path !== '/you/connect' && <TabBar path={path} />}
+      <NewReading>
+        <Routes />
+        {isNative && <PullRead path={path} />}
+        {path !== '/you/connect' && <TabBar path={path} />}
+      </NewReading>
     </SessionContext.Provider>
   )
 }

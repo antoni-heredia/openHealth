@@ -34,7 +34,7 @@ version is higher than the one before: Android never installs a lower one over a
 
 The phone app asks GitHub for the releases once a session and offers its channel's newest (`frontend/src/lib/update.ts`).
 Off the beta channel, betas never show. Turning it off on a phone that has a beta warns that it cannot go back: it
-moves to the next stable release when it comes out (or uninstall and install the stable one). On the web, You → Android
+moves to the next stable release when it comes out (or uninstall and install the stable one). On the web, You → Phone
 app links the newest beta when there is one newer than the stable release.
 
 Betas are public: anyone can try them, by the switch or by the pre-release's link.

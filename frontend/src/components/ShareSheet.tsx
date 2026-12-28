@@ -4,7 +4,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { t } from '../i18n.ts'
 import { Icon } from './icons.tsx'
-import { Segmented } from './ui.tsx'
+import { Segmented, Sheet } from './ui.tsx'
 import { isNative } from '../lib/native.ts'
 import {
   cardSize, decodePhoto, drawChartCard, drawChartCardInto, panBy, saveCard, shareCard, zoomTo, ZOOM_MAX,
@@ -87,40 +87,38 @@ export function ShareSheet({ card, name, onClose, say }: { card: ChartCard; name
   const image = () => drawChartCard(card, { format, style, photo, pan })
 
   return (
-    <div className="sheet-back" onClick={onClose}>
-      <div className="sheet appear share-sheet" onClick={e => e.stopPropagation()} role="dialog" aria-label={t('Share')}>
-        <h3 style={{ margin: 0 }}>{t('Share')}</h3>
-        <div className={'share-frame' + (style === 'clear' ? ' see-through' : '')}>
-          <canvas ref={canvas} className={'share-preview' + (movable ? ' movable' : '')} aria-label={t('The image to share')}
-            onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onWheel={onWheel} />
-        </div>
-        {movable && <div className="small muted" style={{ textAlign: 'center', marginTop: -4 }}>{t('Drag the photo to move it, pinch to zoom.')}</div>}
-        <Segmented value={format} onChange={setFormat} options={[{ value: 'story', label: t('Story') }, { value: 'square', label: t('Square') }]} />
-        <Segmented value={style} onChange={choose}
-          options={[{ value: 'dark', label: t('Dark') }, { value: 'light', label: t('Light') }, { value: 'clear', label: t('Transparent') }, { value: 'photo', label: t('Photo') }]} />
-        {style === 'photo' && (
-          <div className="photo-tools">
-            <button className="btn small secondary" disabled={opening} onClick={() => pick.current?.click()}><Icon.image />{opening ? t('Opening…') : photo ? t('Change the photo') : t('Choose a photo')}</button>
-            {photo && (
-              <>
-                <input type="range" min={1} max={ZOOM_MAX} step={0.01} value={pan.zoom} aria-label={t('Zoom')} onChange={e => setPan(p => zoomTo(p, Number(e.target.value)))} />
-                <button className="icon-btn small" aria-label={t('Centre it')} onClick={() => setPan(CENTRE)}><Icon.repeat /></button>
-              </>
-            )}
-          </div>
-        )}
-        <input ref={pick} type="file" accept="image/*" hidden onChange={e => { open(e.target.files?.[0]); e.target.value = '' }} />
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button className="btn secondary" disabled={style === 'photo' && !photo}
-            onClick={() => saveCard(image(), name).then(() => { if (isNative) say(t('Saved in Pictures/openHealth')) }, () => say(t('Could not save. Try again.')))}>
-            <Icon.download />{t('Save')}
-          </button>
-          <button className="btn" disabled={style === 'photo' && !photo}
-            onClick={() => shareCard(image(), name, card.kicker).catch(() => say(t('Could not share. Try again.')))}>
-            <Icon.share />{t('Share')}
-          </button>
-        </div>
+    <Sheet label={t('Share')} onClose={onClose} className="share-sheet">
+      <h3 style={{ margin: 0 }}>{t('Share')}</h3>
+      <div className={'share-frame' + (style === 'clear' ? ' see-through' : '')}>
+        <canvas ref={canvas} className={'share-preview' + (movable ? ' movable' : '')} aria-label={t('The image to share')}
+          onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onWheel={onWheel} />
       </div>
-    </div>
+      {movable && <div className="small muted" style={{ textAlign: 'center', marginTop: -4 }}>{t('Drag the photo to move it, pinch to zoom.')}</div>}
+      <Segmented value={format} onChange={setFormat} options={[{ value: 'story', label: t('Story') }, { value: 'square', label: t('Square') }]} />
+      <Segmented value={style} onChange={choose}
+        options={[{ value: 'dark', label: t('Dark') }, { value: 'light', label: t('Light') }, { value: 'clear', label: t('Transparent') }, { value: 'photo', label: t('Photo') }]} />
+      {style === 'photo' && (
+        <div className="photo-tools">
+          <button className="btn small secondary" disabled={opening} onClick={() => pick.current?.click()}><Icon.image />{opening ? t('Opening…') : photo ? t('Change the photo') : t('Choose a photo')}</button>
+          {photo && (
+            <>
+              <input type="range" min={1} max={ZOOM_MAX} step={0.01} value={pan.zoom} aria-label={t('Zoom')} onChange={e => setPan(p => zoomTo(p, Number(e.target.value)))} />
+              <button className="icon-btn small" aria-label={t('Centre it')} onClick={() => setPan(CENTRE)}><Icon.repeat /></button>
+            </>
+          )}
+        </div>
+      )}
+      <input ref={pick} type="file" accept="image/*" hidden onChange={e => { open(e.target.files?.[0]); e.target.value = '' }} />
+      <div style={{ display: 'flex', gap: 8 }}>
+        <button className="btn secondary" disabled={style === 'photo' && !photo}
+          onClick={() => saveCard(image(), name).then(() => { if (isNative) say(t('Saved in Pictures/openHealth')) }, () => say(t('Could not save. Try again.')))}>
+          <Icon.download />{t('Save')}
+        </button>
+        <button className="btn" disabled={style === 'photo' && !photo}
+          onClick={() => shareCard(image(), name, card.kicker).catch(() => say(t('Could not share. Try again.')))}>
+          <Icon.share />{t('Share')}
+        </button>
+      </div>
+    </Sheet>
   )
 }

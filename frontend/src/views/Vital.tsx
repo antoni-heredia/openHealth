@@ -4,7 +4,7 @@
 import { useMemo, useState } from 'react'
 import { api } from '../api.ts'
 import { num, t, tn } from '../i18n.ts'
-import { navigate } from '../router.ts'
+import { goBack, linkTo } from '../router.ts'
 import { Icon, VITAL_ICONS } from '../components/icons.tsx'
 import { MeasureSheet } from '../components/MeasureSheet.tsx'
 import { Card, Empty, Group, Row, Screen, Spinner, Tile, useData } from '../components/ui.tsx'
@@ -32,6 +32,8 @@ export function Vital({ metric }: { metric: VitalMetric }) {
     return { main: a.curves, low: b?.curves ?? [] }
   }, [metric, first, last, news])
   const list = days.data?.main ?? []
+  const latestOf = useData(() => api.vitals(), [news])
+  const never = !!latestOf.data && !latestOf.data.metrics.some(m => m.metric === metric)
   const [picked, setPicked] = useState<string | null>(null)
   const i = Math.max(0, picked ? list.findIndex(c => c.day === picked) : list.length - 1)
   const day = list[i]?.day
@@ -62,15 +64,21 @@ export function Vital({ metric }: { metric: VitalMetric }) {
   const band = isNative ? phoneSettings().band : null
   const measures = !!band && !!modelOf(band)?.model.measures?.[metric]
   const [measuring, setMeasuring] = useState(false)
+  // The ones that also come one by one
+  const summary = useData(() => (metric === 'spo2' || metric === 'hr' ? api.summary() : Promise.resolve(null)), [metric])
+  const typed = metric === 'spo2' && summary.data?.spo2 ? '/readings/spo2' : metric === 'hr' && summary.data?.restingHr ? '/readings/resting_hr' : null
   const MetricIcon = VITAL_ICONS[metric]
   const pts = (points?: [number, number][]) => (points ?? []).map(p => ({ x: p[0] * 60_000, y: p[1] }))
 
   return (
-    <Screen title={t(VITAL_NAMES[metric])} back={() => navigate('/health')}>
+    <Screen title={t(VITAL_NAMES[metric])} back={() => goBack('/health')}>
       {chips}
       {!days.data && !days.error && <Spinner />}
       {(days.error || one.error) && <Card><div className="error">{t('Could not load. Try again.')}</div></Card>}
-      {days.data && !list.length && <Empty icon={<Icon.band />} title={t('Nothing in these dates')} text={t('Try a longer range.')} />}
+      {days.data && !list.length && (never
+        ? <Empty icon={<Icon.band />} title={t('Nothing yet')} text={isNative ? t('It comes from a band.') : t('It comes from a band, with the phone app.')}
+          action={isNative && !band ? <a className="btn small" {...linkTo('/you/band')}><Icon.band />{t('Add a band')}</a> : undefined} />
+        : <Empty icon={<MetricIcon />} title={t('Nothing in these dates')} text={t('Try a longer range.')} />)}
       {day && c && (
         <Card>
           <div className="cal-head">
@@ -78,7 +86,7 @@ export function Vital({ metric }: { metric: VitalMetric }) {
             <div className="cal-title">{dayText(day)}</div>
             <button className="icon-btn small" aria-label={t('Next day')} disabled={i >= list.length - 1} onClick={() => setPicked(list[i + 1].day)}><Icon.chevron /></button>
           </div>
-          <div style={{ marginTop: 14 }}>
+          <div>
             <TrendChart height={200} unit={unit} from={dayStart(c.day, c.tz)} to={dayStart(c.day, c.tz, 1)} hours={{ tz: c.tz, gap: metric === 'hr' ? HOUR / 2 : 2 * HOUR }} series={[
               { name: t(pair ? 'Systolic' : VITAL_NAMES[metric]), color, line: !pair, dots: pair, digits, points: pts(c.points) },
               ...(second ? [{ name: t(pair ? 'Diastolic' : 'Lowest'), color: 'var(--label-2)', dots: true, digits, points: pts(second.points) }] : []),
@@ -98,15 +106,16 @@ export function Vital({ metric }: { metric: VitalMetric }) {
           )}
         </Card>
       )}
-      {measures && <Group><Row icon={<MetricIcon />} color={color} title={t('Measure now')} chevron={false} onClick={() => setMeasuring(true)} /></Group>}
+      {measures && <button className="btn over" onClick={() => setMeasuring(true)}><MetricIcon />{t('Measure now')}</button>}
       {measuring && <MeasureSheet metric={metric} onClose={() => { setPicked(null); setMeasuring(false) }} />}
       {whole.length > 1 && (
         <Card>
-          <div className="card-head"><span className="kicker" style={{ color }}>{t('Day by day')}</span></div>
-          <div style={{ marginTop: 14 }}><TrendChart height={180} unit={unit} from={noon(chartStart(first, whole[0].day, last))} to={noon(last)} series={range} /></div>
-          {range.length > 1 && <div className="mass-legend">{range.map(s => <span key={s.name}><i style={{ background: s.color }} />{s.name}</span>)}</div>}
+          <div className="card-head"><span className="kicker">{t('Day by day')}</span>
+            {range.length > 1 && <span className="legend">{range.map(s => <span key={s.name}><i style={{ background: s.color }} />{s.name}</span>)}</span>}</div>
+          <div><TrendChart height={180} unit={unit} from={noon(chartStart(first, whole[0].day, last))} to={noon(last)} series={range} /></div>
         </Card>
       )}
+      {typed && <Group><Row icon={<MetricIcon />} color={color} title={t('Single readings')} sub={t('Typed in, or from Health Connect')} href={linkTo(typed)} /></Group>}
       {list.length > 0 && <div className="note" style={{ padding: '0 4px' }}>{t(VITAL_NOTES[metric])}</div>}
     </Screen>
   )

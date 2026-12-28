@@ -3,6 +3,7 @@
 import { ageOn } from './health.ts'
 import { isCompositionMethod, type CompositionMethod } from './body.ts'
 import { isActivityLevel, type ActivityLevel } from './energy.ts'
+import { cleanTodayCards, isTodayCards, type TodayCards } from './today.ts'
 
 export interface ProfileFields {
   units: 'metric' | 'imperial'
@@ -14,10 +15,12 @@ export interface ProfileFields {
   compositionMethod: CompositionMethod
   /** How much a day moves without exercise (core/energy.ts): for the estimate of the total energy. */
   activityLevel: ActivityLevel | null
+  /** The cards of Today, their order and which are hidden (core/today.ts); null, as they come. */
+  todayCards: TodayCards | null
   updatedAt: number
 }
 
-export const BLANK_PROFILE: ProfileFields = { units: 'metric', birthDate: null, sex: null, heightCm: null, goalWeightKg: null, compositionMethod: 'xiaomi', activityLevel: null, updatedAt: 0 }
+export const BLANK_PROFILE: ProfileFields = { units: 'metric', birthDate: null, sex: null, heightCm: null, goalWeightKg: null, compositionMethod: 'xiaomi', activityLevel: null, todayCards: null, updatedAt: 0 }
 
 /** A real YYYY-MM-DD, from 1900 to a year ago. */
 function validDate(v: unknown): boolean {
@@ -35,6 +38,7 @@ const CHECKS: Record<Exclude<keyof ProfileFields, 'updatedAt'>, (v: unknown) => 
   goalWeightKg: v => v === null || (typeof v === 'number' && v >= 2 && v <= 400),
   compositionMethod: isCompositionMethod,
   activityLevel: v => v === null || isActivityLevel(v),
+  todayCards: v => v === null || isTodayCards(v),
 }
 
 /** Fields whose change works the composition of past weigh-ins out again (core/composition.ts). */
@@ -49,7 +53,8 @@ export function checkProfilePatch(body: Record<string, unknown>):
   for (const key of PROFILE_KEYS) {
     if (!(key in body)) continue
     if (!CHECKS[key](body[key])) return { ok: false, field: key, problem: `${key} is out of range` }
-    patch[key] = typeof body[key] === 'number' ? Number((body[key] as number).toFixed(1)) : body[key]
+    const v = body[key]
+    patch[key] = typeof v === 'number' ? Number(v.toFixed(1)) : isTodayCards(v) ? cleanTodayCards(v) : v
   }
   return { ok: true, patch: patch as Partial<ProfileFields> }
 }

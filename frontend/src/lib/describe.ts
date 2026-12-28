@@ -86,11 +86,15 @@ export function chartStart(first: string | undefined, something: string, last: s
 
 /** "3 days ago" and the like, for how old a reading is. */
 export function ageText(at: number, now = Date.now()): string {
-  const days = Math.floor((now - at) / 86400_000)
+  const midnight = (ms: number) => { const d = new Date(ms); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) }
+  const days = Math.round((midnight(now) - midnight(at)) / 86400_000)
   if (days < 1) return t('today')
   if (days === 1) return t('yesterday')
   return t('{n} days ago', { n: days })
 }
+
+/** The same of a YYYY-MM-DD. */
+export const dayAge = (day: string) => ageText(new Date(day + 'T12:00:00').getTime())
 
 /** How a share card says the range a chart covers. */
 export const RANGE_NAMES: Record<'30' | '90' | '365' | 'all', string> = { '30': 'last month', '90': 'last 3 months', '365': 'last year', all: 'since the start' }

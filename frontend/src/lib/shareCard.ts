@@ -99,12 +99,12 @@ export interface ChartCard {
 
 interface Palette { bg: string; surface: string; text: string; text2: string; grid: string; ink: Record<Ink, string>; shadow?: boolean }
 const DARK: Palette = {
-  bg: '#000000', surface: '#1c1c1e', text: '#ffffff', text2: 'rgba(235,235,245,.6)', grid: 'rgba(84,84,88,.6)',
-  ink: { weight: '#40c8e0', trend: '#ffffff', fat: '#ffb340', muscle: '#30d158', water: '#64d2ff', visceral: '#ff9f0a', bone: '#aeaeb2', sys: '#ff6b6b', dia: '#5e9cff', good: '#30d158', high: '#ff9f0a' },
+  bg: '#0b0d12', surface: '#171a21', text: '#f4f6fb', text2: 'rgba(226,232,245,.66)', grid: 'rgba(148,160,190,.22)',
+  ink: { weight: '#2fd9bd', trend: '#f4f6fb', fat: '#ffb340', muscle: '#30d158', water: '#64d2ff', visceral: '#ff9f0a', bone: '#aeb6c4', sys: '#4f8dff', dia: '#5fd6c8', good: '#30d158', high: '#ff9f0a' },
 }
 const LIGHT: Palette = {
-  bg: '#f2f2f7', surface: '#ffffff', text: '#000000', text2: 'rgba(60,60,67,.75)', grid: 'rgba(60,60,67,.22)',
-  ink: { weight: '#0e8fa8', trend: '#000000', fat: '#c77700', muscle: '#248a3d', water: '#0a84c6', visceral: '#c96a00', bone: '#8e8e93', sys: '#d92d2d', dia: '#1f6fe0', good: '#248a3d', high: '#c96a00' },
+  bg: '#f3f4f8', surface: '#ffffff', text: '#12151c', text2: 'rgba(38,46,66,.74)', grid: 'rgba(38,46,66,.18)',
+  ink: { weight: '#0c9484', trend: '#12151c', fat: '#c77700', muscle: '#248a3d', water: '#0a84c6', visceral: '#c96a00', bone: '#7f8797', sys: '#2467ea', dia: '#0c9484', good: '#248a3d', high: '#c96a00' },
 }
 const CLEAR: Palette = {
   ...DARK, bg: 'transparent', surface: 'rgba(0,0,0,.28)', text: '#ffffff', text2: 'rgba(255,255,255,.85)', grid: 'rgba(255,255,255,.3)', shadow: true,

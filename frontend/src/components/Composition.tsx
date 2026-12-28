@@ -94,7 +94,7 @@ export function CompositionCard({ list, profile, imperial, onPick, picked, bare 
     <div className={bare ? 'comp' : 'card comp appear'}>
       {!bare && (
         <div className="card-head">
-          <span className="kicker" style={{ color: 'var(--d-fat)' }}>{t('Body composition')}</span>
+          <span className="kicker">{t('Body composition')}</span>
           <span className="small muted">{new Date(p.latest.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</span>
         </div>
       )}

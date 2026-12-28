@@ -67,8 +67,21 @@ export const Icon = {
   snow: () => <I><path d="M12 2v20M4 7l16 10M20 7 4 17M9.5 3.5 12 6l2.5-2.5M9.5 20.5 12 18l2.5 2.5" /></I>,
   eye: () => <I><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></I>,
   eyeOff: () => <I><path d="M10.6 5.1A10.6 10.6 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-2.6 3.6M6.6 6.6C3.8 8.4 2 12 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18" /></I>,
+  today: () => <I><circle cx="12" cy="12" r="4" /><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M18.7 5.3l-1.4 1.4M6.7 17.3l-1.4 1.4" /></I>,
+  calendar: () => <I><rect x="3.5" y="5" width="17" height="15.5" rx="3" /><path d="M3.5 10h17M8 2.8V6M16 2.8V6" /></I>,
+  beat: () => <I><path d="M12 20.5s-7.6-4.5-9.4-9.2C1.4 8.2 3.2 5 6.4 4.7c2.2-.2 4 .9 5.6 3 1.6-2.1 3.4-3.2 5.6-3 3.2.3 5 3.5 3.8 6.6C19.6 16 12 20.5 12 20.5z" /></I>,
+  beats: () => <I><path d="M4 10v4M8 6.5v11M12 9v6M16 4v16M20 9.5v5" /></I>,
+  breath: () => <I><path d="M3 8.5c2-2.4 4-2.4 6 0s4 2.4 6 0 4-2.4 6 0M3 15.5c2-2.4 4-2.4 6 0s4 2.4 6 0 4-2.4 6 0" /></I>,
+  thermometer: () => <I><path d="M14 14.2V5a2 2 0 0 0-4 0v9.2a4 4 0 1 0 4 0z" /><path d="M12 9v8" /></I>,
+  tube: () => <I><path d="M8 3h8M9.5 3v14.5a2.5 2.5 0 0 0 5 0V3M9.5 11h5" /></I>,
+  sliders: () => <I><path d="M4 7h9M19 7h1M4 17h1M11 17h9" /><circle cx="16" cy="7" r="2.5" /><circle cx="8" cy="17" r="2.5" /></I>,
+  grip: () => <I><path d="M5 9h14M5 15h14" /></I>,
+  phone: () => <I><rect x="6" y="2.5" width="12" height="19" rx="3" /><path d="M11 18h2" /></I>,
+  link: () => <I><path d="M9.5 14.5l5-5M11 6.5l1.5-1.5a4 4 0 0 1 6 6L17 12.5M13 17.5l-1.5 1.5a4 4 0 0 1-6-6L7 11.5" /></I>,
+  people: () => <I><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c1-3.5 3.5-5 6.5-5s5.5 1.5 6.5 5M16 4.800a3.5 3.5 0 0 1 0 6.400M18.5 15.5c1.5.8 2.5 2.300 3 4.5" /></I>,
+  info: () => <I><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></I>,
   download: () => <I><path d="M12 3v12M7.5 10.5 12 15l4.5-4.5" /><path d="M5 19h14" /></I>,
 }
 
 /** What a band measures. */
-export const VITAL_ICONS = { hr: Icon.pulse, spo2: Icon.drop, hrv: Icon.activity, stress: Icon.gauge, temp: Icon.flame, bp_sys: Icon.pressure }
+export const VITAL_ICONS = { hr: Icon.beat, spo2: Icon.drop, hrv: Icon.beats, stress: Icon.breath, temp: Icon.thermometer, bp_sys: Icon.pressure }

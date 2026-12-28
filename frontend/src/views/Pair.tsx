@@ -53,7 +53,7 @@ export function Pair({ onUser, onBack }: { onUser: (u: User) => void; onBack?: (
     const text = await scanQr()
     if (text === null) return
     const q = readPairingQr(text)
-    // The download QR (You → Android app) is the other one on that page: say which to scan
+    // The download QR (You → Phone app) is the other one on that page: say which to scan
     if (!q && /github\.com\/[^/]+\/openHealth\/releases/i.test(text)) { setError(t('That QR code downloads the app. To connect, tap Connect the phone app on the web and scan the code it shows.')); return }
     if (!q) { setError(t('That QR code is not from openHealth.')); return }
     setUrl(q.server); setCode(q.code); setHow('code')
@@ -95,7 +95,7 @@ export function Pair({ onUser, onBack }: { onUser: (u: User) => void; onBack?: (
       {onBack && <button className="icon-btn plain" onClick={onBack} aria-label={t('Back')} style={{ alignSelf: 'flex-start' }}><Icon.back /></button>}
       <img className="logo" src="icon.svg" alt="" />
       <h1>openHealth</h1>
-      <p className="muted" style={{ margin: 0 }}>{how === 'code' ? t('On the web: You → Phone app → Connect. Scan the QR code it shows, or type the server’s address and the code.') : t('Type the server’s address and your name and password. Add a passkey later on the web (You → Passkeys).')}</p>
+      <p className="muted" style={{ margin: 0 }}>{how === 'code' ? t('On the web: You → Phone app → Connect. Scan the QR code it shows, or type the server’s address and the code.') : t('Type the server’s address and your name and password. Add a passkey later on the web (You → Ways to sign in).')}</p>
       {paired ? (
         <button className="btn" disabled={busy} onClick={() => finish(paired)}>
           <Icon.server />{copying ? t('Copying to the server: {done} of {total}…', { done: copying.done, total: copying.total }) : busy ? t('Connecting…') : t('Try again')}

@@ -5,9 +5,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, ApiError, type LabReport, type LabResult } from '../api.ts'
 import { lang, num, t, tn } from '../i18n.ts'
-import { linkTo, navigate } from '../router.ts'
+import { goBack, linkTo, navigate } from '../router.ts'
 import { Icon } from '../components/icons.tsx'
-import { Card, Empty, Group, Row, Screen, Spinner, useData } from '../components/ui.tsx'
+import { Card, Empty, Group, Row, Screen, Sheet, Spinner, useData } from '../components/ui.tsx'
 import { TrendChart } from '../components/TrendChart.tsx'
 import { flagOf, markerName, markerOf, type LabFlag } from '../../../core/labs.ts'
 import { FLAG_NAMES, READ_ERRORS } from '../lib/labText.ts'
@@ -15,7 +15,7 @@ import { FLAG_NAMES, READ_ERRORS } from '../lib/labText.ts'
 const dayText = (d: string, long = false) => new Date(d + 'T12:00:00').toLocaleDateString(lang, long ? { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' } : { day: 'numeric', month: 'short', year: 'numeric' })
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
-const FLAG_COLORS: Record<Exclude<LabFlag, null>, string> = { high: 'var(--orange)', low: 'var(--blue)', out: 'var(--orange)', text: 'var(--orange)' }
+const FLAG_COLORS: Record<Exclude<LabFlag, null>, string> = { high: 'var(--pill-high)', low: 'var(--pill-low)', out: 'var(--pill-high)', text: 'var(--pill-high)' }
 
 /** As many decimals as the lab gave (1.025 stays 1,025), three at most. */
 const decimals = (v: number) => Math.min(3, (String(v).split('.')[1] ?? '').length)
@@ -68,7 +68,7 @@ export function Labs() {
   const markers = [...latest.entries()].sort(([, a], [, b]) => Number(flagOf(b.r) !== null) - Number(flagOf(a.r) !== null))
 
   return (
-    <Screen title={t('Lab tests')} back={() => navigate('/health')}>
+    <Screen title={t('Lab tests')} back={() => goBack('/health')}>
       <div style={{ display: 'flex', gap: 8 }}>
         <button className="btn" disabled={reading} onClick={() => pick.current?.click()}><Icon.download />{reading ? t('Reading…') : t('Import a PDF')}</button>
         <button className="btn secondary" onClick={() => setDraft({ date: new Date().toISOString().slice(0, 10), title: '', note: '', source: 'manual', results: [blankRow()] })}><Icon.plus />{t('Type in')}</button>
@@ -77,16 +77,16 @@ export function Labs() {
       {problem && <Card><div className="error">{problem}</div></Card>}
       {!data.data && !data.error && <Spinner />}
       {data.data && !reports.length && (
-        <Empty icon={<Icon.drop />} title={t('No lab tests yet')} text={t('Import the PDF the lab gave you: you check what was read before it is saved, and the file is not kept.')} />
+        <Empty icon={<Icon.tube />} title={t('No lab tests yet')} text={t('Import the PDF the lab gave you: you check what was read before it is saved, and the file is not kept.')} />
       )}
       {reports.length > 0 && (
         <Group title={t('Reports')}>
           {reports.map(r => {
             const out = r.results.filter(x => flagOf(x) !== null).length
             return (
-              <Row key={r.id} icon={<Icon.drop />} color="var(--red)" title={cap(dayText(r.date))} href={linkTo(`/labs/${r.id}`)}
+              <Row key={r.id} icon={<Icon.tube />} color="var(--d-labs)" title={cap(dayText(r.date))} href={linkTo(`/labs/${r.id}`)}
                 sub={[r.title, tn(r.results.length, '{n} result', '{n} results')].filter(Boolean).join(' · ')}
-                right={out ? <span className="pill" style={{ background: 'var(--orange)' }}>{tn(out, '{n} out of range', '{n} out of range')}</span> : undefined} />
+                right={out ? <span className="pill" style={{ background: 'var(--pill-high)' }}>{tn(out, '{n} out of range', '{n} out of range')}</span> : undefined} />
             )
           })}
         </Group>
@@ -110,7 +110,7 @@ export function LabReportView({ id }: { id: string }) {
   const data = useData(() => api.lab(id), [id])
   const [editing, setEditing] = useState(false)
   const r = data.data
-  if (data.error) return <Screen title={t('Lab tests')} back={() => navigate('/labs')}><Card><div className="error">{t('Could not load. Try again.')}</div></Card></Screen>
+  if (data.error) return <Screen title={t('Lab tests')} back={() => goBack('/labs')}><Card><div className="error">{t('Could not load. Try again.')}</div></Card></Screen>
   if (!r) return <Spinner />
   const sections = [...new Set(r.results.map(x => x.section || ''))]
   const out = r.results.filter(x => flagOf(x) !== null)
@@ -120,16 +120,16 @@ export function LabReportView({ id }: { id: string }) {
     navigate('/labs')
   }
   return (
-    <Screen title={cap(dayText(r.date))} subtitle={r.title || undefined} back={() => navigate('/labs')}
+    <Screen title={cap(dayText(r.date))} subtitle={r.title || undefined} back={() => goBack('/labs')}
       actions={<button className="icon-btn" aria-label={t('Edit')} onClick={() => setEditing(true)}><Icon.edit /></button>}>
       {out.length > 0 && (
         <Card>
-          <div className="card-head"><span className="kicker" style={{ color: 'var(--orange)' }}>{tn(out.length, '{n} out of range', '{n} out of range')}</span></div>
+          <div className="card-head"><span className="kicker">{tn(out.length, '{n} out of range', '{n} out of range')}</span></div>
           <div className="small">{out.map(x => nameOf(x)).join(' · ')}</div>
         </Card>
       )}
       {sections.map(sec => (
-        <Group key={sec} title={sec || t('Results')}>
+        <Group key={sec} title={sec ? (sec === sec.toUpperCase() ? cap(sec.toLowerCase()) : sec) : t('Results')}>
           {r.results.filter(x => (x.section || '') === sec).map((x, i) => (
             <Row key={i} title={nameOf(x)} sub={[rangeText(x) && `${t('Range')} ${rangeText(x)}`, x.refNote.length > 70 ? x.refNote.slice(0, 68).trimEnd() + '…' : x.refNote].filter(Boolean).join(' · ') || undefined}
               href={linkTo(`/labs/marker/${encodeURIComponent(x.marker)}`)}
@@ -158,12 +158,12 @@ export function LabMarker({ marker }: { marker: string }) {
     ...(last.refLow !== null ? [{ y: last.refLow, label: `${t('from')} ${num(last.refLow, last.refLow % 1 ? 2 : 0)}`, color: 'var(--blue)' }] : []),
   ] : []
   return (
-    <Screen title={title} back={() => history.back()}>
+    <Screen title={title} back={() => goBack('/labs')}>
       {!data.data && <Spinner />}
       {numeric.length > 1 && (
         <Card>
           <TrendChart height={200} unit={last?.unit ?? ''} refs={refs}
-            series={[{ name: title, color: 'var(--red)', dots: true, line: true, digits: 2, points: numeric.map(p => ({ x: new Date(p.rep.date + 'T12:00:00').getTime(), y: p.x.value! })) }]} />
+            series={[{ name: title, color: 'var(--d-labs)', dots: true, line: true, digits: 2, points: numeric.map(p => ({ x: new Date(p.rep.date + 'T12:00:00').getTime(), y: p.x.value! })) }]} />
         </Card>
       )}
       {points.length > 0 && (
@@ -205,38 +205,34 @@ function LabEditor({ draft, onClose, onSaved }: { draft: Draft; onClose: () => v
     } catch { setProblem(t('Could not save. Try again.')) } finally { setBusy(false) }
   }
   return (
-    <div className="sheet-back" onClick={onClose}>
-      <div className="sheet appear lab-editor" onClick={e => e.stopPropagation()} role="dialog" aria-label={t('Lab test')}>
-        <div className="stack">
-          <h3 style={{ margin: 0 }}>{d.source === 'pdf' && !d.id ? t('Check what was read') : t('Lab test')}</h3>
-          {d.source === 'pdf' && !d.id && <div className="small muted">{t('Compare it with the PDF: fix what was read wrong and remove what is not a result. Nothing is saved until you save.')}</div>}
-          <div className="row2">
-            <label className="field"><span>{t('Date')}</span><input className="input" type="date" value={d.date} onChange={e => e.target.value && setD({ ...d, date: e.target.value })} /></label>
-            <label className="field"><span>{t('Title')}</span><input className="input" value={d.title} maxLength={80} placeholder={t('Optional')} onChange={e => setD({ ...d, title: e.target.value })} /></label>
-          </div>
-          <div className="lab-rows">
-            <div className="lab-row head small muted"><span>{t('Result')}</span><span>{t('Value')}</span><span>{t('Unit')}</span><span>{t('Range')}</span><span /></div>
-            {d.results.map((r, i) => (
-              <div key={keys[i]} className={'lab-row' + (flagOf(r) ? ' out' : '')}>
-                <input className="input" value={r.name} aria-label={t('Result')} onChange={e => set(i, { name: e.target.value, marker: '' })} />
-                <input className="input num" inputMode="decimal" aria-label={t('Value')} defaultValue={r.value !== null ? String(r.value) : r.text ?? ''}
-                  onBlur={e => { const v = numOrNull(e.target.value); if (v === undefined) set(i, { value: null, text: e.target.value.trim() || null }); else set(i, { value: v, text: null }) }} />
-                <input className="input" value={r.unit} aria-label={t('Unit')} onChange={e => set(i, { unit: e.target.value })} />
-                <span className="lab-range">
-                  <input className="input num" inputMode="decimal" aria-label={t('From')} defaultValue={r.refLow ?? ''} onBlur={e => { const v = numOrNull(e.target.value); if (v !== undefined) set(i, { refLow: v }) }} />
-                  <input className="input num" inputMode="decimal" aria-label={t('To')} defaultValue={r.refHigh ?? ''} onBlur={e => { const v = numOrNull(e.target.value); if (v !== undefined) set(i, { refHigh: v }) }} />
-                </span>
-                <button className="icon-btn small plain" aria-label={t('Remove')} onClick={() => { setD(x => ({ ...x, results: x.results.filter((_, k) => k !== i) })); setKeys(ks => ks.filter((_, k) => k !== i)) }}><Icon.x /></button>
-              </div>
-            ))}
-          </div>
-          <button className="add-row" onClick={() => { setD(x => ({ ...x, results: [...x.results, blankRow()] })); setKeys(ks => [...ks, crypto.randomUUID()]) }}><Icon.plus />{t('Add a result')}</button>
-          <label className="field"><span>{t('Note')}</span><input className="input" value={d.note} maxLength={1000} placeholder={t('Optional')} onChange={e => setD({ ...d, note: e.target.value })} /></label>
-          {problem && <div className="error">{problem}</div>}
-          <button className="btn" disabled={busy} onClick={save}><Icon.check />{t('Save')}</button>
-          <button className="linklike" onClick={onClose}>{t('Cancel')}</button>
-        </div>
+    <Sheet label={t('Lab test')} onClose={onClose} className="lab-editor">
+      <h3 style={{ margin: 0 }}>{d.source === 'pdf' && !d.id ? t('Check what was read') : t('Lab test')}</h3>
+      {d.source === 'pdf' && !d.id && <div className="small muted">{t('Compare it with the PDF: fix what was read wrong and remove what is not a result. Nothing is saved until you save.')}</div>}
+      <div className="row2">
+        <label className="field"><span>{t('Date')}</span><input className="input" type="date" value={d.date} onChange={e => e.target.value && setD({ ...d, date: e.target.value })} /></label>
+        <label className="field"><span>{t('Title')}</span><input className="input" value={d.title} maxLength={80} placeholder={t('Optional')} onChange={e => setD({ ...d, title: e.target.value })} /></label>
       </div>
-    </div>
+      <div className="lab-rows">
+        <div className="lab-row head small muted"><span>{t('Result')}</span><span>{t('Value')}</span><span>{t('Unit')}</span><span>{t('Range')}</span><span /></div>
+        {d.results.map((r, i) => (
+          <div key={keys[i]} className={'lab-row' + (flagOf(r) ? ' out' : '')}>
+            <input className="input" value={r.name} aria-label={t('Result')} onChange={e => set(i, { name: e.target.value, marker: '' })} />
+            <input className="input num" inputMode="decimal" aria-label={t('Value')} defaultValue={r.value !== null ? String(r.value) : r.text ?? ''}
+              onBlur={e => { const v = numOrNull(e.target.value); if (v === undefined) set(i, { value: null, text: e.target.value.trim() || null }); else set(i, { value: v, text: null }) }} />
+            <input className="input" value={r.unit} aria-label={t('Unit')} onChange={e => set(i, { unit: e.target.value })} />
+            <span className="lab-range">
+              <input className="input num" inputMode="decimal" aria-label={t('From')} defaultValue={r.refLow ?? ''} onBlur={e => { const v = numOrNull(e.target.value); if (v !== undefined) set(i, { refLow: v }) }} />
+              <input className="input num" inputMode="decimal" aria-label={t('To')} defaultValue={r.refHigh ?? ''} onBlur={e => { const v = numOrNull(e.target.value); if (v !== undefined) set(i, { refHigh: v }) }} />
+            </span>
+            <button className="icon-btn small plain" aria-label={t('Remove')} onClick={() => { setD(x => ({ ...x, results: x.results.filter((_, k) => k !== i) })); setKeys(ks => ks.filter((_, k) => k !== i)) }}><Icon.x /></button>
+          </div>
+        ))}
+      </div>
+      <button className="add-row" onClick={() => { setD(x => ({ ...x, results: [...x.results, blankRow()] })); setKeys(ks => [...ks, crypto.randomUUID()]) }}><Icon.plus />{t('Add a result')}</button>
+      <label className="field"><span>{t('Note')}</span><input className="input" value={d.note} maxLength={1000} placeholder={t('Optional')} onChange={e => setD({ ...d, note: e.target.value })} /></label>
+      {problem && <div className="error">{problem}</div>}
+      <button className="btn" disabled={busy} onClick={save}><Icon.check />{t('Save')}</button>
+      <button className="linklike" onClick={onClose}>{t('Cancel')}</button>
+    </Sheet>
   )
 }

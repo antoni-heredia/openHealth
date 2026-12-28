@@ -5,15 +5,22 @@ saturation, an ECG of your own making later, and, once linked, your training fro
 [openGym](https://github.com/DuarteSantos8/openGym), your runs from openRunning and your food from
 [openNutrition](https://github.com/DuarteSantos8/openNutrition), all on one screen.
 
-**Status: early development (v0.1).** Accounts, the profile and typed-in readings work, with the weight trend and
-the blood-pressure categories. The phone app (Bluetooth scale and monitor, Health Connect), the sister apps and the
-ECG come next: [ROADMAP.md](ROADMAP.md).
+**Status: v0.3 released, v0.4 in betas.** The web, the Android app (a Bluetooth scale, blood-pressure monitor, ECG and
+bands, and Health Connect, workouts included), lab tests and openGym's weigh-ins work; what comes next is in
+[ROADMAP.md](ROADMAP.md).
 
 openHealth **centralises and does not duplicate**: each app keeps its own data and openHealth reads it. It owns only
 what no other app keeps (body readings, ECG) and, later, the one account you sign in to every app with.
 
 > openHealth is not a medical device. It shows your readings and the published thresholds next to them; what they
 > mean for you is for your doctor to say.
+
+## Today, as you want it
+
+The latest of everything, each thing in its own colour, on the phone and on the web. You choose which cards show and in what
+order (test data):
+
+<p><img src="docs/images/today-phone.png" width="220" alt="Today on the phone, dark: sleep, activity, heart rate, oxygen and weight"> <img src="docs/images/today-web.png" width="580" alt="The same on the web, light, with the sections at the side"></p>
 
 ## Sharing a chart
 

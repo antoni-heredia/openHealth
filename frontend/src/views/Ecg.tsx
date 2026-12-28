@@ -5,7 +5,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api.ts'
 import { lang, num, t, tn } from '../i18n.ts'
-import { linkTo, navigate } from '../router.ts'
+import { goBack, linkTo, navigate } from '../router.ts'
 import { Icon } from '../components/icons.tsx'
 import { Card, Empty, Group, Row, Screen, Spinner, Tile, useData } from '../components/ui.tsx'
 import { isNative } from '../lib/native.ts'
@@ -28,7 +28,7 @@ export function EcgList() {
   const data = useData(() => api.ecgStrips())
   const strips = data.data?.strips ?? []
   return (
-    <Screen title={t('ECG')} back={() => navigate('/health')}>
+    <Screen title={t('ECG')} back={() => goBack('/health')}>
       {isNative && <button className="btn" onClick={() => navigate('/ecg/record')}><Icon.pulse />{t('Record an ECG')}</button>}
       {!data.data && !data.error && <Spinner />}
       {data.error && <Card><div className="error">{t('Could not load. Try again.')}</div></Card>}
@@ -39,7 +39,7 @@ export function EcgList() {
       {strips.length > 0 && (
         <Group title={t('Strips')}>
           {strips.map(s => (
-            <Row key={s.id} icon={<Icon.pulse />} color="var(--red)" title={whenShort(s.start)} href={linkTo(`/ecg/${s.id}`)}
+            <Row key={s.id} icon={<Icon.pulse />} color="var(--d-hr)" title={whenShort(s.start)} href={linkTo(`/ecg/${s.id}`)}
               sub={[seconds(s.durationMs), s.summary.hr !== null ? `${s.summary.hr} ${t('bpm')}` : null, s.device || t(ECG_SOURCE_NAMES[s.source])].filter(Boolean).join(' · ')}
               right={<span className="pill" style={{ background: QUALITY_COLORS[s.summary.quality] }}>{t(QUALITY_NAMES[s.summary.quality])}</span>} />
           ))}
@@ -57,7 +57,7 @@ export function EcgView({ id }: { id: string }) {
   const s = data.data
   const clean = useMemo(() => (s ? cleanEcg(decodeSamples(s.samples), s.hz, s.unitUv) : null), [s])
   useEffect(() => { if (s) setNote(s.note) }, [s])
-  if (data.error) return <Screen title={t('ECG')} back={() => navigate('/ecg')}><Card><div className="error">{t('Could not load. Try again.')}</div></Card></Screen>
+  if (data.error) return <Screen title={t('ECG')} back={() => goBack('/ecg')}><Card><div className="error">{t('Could not load. Try again.')}</div></Card></Screen>
   if (!s || !clean) return <Spinner />
   const m = s.summary
   // Each figure explains itself when tapped; tapped again, it hides
@@ -69,10 +69,10 @@ export function EcgView({ id }: { id: string }) {
     navigate('/ecg')
   }
   return (
-    <Screen title={when(s.start)} subtitle={`${seconds(s.durationMs)} · ${s.device || t(ECG_SOURCE_NAMES[s.source])}`} back={() => navigate('/ecg')}>
+    <Screen title={when(s.start)} subtitle={`${seconds(s.durationMs)} · ${s.device || t(ECG_SOURCE_NAMES[s.source])}`} back={() => goBack('/ecg')}>
       <Card className="wide">
         <div className="card-head">
-          <span className="kicker" style={{ color: 'var(--red)' }}>{t('Lead {lead}', { lead: s.lead })}</span>
+          <span className="kicker">{t('Lead {lead}', { lead: s.lead })}</span>
           <span className="pill" style={{ background: QUALITY_COLORS[m.quality] }}>{t(QUALITY_NAMES[m.quality])}</span>
         </div>
         <EcgPaper clean={clean} hz={s.hz} peaks={m.peaks} />

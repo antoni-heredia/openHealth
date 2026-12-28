@@ -1,11 +1,12 @@
 // Activity: the training sessions (Health Connect's from any app, and later the sister apps' own) and each day's steps
-// and active energy. The week on top, the steps on a chart, the sessions by week below; one opens with all it has.
+// and active energy. How the week goes and the month's calendar first; then the range, and what it covers: energy and steps
+// on charts, and the sessions by week. One opens with all it has.
 
 import { useEffect, useState } from 'react'
 import { api, type Session, type Sport } from '../api.ts'
 import { lang, num, t, tn } from '../i18n.ts'
 import { Icon } from '../components/icons.tsx'
-import { Card, Chips, Empty, Row, Screen, Spinner, Tile, useData, lit } from '../components/ui.tsx'
+import { Card, Chips, Empty, Row, Screen, Sheet, Spinner, Tile, useData } from '../components/ui.tsx'
 import { TrendChart } from '../components/TrendChart.tsx'
 import { useRange } from './History.tsx'
 import { whenText } from '../lib/describe.ts'
@@ -13,7 +14,6 @@ import { distanceText, durationText, paceText, SPORT_COLORS, SPORT_ICONS, SPORT_
 import { originName, SPORTS } from '../../../core/sessions.ts'
 import { ACTIVITY_FACTORS, DEFAULT_LEVEL } from '../../../core/energy.ts'
 import { isNative } from '../lib/native.ts'
-import { linkTo } from '../router.ts'
 import { ActivityCalendar } from './ActivityCalendar.tsx'
 
 const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -61,19 +61,15 @@ export function SessionSheet({ s, onClose, onDeleted }: { s: Session; onClose: (
     try { const r = await api.deleteSessions([s.id]); onDeleted(r.deleted); onClose() } finally { setBusy(false) }
   }
   return (
-    <div className="sheet-back" onClick={onClose}>
-      <div className="sheet appear" onClick={e => e.stopPropagation()} role="dialog" aria-label={sessionTitle(s)}>
-        <div className="stack">
-          <div>
-            <div className="small muted">{t(SPORT_NAMES[s.sport])} · {whenText(s.start)}</div>
-            <div className="reading"><span className="big" style={{ fontSize: 28 }}>{sessionTitle(s)}</span></div>
-          </div>
-          <div className="group">{lines.map(([k, v]) => <Row key={k} plain title={k} value={v} />)}</div>
-          <button className="btn danger" disabled={busy} onClick={remove}><Icon.trash />{t('Delete')}</button>
-          <button className="linklike" onClick={onClose}>{t('Done')}</button>
-        </div>
+    <Sheet label={sessionTitle(s)} onClose={onClose}>
+      <div>
+        <div className="small muted">{t(SPORT_NAMES[s.sport])} · {whenText(s.start)}</div>
+        <div className="reading"><span className="big" style={{ fontSize: 28 }}>{sessionTitle(s)}</span></div>
       </div>
-    </div>
+      <div className="group">{lines.map(([k, v]) => <Row key={k} plain title={k} value={v} />)}</div>
+      <button className="btn danger" disabled={busy} onClick={remove}><Icon.trash />{t('Delete')}</button>
+      <button className="linklike" onClick={onClose}>{t('Done')}</button>
+    </Sheet>
   )
 }
 
@@ -94,7 +90,7 @@ function byWeek(list: Session[]) {
 }
 
 export function Activity() {
-  const { from, to, chips } = useRange('activity', '30')
+  const { range, from, to, chips } = useRange('activity', '30')
   const [sport, setSport] = useState<Sport | 'all'>('all')
   const [open, setOpen] = useState<Session | null>(null)
   const [shown, setShown] = useState(60)
@@ -122,7 +118,6 @@ export function Activity() {
 
   return (
     <Screen title={t('Activity')}>
-      {chips}
       {(!list.data || !days.data) && !list.error && <Spinner />}
       {list.error && <Card><div className="error">{t('Could not load. Try again.')}</div></Card>}
       {nothing && (
@@ -132,7 +127,7 @@ export function Activity() {
       )}
       {w && (w.sessions > 0 || w.steps !== null) && (
         <Card className="appear">
-          <div className="card-head"><span className="kicker" style={{ color: 'var(--green)' }}>{t('Last 7 days')}</span></div>
+          <div className="card-head"><span className="kicker">{t('Last 7 days')}</span></div>
           <div className="row3">
             <Tile label={t('Sessions')} value={w.sessions} />
             <Tile label={t('Time')} value={durationText(w.minutes * 60_000)} />
@@ -154,17 +149,18 @@ export function Activity() {
         </Card>
       )}
       <ActivityCalendar />
+      {(!nothing || range !== '30') && chips}
       {energy.length > 1 && (
         <Card>
-          <div className="card-head"><span className="kicker" style={{ color: 'var(--orange)' }}>{t('Energy')}</span>
-            <span className="small muted num">kcal</span></div>
+          <div className="card-head"><span className="kicker">{t('Energy')}</span>
+            <span className="legend"><span><i style={{ background: 'var(--label-2)' }} />{t('Total')}</span><span><i style={{ background: 'var(--d-activity)' }} />{t('Active')}</span></span></div>
           <TrendChart height={150} from={from} to={to} unit="kcal" series={[
-            { name: t('Total'), color: 'var(--orange)', dots: true, line: true, digits: 0, points: energy.filter(d => d.totalKcal !== null).map(d => ({ x: new Date(d.day + 'T12:00:00').getTime(), y: d.totalKcal! })) },
-            { name: t('Active'), color: 'var(--red)', dots: true, line: true, digits: 0, points: energy.filter(d => d.activeKcal !== null).map(d => ({ x: new Date(d.day + 'T12:00:00').getTime(), y: d.activeKcal! })) },
+            { name: t('Total'), color: 'var(--label-2)', dots: false, line: true, digits: 0, points: energy.filter(d => d.totalKcal !== null).map(d => ({ x: new Date(d.day + 'T12:00:00').getTime(), y: d.totalKcal! })) },
+            { name: t('Active'), color: 'var(--d-activity)', dots: false, line: true, digits: 0, points: energy.filter(d => d.activeKcal !== null).map(d => ({ x: new Date(d.day + 'T12:00:00').getTime(), y: d.activeKcal! })) },
           ]} />
           {energy.some(d => d.totalEstimated) && week.data?.bmr && (
             <div className="small muted" style={{ marginTop: 8 }}>
-              {t('≈ estimated: basal {bmr} kcal ({source}) × {factor} for your day, plus the sessions. Change your day in You.', {
+              {t('≈ estimated: basal {bmr} kcal ({source}) × {factor} for your day, plus the sessions. Change your day in You, under Body composition and energy.', {
                 bmr: num(week.data.bmr.kcal), source: week.data.bmr.source === 'lean' ? t('your lean mass') : week.data.bmr.source === 'scale' ? t('the scale') : t('a formula'),
                 factor: num(ACTIVITY_FACTORS[week.data.activityLevel ?? DEFAULT_LEVEL], 2),
               })}
@@ -174,10 +170,10 @@ export function Activity() {
       )}
       {steps.length > 1 && (
         <Card>
-          <div className="card-head"><span className="kicker" style={{ color: 'var(--teal)' }}>{t('Steps')}</span>
+          <div className="card-head"><span className="kicker">{t('Steps')}</span>
             <span className="small muted num">{t('{n} a day', { n: num(steps.reduce((a, d) => a + (d.steps ?? 0), 0) / steps.length) })}</span></div>
           <TrendChart height={140} from={from} to={to} series={[
-            { name: t('Steps'), color: 'var(--teal)', dots: true, line: false, digits: 0, points: steps.map(d => ({ x: new Date(d.day + 'T12:00:00').getTime(), y: d.steps! })) },
+            { name: t('Steps'), color: 'var(--d-activity)', bars: true, digits: 0, points: steps.map(d => ({ x: new Date(d.day + 'T12:00:00').getTime(), y: d.steps! })) },
           ]} />
         </Card>
       )}
@@ -185,7 +181,7 @@ export function Activity() {
         <Chips value={sport} onChange={setSport} options={[{ value: 'all' as const, label: t('All') }, ...present.map(x => ({ value: x, label: t(SPORT_NAMES[x]) }))]} />
       )}
       {groups.map(g => (
-        <div key={g.key}>
+        <div key={g.key} className="group-box">
           <div className="group-title split">
             <span>{g.label}</span>
             <span className="num">{tn(g.items.length, '{n} session', '{n} sessions')} · {durationText(g.items.reduce((a, s) => a + s.end - s.start, 0))}</span>
@@ -202,38 +198,5 @@ export function Activity() {
         </div>
       )}
     </Screen>
-  )
-}
-
-/** On Today: the day's sessions, steps and active energy, and the week in a line. Nothing when there is nothing. */
-export function ActivityToday() {
-  const a = useData(() => api.activity(tz()))
-  const [open, setOpen] = useState<Session | null>(null)
-  const d = a.data
-  if (!d || (!d.week.sessions && d.today.steps === null && d.today.totalKcal === null)) return null
-  return (
-    <Card className="appear lit" style={lit('var(--green)')}>
-      <div className="card-head">
-        <span className="kicker" style={{ color: 'var(--green)' }}>{t('Activity')}</span>
-        <a className="linklike" style={{ fontSize: 14 }} {...linkTo('/activity')}>{t('See all')}</a>
-      </div>
-      {d.today.steps !== null && (
-        <div className="reading"><span className="big">{num(d.today.steps)}</span><span className="unit">{t('steps')}</span></div>
-      )}
-      {(d.today.activeKcal !== null || d.today.totalKcal !== null) && (
-        <div className="small" style={{ marginTop: 2 }}>
-          {d.today.activeKcal !== null && <><span className="num" style={{ fontWeight: 600 }}>{num(d.today.activeKcal)}</span> <span className="muted">{t('kcal active')}</span></>}
-          {d.today.activeKcal !== null && d.today.totalKcal !== null && <span className="muted"> · </span>}
-          {d.today.totalKcal !== null && <><span className="num" style={{ fontWeight: 600 }}>{d.today.totalEstimated ? '≈ ' : ''}{num(d.today.totalKcal)}</span> <span className="muted">{t('kcal in all so far')}</span></>}
-        </div>
-      )}
-      {d.today.sessions.length > 0 && (
-        <div className="group" style={{ marginTop: 8 }}>{d.today.sessions.map(s => <SessionRow key={s.id} s={s} onOpen={() => setOpen(s)} />)}</div>
-      )}
-      <div className="small muted" style={{ marginTop: 8 }}>
-        {t('Last 7 days')}: {tn(d.week.sessions, '{n} session', '{n} sessions')}{d.week.minutes ? ` · ${durationText(d.week.minutes * 60_000)}` : ''}
-      </div>
-      {open && <SessionSheet s={open} onClose={() => setOpen(null)} onDeleted={() => a.reload()} />}
-    </Card>
   )
 }

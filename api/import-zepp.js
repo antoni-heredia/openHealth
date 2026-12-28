@@ -1,6 +1,6 @@
 // Imports a Zepp Life BODY csv for someone, on the server (as recover.js):
 //   docker compose exec -T -u node api node api/import-zepp.js "their name" Europe/Madrid < BODY_….csv
-// The same as You → Import on the web (api/imports.js): nothing already here is added twice.
+// The same as You → Connected apps and import on the web (api/imports.js): nothing already here is added twice.
 
 import { loadConfig } from './config.js'
 import { openDb } from './db.js'

@@ -3,9 +3,9 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { lang, num, t, tn } from '../i18n.ts'
-import { linkTo, navigate } from '../router.ts'
+import { goBack, linkTo, navigate } from '../router.ts'
 import { Icon, VITAL_ICONS } from '../components/icons.tsx'
-import { Card, Group, Row, Screen, Spinner, useData, useToast } from '../components/ui.tsx'
+import { Card, Group, Row, Screen, Sheet, Spinner, useData, useToast } from '../components/ui.tsx'
 import { kv } from '../api.ts'
 import { MeasureSheet } from '../components/MeasureSheet.tsx'
 import { BAND_PROBLEMS, VITAL_COLORS, VITAL_NAMES, VITALS, type VitalMetric } from '../lib/bandText.ts'
@@ -58,14 +58,14 @@ function Search() {
     <>
       {busy ? band.phase === 'reading' ? <FirstRead /> : <Card><div className="small muted" style={{ textAlign: 'center' }}>{t('Connecting…')}</div><Spinner /></Card> : (
         <Group title={looking ? t('Looking for bands…') : t('Bands nearby')} foot={t('Close its maker’s app first (or remove the band from it): it talks to one app at a time.')}>
-          {known.map(({ n, label }) => <Row key={n.address} icon={<Icon.band />} color="var(--indigo)" title={label} sub={n.name} onClick={() => add(n)} />)}
+          {known.map(({ n, label }) => <Row key={n.address} icon={<Icon.band />} title={label} sub={n.name} onClick={() => add(n)} />)}
           {looking && !known.length && <div style={{ padding: 16 }}><Spinner /></div>}
           {!looking && !known.length && <Row plain title={t('None found')} />}
-          {!looking && <Row icon={<Icon.repeat />} color="var(--blue)" title={t('Look again')} chevron={false} onClick={start} />}
+          {!looking && <Row icon={<Icon.repeat />} title={t('Look again')} chevron={false} onClick={start} />}
         </Group>
       )}
       {!busy && wrong && <Card><div className="error">{problemText(wrong)}</div></Card>}
-      {!busy && <Group><Row icon={<Icon.bluetooth />} color="var(--label-3)" title={t('My band is not in the list')} href={linkTo('/you/band/nearby')} /></Group>}
+      {!busy && <Group><Row icon={<Icon.bluetooth />} title={t('My band is not in the list')} href={linkTo('/you/band/nearby')} /></Group>}
     </>
   )
 }
@@ -87,22 +87,18 @@ function AlarmSheet({ alarm, onClose, onSave, onDelete }: { alarm: BandAlarm; on
   const [days, setDays] = useState(alarm.days)
   const ok = /^\d\d:\d\d/.test(time) && days.length > 0
   return (
-    <div className="sheet-back" onClick={onClose}>
-      <div className="sheet appear" onClick={e => e.stopPropagation()} role="dialog" aria-label={t('Alarm')}>
-        <div className="stack">
-          <div className="big-input"><input type="time" value={time} onChange={e => setTime(e.target.value)} aria-label={t('Time')} style={{ width: 'auto' }} /></div>
-          <div className="day-picks">
-            {[0, 1, 2, 3, 4, 5, 6].map(d => (
-              <button key={d} className={'chip' + (days.includes(d) ? ' on' : '')} aria-pressed={days.includes(d)} aria-label={weekday(d, 'long')}
-                onClick={() => setDays(x => (x.includes(d) ? x.filter(y => y !== d) : [...x, d].sort()))}>{weekday(d, 'narrow')}</button>
-            ))}
-          </div>
-          <button className="btn" disabled={!ok} onClick={() => onSave({ hour: Number(time.slice(0, 2)), minute: Number(time.slice(3, 5)), days, on: true })}>{t('Save')}</button>
-          {onDelete && <button className="btn danger" onClick={onDelete}><Icon.trash />{t('Delete')}</button>}
-          <button className="linklike" onClick={onClose}>{t('Cancel')}</button>
-        </div>
+    <Sheet label={t('Alarm')} onClose={onClose}>
+      <div className="big-input"><input type="time" value={time} onChange={e => setTime(e.target.value)} aria-label={t('Time')} style={{ width: 'auto' }} /></div>
+      <div className="day-picks">
+        {[0, 1, 2, 3, 4, 5, 6].map(d => (
+          <button key={d} className={'chip' + (days.includes(d) ? ' on' : '')} aria-pressed={days.includes(d)} aria-label={weekday(d, 'long')}
+            onClick={() => setDays(x => (x.includes(d) ? x.filter(y => y !== d) : [...x, d].sort()))}>{weekday(d, 'narrow')}</button>
+        ))}
       </div>
-    </div>
+      <button className="btn" disabled={!ok} onClick={() => onSave({ hour: Number(time.slice(0, 2)), minute: Number(time.slice(3, 5)), days, on: true })}>{t('Save')}</button>
+      {onDelete && <button className="btn danger" onClick={onDelete}><Icon.trash />{t('Delete')}</button>}
+      <button className="linklike" onClick={onClose}>{t('Cancel')}</button>
+    </Sheet>
   )
 }
 
@@ -113,11 +109,11 @@ function Alarms({ band, room }: { band: PhoneBand; room: number }) {
   return (
     <Group title={t('Alarms')} foot={band.alarmsPending ? t('Not on the band yet: they go to it as soon as it is near.') : t('The band vibrates, with the phone off too. Alarms made in another app are replaced.')}>
       {list.map((a, i) => (
-        <Row key={i} icon={<Icon.alarm />} color={a.on ? 'var(--orange)' : 'var(--label-3)'} plain chevron={false}
+        <Row key={i} icon={<Icon.alarm />} color={a.on ? undefined : 'var(--label-3)'} plain chevron={false}
           title={<button className="linklike plain-left" onClick={() => setOpen(i)}><span className="num alarm-time">{clockText(a)}</span></button>} sub={daysText(a.days)}
           right={<label className="switch"><input type="checkbox" checked={a.on} aria-label={clockText(a)} onChange={e => save(list.map((x, k) => (k === i ? { ...x, on: e.target.checked } : x)))} /><span /></label>} />
       ))}
-      {list.length < room && <Row icon={<Icon.plus />} color="var(--acc)" title={t('New alarm')} chevron={false} onClick={() => setOpen('new')} />}
+      {list.length < room && <Row icon={<Icon.plus />} title={t('New alarm')} chevron={false} onClick={() => setOpen('new')} />}
       {open !== null && <AlarmSheet alarm={open === 'new' ? { hour: 7, minute: 30, days: [0, 1, 2, 3, 4], on: true } : list[open]} onClose={() => setOpen(null)}
         onSave={a => save(open === 'new' ? [...list, a] : list.map((x, k) => (k === open ? a : x)))}
         onDelete={open === 'new' ? undefined : () => save(list.filter((_, k) => k !== open))} />}
@@ -145,9 +141,9 @@ function Details({ band }: { band: PhoneBand }) {
         <Row plain title={t('Battery')} value={band.battery === null ? '—' : `${num(band.battery)} %${band.charging ? ` · ${t('charging')}` : ''}`} />
         <Row plain title={t('Last read')} value={band.lastRead ? whenText(band.lastRead) : '—'} />
         {band.driver && <Row plain title={t('Speaks like')} value={known?.driver.app} />}
-        <Row icon={<Icon.repeat />} color="var(--blue)" title={state.phase === 'connecting' ? t('Looking for the band…') : state.phase === 'reading' ? t('Reading the band…') : t('Read now')}
+        <Row icon={<Icon.repeat />} title={state.phase === 'connecting' ? t('Looking for the band…') : state.phase === 'reading' ? t('Reading the band…') : t('Read now')}
           chevron={false} onClick={busy ? undefined : () => readNow()} />
-        {model?.finds && <Row icon={<Icon.vibrate />} color="var(--indigo)" title={t('Find it')} chevron={false} onClick={() => findBand()} />}
+        {model?.finds && <Row icon={<Icon.vibrate />} title={t('Find it')} chevron={false} onClick={() => findBand()} />}
       </Group>
       {state.problem && !measuring && <Card><div className="error">{problemText(state.problem)}</div></Card>}
       {model?.measures && (
@@ -176,19 +172,15 @@ function Details({ band }: { band: PhoneBand }) {
       )}
       {!!model?.alarms && <Alarms band={band} room={model.alarms} />}
       <Group>
-        <Row icon={<Icon.bluetooth />} color="var(--label-3)" title={t('Diagnostics')} href={linkTo('/you/band/nearby')} />
-        <Row icon={<Icon.trash />} color="var(--label-3)" title={t('Forget this band')} chevron={false} onClick={() => setForgetting(true)} />
+        <Row icon={<Icon.bluetooth />} title={t('Diagnostics')} href={linkTo('/you/band/nearby')} />
+        <Row icon={<Icon.trash />} title={t('Forget this band')} chevron={false} onClick={() => setForgetting(true)} />
       </Group>
       {forgetting && (
-        <div className="sheet-back" onClick={() => setForgetting(false)}>
-          <div className="sheet appear" onClick={e => e.stopPropagation()} role="dialog" aria-label={t('Forget this band')}>
-            <div className="stack">
-              <button className="btn" onClick={() => forget(false)}>{t('Forget it and keep what it measured')}</button>
-              <button className="btn danger" onClick={() => forget(true)}><Icon.trash />{t('Forget it and delete its data')}</button>
-              <button className="linklike" onClick={() => setForgetting(false)}>{t('Cancel')}</button>
-            </div>
-          </div>
-        </div>
+        <Sheet label={t('Forget this band')} onClose={() => setForgetting(false)}>
+          <button className="btn" onClick={() => forget(false)}>{t('Forget it and keep what it measured')}</button>
+          <button className="btn danger" onClick={() => forget(true)}><Icon.trash />{t('Forget it and delete its data')}</button>
+          <button className="linklike" onClick={() => setForgetting(false)}>{t('Cancel')}</button>
+        </Sheet>
       )}
       {toast}
     </>
@@ -200,7 +192,7 @@ export function Band() {
   const band = phoneSettings().band
   const model = band && modelOf(band)?.model
   return (
-    <Screen title={band ? model?.label ?? band.name : t('Add a band')} subtitle={band ? [band.name, band.firmware].filter(Boolean).join(' · ') : undefined} back={() => navigate('/you')}>
+    <Screen title={band ? model?.label ?? band.name : t('Add a band')} subtitle={band ? [band.name, band.firmware].filter(Boolean).join(' · ') : undefined} back={() => goBack('/you')}>
       {band ? <Details band={band} /> : <Search />}
     </Screen>
   )
@@ -226,7 +218,7 @@ export function BandNearby() {
   const sorted = [...list].sort((a, b) => Number(!!b.name) - Number(!!a.name) || b.rssi - a.rssi)
   const packets = talkSize()
   return (
-    <Screen title={t('Diagnostics')} back={() => navigate('/you/band')}>
+    <Screen title={t('Diagnostics')} back={() => goBack('/you/band')}>
       {problem && <Card><div className="error">{problemText(problem)}</div></Card>}
       <Group title={looking ? t('Looking around…') : t('By Bluetooth')} foot={t('Tap a device to ask which services it has. Copy the list to ask for a band to be added: openHealth’s code is public.')}>
         {sorted.map(n => {
@@ -235,13 +227,13 @@ export function BandNearby() {
             sub={busy === n.address ? t('Connecting…') : typeof s === 'string' ? t('It did not answer') : s ? <span className="uuids">{s.map(x => x.uuid).join('\n')}</span> : undefined} value={`${n.rssi} dBm`} />
         })}
         {!sorted.length && <div style={{ padding: 16 }}>{looking ? <Spinner /> : <span className="small muted">{t('None found')}</span>}</div>}
-        {!looking && <Row icon={<Icon.repeat />} color="var(--blue)" title={t('Look again')} chevron={false} onClick={start} />}
-        {sorted.length > 0 && <Row icon={<Icon.copy />} color="var(--indigo)" title={t('Copy the list')} chevron={false} onClick={() => copy(sorted.map(asText).join('\n\n'))} />}
+        {!looking && <Row icon={<Icon.repeat />} title={t('Look again')} chevron={false} onClick={start} />}
+        {sorted.length > 0 && <Row icon={<Icon.copy />} title={t('Copy the list')} chevron={false} onClick={() => copy(sorted.map(asText).join('\n\n'))} />}
       </Group>
       {packets !== null && (
         <Group title={t('The last conversation with the band')} foot={t('Every packet as it came. It holds what the band measured: share it only with someone you trust.')}>
           <Row plain title={tn(packets, '{n} packet', '{n} packets')} />
-          <Row icon={<Icon.copy />} color="var(--indigo)" title={t('Copy it')} chevron={false} onClick={() => copy(talkText())} />
+          <Row icon={<Icon.copy />} title={t('Copy it')} chevron={false} onClick={() => copy(talkText())} />
         </Group>
       )}
       {toast}

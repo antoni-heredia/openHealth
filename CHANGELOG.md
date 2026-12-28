@@ -6,6 +6,21 @@ release's notes say what its betas brought too.
 
 ## Unreleased
 
+- Today's cards are chosen: which show and in what order, dragging them (You → Cards on Today, or the button on Today). The
+  choice is in the profile, so the app and the web show the same. Lab tests and ECG are there too, off at first.
+- Today, new: the latest of each thing in its own colour, with last night by its stages, the week's steps, the weight's trend and
+  the buttons to measure first. Going back to it is instant and keeps the place.
+- New colours, dark and light: a colour is always a measure, the same on its card, its row, its chart and its icon; buttons and
+  tabs are in ink (docs/dev/DESIGN_SYSTEM.md).
+- One menu to measure or type in anything, from every screen: with a device, with the band or by hand. Typing in starts on the
+  first box with the last value as a hint, and the blood pressure goes to the next box by itself.
+- Health by the part of the body, with each latest value, and what has nothing yet at the end, saying where it comes from.
+  Resting heart rate and single oxygen readings have their own screen, with their chart and history.
+- Activity starts with the week and the calendar. Steps are drawn as bars.
+- You is a short list that says how each thing stands, with a screen for each.
+- The web on a computer: the sections at the side, the cards across the width and the lists in two columns.
+- The phone's back button closes a sheet instead of leaving the screen.
+
 ## 0.4.0-beta.9 — 2026-12-28
 
 - Pulling the screen down looks for the band and reads what it has kept, whenever the last read was, and says how it went; with
