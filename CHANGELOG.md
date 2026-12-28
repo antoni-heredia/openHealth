@@ -6,6 +6,8 @@ release's notes say what its betas brought too.
 
 ## Unreleased
 
+## 0.4.0-beta.10 — 2026-12-28
+
 - Today's cards are chosen: which show and in what order, dragging them (You → Cards on Today, or the button on Today). The
   choice is in the profile, so the app and the web show the same. Lab tests and ECG are there too, off at first.
 - Today, new: the latest of each thing in its own colour, with last night by its stages, the week's steps, the weight's trend and
