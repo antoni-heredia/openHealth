@@ -6,6 +6,8 @@ release's notes say what its betas brought too.
 
 ## Unreleased
 
+## 0.4.0-beta.12 — 2026-12-28
+
 - What goes to Health Connect is chosen, one by one, in You → Health Connect. Besides weight, body fat and blood pressure there are now
   heart rate, resting heart rate, oxygen, variability, sleep with its stages, steps, and the scale's lean mass, water and bone.
   What is turned on goes with all there is of it, then as it is read; what is turned off can be deleted there. openHealth does not
