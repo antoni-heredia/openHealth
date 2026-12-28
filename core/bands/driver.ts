@@ -20,8 +20,8 @@ export interface BandModel {
   alarms: number
   /** It can make itself noticed (vibrate, light up) to be found. */
   finds: boolean
-  /** What it measures there and then when asked to; left out, nothing. */
-  measures?: Metric[]
+  /** What it measures there and then when asked to, and the seconds each takes; left out, nothing. */
+  measures?: Partial<Record<Metric, number>>
 }
 
 /** The band's clock, set by openHealth to the local time of [tz] at [at]. */
@@ -71,7 +71,7 @@ export interface BandDriver {
   sync(link: BandLink, ctx: BandContext): AsyncGenerator<BandData>
   setAlarms?(link: BandLink, alarms: BandAlarm[]): Promise<void>
   find?(link: BandLink): Promise<void>
-  /** Measures [metric] now, telling each value as it comes, until the band says it is over or [stop]: when that is enough is not its business. */
+  /** Measures [metric] now, telling each value as it comes (many bands, only one at the end), until it is over or [stop]. */
   measure?(link: BandLink, metric: Metric, heard: (value: number) => void, stop: AbortSignal): Promise<void>
 }
 

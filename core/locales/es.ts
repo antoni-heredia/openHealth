@@ -633,6 +633,7 @@ export const es: Record<string, string> = {
   "Looking for the band…": "Buscando la pulsera…",
   "Reading the band…": "Leyendo la pulsera…",
   "Measure now": "Medir ahora",
+  "Measuring": "Midiendo",
   "Wear it snug and keep still.": "Llévala ajustada y no te muevas.",
   "It measured nothing. Wear it snug, keep still and try again.": "No ha medido nada. Llévala ajustada, no te muevas y vuelve a probar.",
   "Find it": "Buscarla (vibra)",

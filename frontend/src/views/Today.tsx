@@ -7,7 +7,7 @@ import { useSession } from '../context.ts'
 import { num, t } from '../i18n.ts'
 import { navigate } from '../router.ts'
 import { Icon } from '../components/icons.tsx'
-import { Card, Empty, Screen, Spinner, Tile, useData } from '../components/ui.tsx'
+import { Card, Empty, lit, Screen, Spinner, Tile, useData } from '../components/ui.tsx'
 import { TrendChart } from '../components/TrendChart.tsx'
 import { BP_CATEGORIES } from '../../../core/health.ts'
 import type { BpValue, WeightValue } from '../../../core/measurements.ts'
@@ -61,7 +61,7 @@ export function Today() {
           action={<button className="btn small" onClick={() => setAdding(true)}><Icon.plus />{t('New reading')}</button>} />
       )}
       {w && wv && (
-        <Card className="appear" onClick={() => navigate('/weight')}>
+        <Card className="appear lit" style={lit('var(--d-weight)')} onClick={() => navigate('/weight')}>
           <div className="card-head">
             <span className="kicker" style={{ color: 'var(--d-weight)' }}>{t('Weight')}</span>
             <span className="small muted">{ageText(w.latest.at)}</span>
@@ -93,7 +93,7 @@ export function Today() {
         </Card>
       )}
       {b && bv && (
-        <Card className="appear" onClick={() => navigate('/pressure')}>
+        <Card className="appear lit" style={lit('var(--d-sys)')} onClick={() => navigate('/pressure')}>
           <div className="card-head">
             <span className="kicker" style={{ color: 'var(--d-sys)' }}>{t('Blood pressure')}</span>
             <span className="small muted">{ageText(b.latest.at)}</span>

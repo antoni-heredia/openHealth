@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
 import { api, type Session, type Sport } from '../api.ts'
 import { lang, num, t, tn } from '../i18n.ts'
 import { Icon } from '../components/icons.tsx'
-import { Card, Chips, Empty, Row, Screen, Spinner, Tile, useData } from '../components/ui.tsx'
+import { Card, Chips, Empty, Row, Screen, Spinner, Tile, useData, lit } from '../components/ui.tsx'
 import { TrendChart } from '../components/TrendChart.tsx'
 import { useRange } from './History.tsx'
 import { whenText } from '../lib/describe.ts'
@@ -212,7 +212,7 @@ export function ActivityToday() {
   const d = a.data
   if (!d || (!d.week.sessions && d.today.steps === null && d.today.totalKcal === null)) return null
   return (
-    <Card className="appear">
+    <Card className="appear lit" style={lit('var(--green)')}>
       <div className="card-head">
         <span className="kicker" style={{ color: 'var(--green)' }}>{t('Activity')}</span>
         <a className="linklike" style={{ fontSize: 14 }} {...linkTo('/activity')}>{t('See all')}</a>

@@ -42,6 +42,9 @@ export const Card = ({ children, onClick, className = '', style }: { children: R
   </div>
 )
 
+/** For a card of class lit: the colour that shines in its corner, which measure it is. */
+export const lit = (color: string) => ({ '--c': color }) as React.CSSProperties
+
 export const Group = ({ title, foot, children }: { title?: ReactNode; foot?: ReactNode; children: ReactNode }) => (
   <div className="group-box">
     {title && <div className="group-title">{title}</div>}

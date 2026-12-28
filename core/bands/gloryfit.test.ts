@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { CurveInput } from '../curves.ts'
+import type { CurveInput, Metric } from '../curves.ts'
 import { hexBytes } from '../gatt.ts'
 import { sleepStats, type SleepInput } from '../sleep.ts'
 import { bandClock, type BandContext, type What } from './driver.ts'
@@ -19,7 +19,7 @@ const local = (ms: number) => new Date(ms).toLocaleString('sv-SE', { timeZone: T
 const clock = bandClock(ctx())
 const said = (p: [number, number][]) => p.map(([m, v]) => `${local(m * 60_000)} ${v}`)
 
-function connect(o: Partial<FakeOptions> & { off?: boolean } = {}) {
+function connect(o: Partial<FakeOptions> & { off?: boolean; takes?: number } = {}) {
   const band = new FakeUltra({ now: () => NOW, ...o })
   const c = createLink(band, { pause: async () => {} })
   band.listen(c.heard)
@@ -180,43 +180,54 @@ test('a band called H59 Ultra: which of the two ways it answers to', async t => 
   assert.equal((await tryOn(new FakeUltra({ now }), [GLORY.write])).r, 'no-channels')
 })
 
-test('what it is measuring now: only good values, and when it is over', () => {
-  const now = (metric: 'hr' | 'spo2' | 'hrv', ...all: string[]) => all.map(x => parseNow(metric, hexBytes(x)))
+test('what it says of what it measures now: only good values, and when it is over', () => {
+  const now = (metric: 'hr' | 'spo2' | 'hrv' | 'stress', ...all: string[]) => all.map(x => parseNow(metric, hexBytes(x)))
   const [more, over] = [{ value: null, over: false }, { value: null, over: true }]
-  // The first is from the official app with a watch of the family
-  assert.deepEqual(now('hr', 'e511005e', 'e511', 'e5110100', 'e5110000', 'e500', 'f70111'), [{ value: 94, over: false }, more, more, more, over, null])
-  assert.deepEqual(now('spo2', '34000060', '34110032', '3400', '34fa07ea0c1c1000'), [{ value: 96, over: true }, more, over, null])
-  // Variability says it once, at the end
-  assert.deepEqual(now('hrv', '5c10', '5c1100003a', '5c11010000', '5c11', '5cea07ea0c1c1000'), [more, { value: 58, over: true }, over, over, null])
+  // Live, as others of the family do, and at the end, as an H59 Ultra: ff when it was stopped too early
+  assert.deepEqual(now('hr', 'e511', 'e511005e', 'e5110100', 'e5000042', 'e500ff00', 'e500', 'f702'), [more, { value: 94, over: false }, more, { value: 66, over: true }, over, over, null])
+  assert.deepEqual(now('spo2', '3411', '34000060', '3400ffff', '34000032', '34fa07ea0c1c1000'), [more, { value: 96, over: true }, over, over, null])
+  assert.deepEqual(now('hrv', '5c1000', '5c1100003a', '5c11ffffff', '5c11', '5cea07ea0c1c1000'), [more, { value: 58, over: true }, over, over, null])
+  assert.deepEqual(now('stress', '4411', '440001220000', '4411f3', '440001220001', '44fa07ea0c1c1000'), [more, { value: 34, over: true }, over, over, null])
 })
 
-test('measuring now: heart rate goes on until it is enough, oxygen and variability until the band ends it', async () => {
+test('measuring now: the band says it at the end, by itself or when told to', async () => {
   const { band, link } = connect()
-  const values: number[] = [], stop = new AbortController()
-  await gloryfit.measure!(link, 'hr', v => { values.push(v); if (values.length === 4) stop.abort() }, stop.signal)
-  assert.deepEqual(values, [71, 68, 66, 66])
-  // Told to stop, and the one of all day on again
-  assert.equal(band.measuring, 0)
-  assert.equal(band.heartRate, true)
-  assert.deepEqual(band.asked, [SAY.pulseMode, SAY.pulse, SAY.pulse, SAY.heartRate])
-  const oxygen: number[] = []
-  await gloryfit.measure!(link, 'spo2', v => oxygen.push(v), new AbortController().signal)
-  assert.deepEqual(oxygen, [97])
-  const variability: number[] = []
-  await gloryfit.measure!(link, 'hrv', v => variability.push(v), new AbortController().signal)
-  assert.deepEqual(variability, [58])
+  await gloryfit.setup(link, ctx())
+  band.asked = []
+  const measured = async (metric: Metric, stop = new AbortController().signal) => { const v: number[] = []; await gloryfit.measure!(link, metric, x => v.push(x), stop); return v }
+  assert.deepEqual(await measured('hr'), [66])
+  // The one of the whole day off, so that it listens, and on again
+  assert.deepEqual(band.asked, [SAY.heartRate, SAY.pulse, SAY.heartRate])
+  assert.deepEqual([band.measuring, band.heartRate], [0, true])
+  assert.deepEqual([await measured('spo2'), await measured('stress'), await measured('temp')], [[97], [34], []])
   // The link is free for the next question
   assert.equal((await gloryfit.setup(link, ctx())).battery, 82)
 })
 
+test('measuring now, stopped: what it has by then, if it has it', async () => {
+  const { band, link } = connect({ takes: 60 })
+  const measured = async (metric: Metric, ms: number) => {
+    const v: number[] = [], stop = new AbortController()
+    setTimeout(() => stop.abort(), ms)
+    await gloryfit.measure!(link, metric, x => v.push(x), stop.signal)
+    assert.equal(band.measuring, 0)
+    return v
+  }
+  assert.deepEqual([await measured('hr', 5), await measured('hr', 45), await measured('hrv', 5), await measured('hrv', 45)], [[], [66], [], [58]])
+  assert.equal(band.heartRate, true)
+  // One it was taking by itself ends as this one begins: its value is not this one's
+  const tell = band.write.bind(band)
+  band.write = async (ch, b) => { if (b[0] === SAY.spo2 && b[1] === 0x11) band.push(Uint8Array.of(SAY.spo2, 0, 0, 91)); return tell(ch, b) }
+  assert.deepEqual(await measured('spo2', 500), [97])
+})
+
 test('measuring now on a table, or gone half way', async () => {
   const table = connect({ off: true })
-  const stop = new AbortController()
-  setTimeout(() => stop.abort(), 20)
-  await gloryfit.measure!(table.link, 'hr', () => assert.fail('nothing to measure'), stop.signal)
+  for (const m of ['hr', 'spo2', 'stress'] as const) await gloryfit.measure!(table.link, m, () => assert.fail('nothing to measure'), new AbortController().signal)
   assert.equal(table.band.measuring, 0)
-  const far = connect()
-  await assert.rejects(gloryfit.measure!(far.link, 'hr', () => { far.band.measuring = 0; far.gone() }, new AbortController().signal), (e: BandError) => e.code === 'disconnected')
+  const far = connect({ takes: 40 })
+  setTimeout(() => far.gone(), 10)
+  await assert.rejects(gloryfit.measure!(far.link, 'hr', () => assert.fail('it is gone'), new AbortController().signal), (e: BandError) => e.code === 'disconnected')
 })
 
 test('who wears it is nobody in particular', async () => {

@@ -17,7 +17,7 @@ import { BandError, type BandLink, type Question } from './link.ts'
 const uuid = (short: string) => `0000${short}-0000-1000-8000-00805f9b34fb`
 export const GLORY = { write: uuid('33f1'), notify: uuid('33f2'), dataWrite: uuid('34f1'), dataNotify: uuid('34f2') }
 
-export const SAY = { version: 0xa1, battery: 0xa2, time: 0xa3, steps: 0xb2, heartRate: 0xf7, spo2: 0x34, sleep: 0x31, stages: 0x32, vibrate: 0xab, person: 0xa9, pulseMode: 0xd6, pulse: 0xe5, stress: 0x44, hrv: 0x5c }
+export const SAY = { version: 0xa1, battery: 0xa2, time: 0xa3, steps: 0xb2, heartRate: 0xf7, spo2: 0x34, sleep: 0x31, stages: 0x32, vibrate: 0xab, person: 0xa9, pulse: 0xe5, stress: 0x44, hrv: 0x5c }
 const FETCH = 0xfa, END = 0xfd
 
 type Clock = ReturnType<typeof bandClock>
@@ -143,26 +143,33 @@ export function alarmBytes(slot: number, a: BandAlarm | undefined): Uint8Array {
  */
 export const NOBODY = Uint8Array.of(SAY.person, 0, 170, 0, 70, 5, 0, 0, 8000 >> 8, 8000 & 0xff, 0, 0xff, 0, 40, 1, 0, 2, 1, 0)
 
-type Measured = Exclude<Slotted, 'stress'>
-/** How each is measured there and then: what starts it and what stops it. */
-const NOW: Record<Measured, { start: number[]; stop: number[] }> = {
-  hr: { start: [SAY.pulse, 0x11], stop: [SAY.pulse, 0] },
-  spo2: { start: [SAY.spo2, 0x11], stop: [SAY.spo2, 0] },
-  hrv: { start: [SAY.hrv, 0x10], stop: [SAY.hrv, 0x11] },
+/**
+ * How each is measured there and then: what starts it, what stops it and the seconds it takes. An H59 Ultra says nothing
+ * until it is over, by itself (variability, when stopped); stopped too early, that it has none.
+ */
+const NOW: Record<Slotted, { start: number[]; stop: number[]; seconds: number }> = {
+  hr: { start: [SAY.pulse, 0x11], stop: [SAY.pulse, 0], seconds: 65 },
+  spo2: { start: [SAY.spo2, 0x11], stop: [SAY.spo2, 0], seconds: 60 },
+  hrv: { start: [SAY.hrv, 0x10], stop: [SAY.hrv, 0x11], seconds: 65 },
+  stress: { start: [SAY.stress, 0x11, 1], stop: [SAY.stress, 0, 0xff, 0xff, 0xff, 0xf1], seconds: 60 },
 }
-const LIMITS: Record<Measured, [least: number, most: number]> = { hr: [30, 220], spo2: [70, 100], hrv: [1, 300] }
+const LIMITS: Record<Slotted, [least: number, most: number]> = { hr: [30, 220], spo2: [70, 100], hrv: [1, 300], stress: [1, 100] }
 
 /**
  * What it says while it measures [metric]: the value, when there is a good one, and whether it is over; null, that is
- * something else. After what it was asked with, 11 is more to come and 0 is over (variability: 10 and 11, with its only
- * value at the end, in two bytes); then 0 when it is a good one, and the value.
+ * something else. After what it was asked with, the second byte is the one that started it or the one that stops it; then 0
+ * when it is a good one, and the value (variability's in two bytes; stress between the mood and the tiredness, and the 0 last).
  */
-export function parseNow(metric: Measured, b: Uint8Array): { value: number | null; over: boolean } | null {
+export function parseNow(metric: Slotted, b: Uint8Array): { value: number | null; over: boolean } | null {
   const { start, stop } = NOW[metric]
   if (b[0] !== start[0] || (b[1] !== start[1] && b[1] !== stop[1])) return null
-  const value = metric === 'hrv' ? (b.length < 5 ? 0 : u16(b, 3)) : b.length < 4 ? 0 : b[3]
+  const over = b[1] === stop[1]
+  // Stress gives up with f2 to f5: too long, not on the wrist, moving
+  if (metric === 'stress' && !over) return { value: null, over: b[2] >= 0xf2 && b[2] <= 0xf5 }
+  const good = metric === 'stress' ? b.length >= 6 && b[5] === 0 : b.length >= (metric === 'hrv' ? 5 : 4) && b[2] === 0
+  const value = metric === 'hrv' ? u16(b, 3) : b[3]
   const [least, most] = LIMITS[metric]
-  return { value: b[2] === 0 && value >= least && value <= most ? value : null, over: b[1] === stop[1] }
+  return { value: good && value >= least && value <= most ? value : null, over }
 }
 
 /** What a band says it can do: thirteen lists of 24 bits, the first seven read from 33f1 and the rest from 34f1, each backwards. */
@@ -226,7 +233,10 @@ const last = (g: Uint8Array[]) => g[g.length - 1]
 export const gloryfit: BandDriver = {
   id: 'gloryfit',
   app: 'GloryFit',
-  models: [{ name: /^H59 Ultra/i, label: 'H59 Ultra', reads: ['sleep', 'hr', 'spo2', 'hrv', 'stress', 'steps'], alarms: 3, finds: true, measures: ['hr', 'spo2', 'hrv'] }],
+  models: [{
+    name: /^H59 Ultra/i, label: 'H59 Ultra', reads: ['sleep', 'hr', 'spo2', 'hrv', 'stress', 'steps'], alarms: 3, finds: true,
+    measures: { hr: NOW.hr.seconds, spo2: NOW.spo2.seconds, hrv: NOW.hrv.seconds, stress: NOW.stress.seconds },
+  }],
   notify: [GLORY.notify, GLORY.dataNotify],
   // It gives two hours at a time, maybe once they are over, and a night when it thinks it has ended
   late: 24 * 3600_000,
@@ -300,25 +310,27 @@ export const gloryfit: BandDriver = {
   async find(link) { await link.write(GLORY.write, Uint8Array.of(SAY.vibrate, 0, 0, 0, 1, 3, 7, 1)) },
 
   async measure(link, metric, heard, stop) {
-    if (metric !== 'hr' && metric !== 'spo2' && metric !== 'hrv') return
-    // One measurement, not a workout's: its maker's app says it first, and gives it a second and a half
-    if (metric === 'hr') { await tryStep(() => say(link, [SAY.pulseMode, 1], { ms: 1500 })); await link.pause(1500) }
-    if (stop.aborted) return
-    let over = false
-    try {
-      await say(link, NOW[metric].start, {
-        match: (b, c) => {
-          const now = anyOf(c) ? parseNow(metric, b) : null
-          if (!now) return false
-          over = now.over
-          if (now.value !== null) heard(now.value)
-          return true
-        },
-        done: () => over, ms: 180_000, stop,
-      })
-    } catch (e) { if (!(e instanceof BandError) || e.code === 'disconnected') throw e }
-    if (!over) await tryStep(() => say(link, NOW[metric].stop, { match: (b, c) => anyOf(c) && !!parseNow(metric, b)?.over, ms: 1500 }))
-    // Whatever that did to the one it measures by itself
+    if (!(metric in NOW)) return
+    const how = NOW[metric as Slotted]
+    let begun = false, over = false
+    const answer = (b: Uint8Array, c: string) => {
+      const now = anyOf(c) ? parseNow(metric as Slotted, b) : null
+      if (!now) return false
+      // One it was taking by itself ends when this one is asked for
+      if (!now.over) begun = true; else if (!begun) return false
+      over = now.over
+      if (now.value !== null) heard(now.value)
+      return true
+    }
+    // While it measures the heart rate of the whole day, it does not listen to this
+    if (metric === 'hr') await tryStep(() => say(link, [SAY.heartRate, 2], { ms: 1500 }))
+    if (!stop.aborted) {
+      try { await say(link, how.start, { match: answer, done: () => over, ms: how.seconds * 1000, stop }) } catch (e) {
+        if (!(e instanceof BandError) || e.code === 'disconnected') throw e
+      }
+      // What it had by then comes in the answer to this
+      if (!over) await tryStep(() => say(link, how.stop, { match: answer, done: () => over, ms: 4000 }))
+    }
     if (metric === 'hr') await tryStep(() => say(link, [SAY.heartRate, 1], { ms: 1500 }))
   },
 }

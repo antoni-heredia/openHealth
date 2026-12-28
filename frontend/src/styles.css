@@ -408,3 +408,81 @@ canvas.share-preview { max-width: 100%; max-height: 100%; width: auto; height: 1
 /* ECG: the strip on paper, as wide as its card */
 .ecg-paper { width: 100%; border-radius: 10px; overflow: hidden; }
 .ecg-paper canvas { display: block; }
+
+/* On Today, each card shines in the colour of its measure (--c) */
+.lit { background: radial-gradient(130% 120% at 100% 0, color-mix(in srgb, var(--c) 20%, transparent), transparent 62%), var(--surface); }
+.vital-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.vital-card { position: relative; display: flex; flex-direction: column; min-width: 0; height: 176px; padding: 12px 14px; border: 0; border-radius: var(--r-lg); overflow: hidden; font: inherit; color: inherit;
+  text-align: left; cursor: pointer; transition: transform var(--fast) var(--ease); }
+.vital-card:active { transform: scale(.975); }
+.vital-card .top { display: flex; justify-content: space-between; align-items: center; }
+.vital-card .halo { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; color: var(--c); border: 2.5px solid var(--c); background: color-mix(in srgb, var(--c) 14%, transparent);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--c) 50%, transparent); }
+.vital-card .halo svg { width: 17px; height: 17px; }
+.vital-card .at { font-size: 13px; color: var(--label-2); font-variant-numeric: tabular-nums; }
+.vital-card .name { margin-top: 8px; font-size: 13px; font-weight: 600; color: var(--c); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vital-card .value { font-size: 32px; font-weight: 700; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.vital-card .unit { margin-left: 4px; font-size: 15px; font-weight: 400; letter-spacing: 0; color: var(--label-2); }
+.vital-card .spark { position: absolute; left: 0; right: 16px; bottom: 0; height: 58px; animation: spark 1.1s 150ms var(--ease) both; }
+@keyframes spark { from { clip-path: inset(-12px 100% -4px 0); } to { clip-path: inset(-12px -16px -4px 0); } }
+.vital-card .spark svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 5px color-mix(in srgb, var(--c) 55%, transparent)); }
+.vital-card .spark i { position: absolute; right: -4px; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 28%, transparent), 0 0 10px var(--c); }
+@media (prefers-reduced-motion: reduce) { .vital-card .spark { animation: none; } }
+
+/* The band measuring (components/MeasureArt.tsx): --c, the measure's colour; --secs, how long it takes */
+.ma { position: relative; width: 240px; height: 240px; margin: 14px auto 34px; }
+.ma-glow { position: absolute; inset: -34px; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--c) 38%, transparent), transparent);
+  animation: ma-glow 3.2s ease-in-out infinite alternate; transition: opacity 600ms; }
+@keyframes ma-glow { from { opacity: .35; transform: scale(.92); } to { opacity: .8; transform: scale(1.04); } }
+.ma-ring { position: absolute; inset: 0; transform: rotate(-90deg); overflow: visible; }
+.ma-ring circle { fill: none; stroke: var(--surface-2); stroke-width: 9; }
+.ma-ring circle + circle { stroke: var(--c); stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: 100; filter: drop-shadow(0 0 7px color-mix(in srgb, var(--c) 75%, transparent)); transition: stroke 400ms; }
+.ma-waiting .ma-ring { animation: ma-around 1.3s linear infinite; }
+.ma-waiting .ma-ring circle + circle { stroke-dasharray: 16 84; stroke-dashoffset: 0; }
+@keyframes ma-around { from { transform: rotate(-90deg); } to { transform: rotate(270deg); } }
+.ma-in { position: absolute; inset: 17px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; }
+.ma-in > * { grid-area: 1 / 1; }
+.ma-icon { color: var(--c); animation: ma-glow 1.1s ease-in-out infinite alternate; }
+.ma-icon svg { width: 52px; height: 52px; }
+.ma-art { position: absolute; inset: 0; animation: ma-in 700ms var(--ease); transition: opacity 500ms, transform 700ms var(--ease); }
+@keyframes ma-in { from { opacity: 0; transform: scale(.7); } }
+.ma-done .ma-art { opacity: .13; transform: scale(1.25); }
+.ma-nothing .ma-glow { opacity: 0; animation: none; }
+.ma-nothing .ma-ring circle + circle { stroke: var(--label-3); filter: none; }
+
+.ma-heart { position: absolute; inset: 0; display: grid; place-items: center; }
+.ma-heart svg { width: 92px; height: 92px; fill: var(--c); filter: drop-shadow(0 6px 18px color-mix(in srgb, var(--c) 55%, transparent)); animation: ma-beat 1.1s ease-in-out infinite; }
+@keyframes ma-beat { 0%, 55%, 100% { transform: scale(1); } 12% { transform: scale(1.2); } 25% { transform: scale(.97); } 37% { transform: scale(1.1); } }
+.ma-heart i { position: absolute; width: 96px; height: 96px; border-radius: 50%; border: 2px solid var(--c); opacity: 0; animation: ma-ripple 3.3s calc(var(--i) * 1.1s + .1s) cubic-bezier(.2, .6, .35, 1) infinite; }
+@keyframes ma-ripple { 0% { opacity: .6; transform: scale(.8); } 75%, 100% { opacity: 0; transform: scale(2.2); } }
+
+.ma-water { position: absolute; inset: 0; animation: ma-rise var(--secs) cubic-bezier(.2, .5, .5, 1) both; }
+@keyframes ma-rise { from { transform: translateY(88%); } to { transform: translateY(24%); } }
+.ma-water svg { position: absolute; top: 0; left: 0; width: 200%; height: 110%; fill: var(--c); opacity: .85; animation: ma-flow 5.5s linear infinite; }
+.ma-water::after { content: ''; position: absolute; inset: 8px 0 -20%; background: linear-gradient(rgba(255, 255, 255, .16), transparent 32%, rgba(0, 25, 70, .5) 82%); }
+.ma-water svg:first-child { top: -9px; opacity: .38; animation-duration: 8s; animation-direction: reverse; }
+@keyframes ma-flow { to { transform: translateX(-50%); } }
+.ma-water i { position: absolute; left: var(--x); top: 78%; width: var(--s); height: var(--s); border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff, rgba(255, 255, 255, .45)); z-index: 1; opacity: 0; animation: ma-bubble 3.6s calc(var(--i) * .62s) ease-in infinite; }
+@keyframes ma-bubble { 0% { opacity: 0; transform: translate(0, 0) scale(.6); } 20% { opacity: .8; } 60% { transform: translate(6px, -80px); } 100% { opacity: 0; transform: translate(-3px, -138px) scale(1.15); } }
+
+.ma-beats { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.ma-beats i { width: 10px; height: calc(var(--h) * .6); margin-left: var(--g); border-radius: 5px; background: linear-gradient(color-mix(in srgb, var(--c) 55%, #fff), var(--c)); animation: ma-bar var(--t) ease-in-out infinite alternate; }
+@keyframes ma-bar { from { transform: scaleY(.22); opacity: .55; } }
+
+.ma-breath { position: absolute; inset: 0; animation: ma-breath 4.4s cubic-bezier(.45, 0, .55, 1) infinite alternate; }
+@keyframes ma-breath { from { transform: scale(.5) rotate(-50deg); } to { transform: scale(1) rotate(40deg); } }
+.ma-breath i { position: absolute; inset: 0; margin: auto; width: 92px; height: 92px; border-radius: 50%; background: linear-gradient(color-mix(in srgb, var(--c) 80%, #fff), color-mix(in srgb, var(--c) 75%, #ff375f)); opacity: .5; mix-blend-mode: screen; transform: rotate(calc(var(--i) * 60deg)) translateY(-41px); }
+@media (prefers-color-scheme: light) { .ma-breath i { mix-blend-mode: multiply; opacity: .4; } }
+
+.ma-value { display: flex; flex-direction: column; align-items: center; line-height: 1; animation: ma-pop 650ms cubic-bezier(.2, 1.5, .4, 1); }
+@keyframes ma-pop { from { opacity: 0; transform: scale(.45); } }
+.ma-value b { font-size: 76px; font-weight: 700; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.ma-value span { font-size: 18px; color: var(--label-2); margin-top: 5px; }
+.ma-value span:empty { display: none; }
+.ma-nothing .ma-value { color: var(--label-3); }
+.ma-burst { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.ma-burst i { grid-area: 1 / 1; width: 5px; height: 17px; border-radius: 3px; background: var(--c); opacity: 0; --r: rotate(calc(var(--i) * 22.5deg)); animation: ma-spark 800ms 250ms cubic-bezier(.1, .7, .3, 1); }
+.ma-burst i:nth-child(even) { height: 8px; }
+@keyframes ma-spark { 0% { opacity: 1; transform: var(--r) translateY(-112px) scaleY(.4); } 100% { opacity: 0; transform: var(--r) translateY(-152px) scaleY(1); } }
+.ma-left { position: absolute; left: 0; right: 0; bottom: -34px; text-align: center; font-size: 17px; font-weight: 600; color: var(--label-2); font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .ma *:not(circle) { animation: none !important; } .ma-water { transform: translateY(50%); } }

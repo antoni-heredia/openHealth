@@ -150,9 +150,9 @@ function Details({ band }: { band: PhoneBand }) {
         {model?.finds && <Row icon={<Icon.vibrate />} color="var(--indigo)" title={t('Find it')} chevron={false} onClick={() => findBand()} />}
       </Group>
       {state.problem && !measuring && <Card><div className="error">{problemText(state.problem)}</div></Card>}
-      {!!model?.measures?.length && (
+      {model?.measures && (
         <Group title={t('Measure now')}>
-          {VITALS.filter(v => model.measures!.includes(v)).map(v => {
+          {VITALS.filter(v => model.measures![v]).map(v => {
             const I = VITAL_ICONS[v]
             return <Row key={v} icon={<I />} color={VITAL_COLORS[v]} title={t(VITAL_NAMES[v])} chevron={false} onClick={() => setMeasuring(v)} />
           })}

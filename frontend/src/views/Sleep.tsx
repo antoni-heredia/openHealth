@@ -3,12 +3,13 @@
 
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api, type Night, type Sleep as SleepRow, type Vitals } from '../api.ts'
-import { lang, num, t } from '../i18n.ts'
+import { lang, t } from '../i18n.ts'
 import { navigate } from '../router.ts'
 import { Icon } from '../components/icons.tsx'
-import { Card, Empty, Group, Row, Screen, Spinner, Tile, useData } from '../components/ui.tsx'
+import { Card, Empty, Group, lit, Row, Screen, Spinner, Tile, useData } from '../components/ui.tsx'
 import { TrendChart } from '../components/TrendChart.tsx'
-import { STAGE_COLORS, STAGE_NAMES, STAGE_ORDER } from '../lib/bandText.ts'
+import { VitalCard } from '../components/VitalCard.tsx'
+import { STAGE_COLORS, STAGE_NAMES, STAGE_ORDER, VITALS } from '../lib/bandText.ts'
 import { useBand } from '../lib/bands.ts'
 import { chartStart, dayText, timeText } from '../lib/describe.ts'
 import { durationText } from '../lib/activityText.tsx'
@@ -227,17 +228,16 @@ export function Sleep() {
 
 /** On Today: last night, once its day has come, and the last the band measured today. */
 export function BandToday({ vitals }: { vitals: Vitals | null }) {
-  const { phase } = useBand()
+  const { phase, news } = useBand()
   const today = localDay(Date.now())
+  const curves = useData(() => api.curves({ from: today, to: today }), [today, news])
   const night = vitals?.night?.day === today ? vitals.night : null
-  const now = (metric: string) => vitals?.metrics.find(m => m.metric === metric && m.day === today)
-  const hr = now('hr')
-  const spo2 = now('spo2')
+  const latest = VITALS.flatMap(v => vitals?.metrics.find(m => m.metric === v && m.day === today) ?? [])
   return (
     <>
       {phase !== 'idle' && <div className="band-line" role="status"><span className="spinner" />{phase === 'connecting' ? t('Looking for the band…') : t('Reading the band…')}</div>}
       {night && (
-        <Card className="appear" onClick={() => navigate('/sleep')}>
+        <Card className="appear lit" style={lit('var(--sl-kicker)')} onClick={() => navigate('/sleep')}>
           <div className="card-head">
             <span className="kicker" style={{ color: 'var(--sl-kicker)' }}>{t('Sleep')}</span>
             <span className="small muted">{timeText(night.sleeps[0].start, night.sleeps[0].tz)} – {timeText(night.sleeps[0].end, night.sleeps[0].tz)}</span>
@@ -247,10 +247,9 @@ export function BandToday({ vitals }: { vitals: Vitals | null }) {
           <StageLegend s={night.total} />
         </Card>
       )}
-      {(hr || spo2) && (
-        <div className="row2">
-          {hr && <Tile label={t('Heart rate')} icon={<Icon.pulse />} value={num(hr.last[1])} unit={t('bpm')} note={timeText(hr.last[0] * MINUTE, hr.tz)} />}
-          {spo2 && <Tile label={t('Oxygen saturation')} icon={<Icon.drop />} value={num(spo2.last[1])} unit="%" note={timeText(spo2.last[0] * MINUTE, spo2.tz)} />}
+      {latest.length > 0 && (
+        <div className="vital-cards">
+          {latest.map(m => <VitalCard key={m.metric} latest={m} points={curves.data?.curves.find(c => c.metric === m.metric)?.points} />)}
         </div>
       )}
     </>

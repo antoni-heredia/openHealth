@@ -9,8 +9,8 @@ const DAY = 86400_000
 const hi = (n: number) => (n >> 8) & 0xff
 
 interface UltraOptions extends Pick<FakeOptions, 'now' | 'silent' | 'battery' | 'days'> {
-  /** Between two values of what it measures there and then, in ms. */
-  every?: number
+  /** How long it takes to measure something there and then, in ms; stopped before half of it, it has nothing. */
+  takes?: number
   /** Left on the table: it measures nothing. */
   off?: boolean
 }
@@ -27,6 +27,7 @@ export class FakeUltra implements Radio {
   asked: number[] = []
   /** What it is measuring there and then. */
   measuring = 0
+  private end: (good?: boolean) => void = () => {}
   private ahead = -400 * DAY
   private o: UltraOptions
   private tell: (char: string, bytes: Uint8Array) => void = () => {}
@@ -36,6 +37,8 @@ export class FakeUltra implements Radio {
 
   listen(f: (char: string, bytes: Uint8Array) => void) { this.tell = f }
   wall = () => this.o.now() + this.ahead
+  /** Something it says without being asked. */
+  push = (bytes: Uint8Array) => this.tell(GLORY.notify, bytes)
 
   /** What it can do, a bit for each thing: stress among the first ones; variability among the others, after the size of its packets. */
   async read(char: string): Promise<Uint8Array> {
@@ -45,15 +48,16 @@ export class FakeUltra implements Radio {
     return bits
   }
 
-  /** A value now and then, the first ones not good yet, until the one that begins with [end]; heart rate has none and goes on until told. */
-  private measureNow(cmd: number, values: number[][], end = 0) {
+  /** It says nothing until it ends, by itself or told to, with what it says then; variability only when told to. */
+  private measureNow(cmd: number, over: (good: boolean) => number[], alone = true) {
+    const [from, takes] = [Date.now(), this.o.takes ?? 4]
+    const mine = this.end = (good = Date.now() - from >= takes / 2) => {
+      if (this.end !== mine) return
+      this.measuring = 0; this.end = () => {}
+      this.tell(GLORY.notify, Uint8Array.of(cmd, ...over(good && !this.o.off)))
+    }
     this.measuring = cmd
-    const next = (i: number) => setTimeout(() => {
-      if (this.measuring !== cmd) return
-      this.tell(GLORY.notify, Uint8Array.of(cmd, ...values[Math.min(i, values.length - 1)]))
-      if (values[i]?.[0] === end) this.measuring = 0; else next(i + 1)
-    }, this.o.every ?? 1)
-    next(0)
+    if (alone) setTimeout(() => mine(true), takes)
   }
 
   async write(char: string, b: Uint8Array): Promise<void> {
@@ -75,25 +79,25 @@ export class FakeUltra implements Radio {
         for (const [date, h, value] of this.pairs((d, m) => d.hr[m / 5])) say(SAY.heartRate, ...date, h, ...value(0))
         return say(SAY.heartRate, 0xfd, 0x3c)
       case SAY.person: return say(SAY.person)
-      case SAY.pulseMode: return say(SAY.pulseMode, b[1])
       case SAY.hrv:
-        if (b[1] === 0x10) { say(SAY.hrv, 0x10); return this.measureNow(SAY.hrv, [this.o.off ? [0x11, 1, 0, 0] : [0x11, 0, 0, 58]], 0x11) }
-        if (b[1] === 0x11) { this.measuring = 0; return say(SAY.hrv, 0x11) }
+        if (b[1] === 0x10) { say(SAY.hrv, 0x10, 0); return this.measureNow(SAY.hrv, good => (good ? [0x11, 0, 0, 58] : [0x11, 0xff, 0xff, 0xff]), false) }
+        if (b[1] === 0x11) return this.end()
         if (b[1] !== 0xea) { if (b[1] === 0x13) this.every.set(SAY.hrv, b[2] ? b[4] : 0); return say(SAY.hrv, b[1]) }
         // An hour each, in two bytes
         for (const [date, h, value] of this.pairs((d, m) => d.hrv[Math.floor(m / 30)], 1)) say(SAY.hrv, 0xea, ...date, h, 0, ...value(0xffff).flatMap(v => [v >> 8, v & 0xff]))
         return say(SAY.hrv, 0xea, 0xfd, 0x11)
       case SAY.stress:
+        if (b[1] === 0x11) { say(SAY.stress, 0x11); return this.measureNow(SAY.stress, good => (good ? [0, 1, 34, 0, 0] : [0x11, 0xf3])) }
+        if (b[1] === 0) return this.end()
         if (!fetch) { if (b[1] === 3) this.every.set(SAY.stress, b[2] ? b[4] : 0); return say(SAY.stress, b[1], b[2]) }
         // Between the mood and the tiredness, and on the other channel: it is long
         for (const [date, h, value] of this.pairs((d, m) => d.stress[Math.floor(m / 30)])) this.tell(GLORY.dataNotify, Uint8Array.of(SAY.stress, 0xfa, ...date, h, 0, ...value(0xff).flatMap(v => (v === 0xff ? [v, v, v] : [1, v, 0]))))
         return this.tell(GLORY.dataNotify, Uint8Array.of(SAY.stress, 0xfa, 0xfd, 0x4d))
       case SAY.pulse: case SAY.spo2:
-        if (b[1] === 0x11) {
-          say(b[0], 0x11)
-          return this.measureNow(b[0], this.o.off ? [[0x11, 1, 0]] : b[0] === SAY.pulse ? [[0x11, 1, 0], [0x11, 0, 0], [0x11, 0, 71], [0x11, 0, 68], [0x11, 0, 66]] : [[0x11, 1, 0], [0, 0, 97]])
-        }
-        if (b[1] === 0) { this.measuring = 0; return say(b[0], 0) }
+        // It does not listen while it measures the heart rate of the whole day
+        if (b[0] === SAY.pulse && this.heartRate) return
+        if (b[1] === 0x11) { say(b[0], 0x11); return this.measureNow(b[0], good => (good ? [0, 0, b[0] === SAY.pulse ? 66 : 97] : [0, 0xff, 0])) }
+        if (b[1] === 0) return this.end()
         if (!fetch) { if (b[1] === 3) this.every.set(SAY.spo2, b[2] ? b[4] : 0); return say(SAY.spo2, b[1]) }
         say(SAY.spo2, 0x11)
         for (const [date, h, value] of this.pairs((d, m) => d.spo2[Math.floor(m / 60)][1])) say(SAY.spo2, 0xfa, ...date, h, 0, ...value(0xff))

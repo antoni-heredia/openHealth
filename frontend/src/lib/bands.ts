@@ -258,13 +258,8 @@ export async function readOnOpening() {
 
 // ---------- Measuring there and then ----------
 
-/** Without a value for this long, none is coming: the band is loose, moving, or on a table. Variability takes the longest. */
-const NOTHING = 120_000
-/** How long it goes on from the first value: they settle as it finds the pulse, and the last one is the good one. */
-const SETTLE = 20_000
-
 let enough: AbortController | null = null
-/** That will do: the last value is saved. */
+/** That will do: what the band has by then is saved. */
 export function stopMeasuring() {
   enough?.abort()
   if (state.now && !state.now.over && state.phase === 'connecting') Gatt.disconnect().catch(() => {})
@@ -288,19 +283,16 @@ async function measure(band: PhoneBand, metric: Metric, stop: AbortController) {
   set({ phase: 'connecting' })
   const c = await open(band)
   const last: { value: number | null } = { value: null }
-  let timer = setTimeout(() => stop.abort(), NOTHING)
   try {
-    const way = c.ways.find(w => w.model.measures?.includes(metric))
+    const way = c.ways.find(w => w.model.measures?.[metric])
     if (!way?.driver.measure) throw new Error('not-this-band')
     if (stop.signal.aborted) return
     set({ phase: 'measuring' })
     await way.driver.measure(c.link, metric, value => {
-      if (last.value === null) { clearTimeout(timer); timer = setTimeout(() => stop.abort(), SETTLE) }
       last.value = value
       set({ now: { metric, value, over: false } })
     }, stop.signal)
   } finally {
-    clearTimeout(timer)
     await c.close()
     if (last.value !== null) {
       await keep({ curve: { device: band.name, metric, tz: tz(), points: [[Math.floor(Date.now() / MINUTE), last.value]] } })

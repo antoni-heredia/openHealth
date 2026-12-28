@@ -56,7 +56,7 @@ export function Vital({ metric }: { metric: VitalMetric }) {
     ]
   }, [days.data, metric])
   const band = isNative ? phoneSettings().band : null
-  const measures = !!band && !!modelOf(band)?.model.measures?.includes(metric)
+  const measures = !!band && !!modelOf(band)?.model.measures?.[metric]
   const [measuring, setMeasuring] = useState(false)
   const MetricIcon = VITAL_ICONS[metric]
   const pts = (points?: [number, number][]) => (points ?? []).map(p => ({ x: p[0] * 60_000, y: p[1] }))
