@@ -19,10 +19,11 @@ export class FakeUltra implements Radio {
   spo2 = 0
   asked: number[] = []
   private ahead = -400 * DAY
-  private o: Pick<FakeOptions, 'now' | 'silent' | 'battery'>
+  private o: Pick<FakeOptions, 'now' | 'silent' | 'battery' | 'days'>
   private tell: (char: string, bytes: Uint8Array) => void = () => {}
 
-  constructor(o: Pick<FakeOptions, 'now' | 'silent' | 'battery'>) { this.o = o }
+  /** [days]: any, one just out of its box, with nothing kept. */
+  constructor(o: Pick<FakeOptions, 'now' | 'silent' | 'battery' | 'days'>) { this.o = o }
 
   listen(f: (char: string, bytes: Uint8Array) => void) { this.tell = f }
   wall = () => this.o.now() + this.ahead
@@ -40,7 +41,7 @@ export class FakeUltra implements Radio {
       case SAY.battery: return say(SAY.battery, this.o.battery ?? 82, 0)
       case SAY.time:
         this.ahead = Date.UTC((b[1] << 8) | b[2], b[3] - 1, b[4], b[5], b[6], b[7]) - this.o.now()
-        return say(SAY.time)
+        return say(...b)
       case SAY.heartRate:
         if (!fetch) { this.heartRate = b[1] === 1; return say(SAY.heartRate, b[1]) }
         // In the middle of it, one just measured: not part of the answer
@@ -59,6 +60,8 @@ export class FakeUltra implements Radio {
         }
         return say(SAY.steps, 0xfd, 0x20)
       case SAY.sleep: {
+        // With nothing kept, a night of nothing on the day its firmware was made
+        if (this.o.days) say(SAY.sleep, 1, 7, 0xea, 3, 15, 0)
         const number = { 3: 1, 2: 2, 5: 3, 4: 4 } as Record<number, number>
         for (const [n, date, d] of this.days()) for (const s of d.sleep ?? []) {
           if (!n && s.end > this.minute()) continue
@@ -80,20 +83,21 @@ export class FakeUltra implements Radio {
 
   /** The days it keeps, the oldest first. */
   private days(): [n: number, date: number[], day: FakeDay][] {
+    if (this.o.days) return []
     return [7, 6, 5, 4, 3, 2, 1, 0].map(n => {
       const at = new Date(this.wall() - n * DAY)
       return [n, [hi(at.getUTCFullYear()), at.getUTCFullYear() & 0xff, at.getUTCMonth() + 1, at.getUTCDate()], sampleDay(Math.floor(at.getTime() / DAY) % 97)]
     })
   }
 
-  /** Two hours each, by the date and hour they end at; those that are over. Midnight's are the evening before. */
+  /** Two hours each, by the date and hour they end at, with those in course. Midnight's are the evening before. */
   private pairs(at: (day: FakeDay, minute: number) => number) {
     const days = this.days()
-    return days.flatMap(([n, date, day], k) => [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22].filter(h => n || h * 60 <= this.minute()).map(h =>
+    return days.flatMap(([n, date, day], k) => [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22].filter(h => n || (h - 2) * 60 < this.minute()).map(h =>
       [date, h, (none: number) => Array.from({ length: 12 }, (_, i) => {
         const minute = h * 60 - 10 * (11 - i)
         const d = minute < 0 ? days[k - 1]?.[2] : day
-        return (d && at(d, (minute + 1440) % 1440)) || none
+        return (d && (n || minute <= this.minute()) && at(d, (minute + 1440) % 1440)) || none
       })] as const))
   }
 }

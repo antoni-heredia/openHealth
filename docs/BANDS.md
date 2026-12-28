@@ -7,7 +7,7 @@ together and **how to add one**.
 |---|---|---|---|
 | H59 (sold as LIGE and others), H59 MAX | `H59_…`, `H59MAX_…` | QWatch Pro | written, waiting to be tried with a real one |
 | Colmi R02, R03, R06, R07, R09, R10, R12; Yawell R05, R10, R11, Y27 (rings) | `R02_…`, `COLMI R07_…`, `R05_XXXX`… | QRing | the same protocol; nobody has tried them |
-| H59 Ultra (sold as the H59 too) | `H59 Ultra`, `H59 Ultra(ID-XXXX)` | GloryFit | written, waiting to be tried with a real one |
+| H59 Ultra (sold as the H59 too) | `H59 Ultra`, `H59 Ultra(ID-XXXX)` | GloryFit | tried with a real one: it answers, battery and oxygen; a night, heart rate and steps still to be seen |
 
 Two bands that look the same, sold with the same photo, may speak differently, and it cannot be changed: it is in the band.
 The Bluetooth name says which it may be (`recognise`), and when a name may be of two families the band itself decides on

@@ -4,7 +4,7 @@
 //
 // A question and its answers begin with the same byte. Most goes on 33f1/33f2; the stages of a night come on 34f2. What
 // the band kept comes whole, a notification for each stretch, until one that says it is over: there is no asking for a
-// day. Dates are year (two bytes, the high one first), month and day.
+// day. Dates are year (two bytes, the high one first), month and day. Tried with an H59 Ultra (firmware RB396L73AV001150).
 
 import type { Point } from '../curves.ts'
 import type { Stage, StageSpan } from '../sleep.ts'
@@ -43,7 +43,7 @@ export function parseHours(packets: Uint8Array[], clock: Clock): Point[] {
 
 /**
  * Heart rate (f7, date, hour) and oxygen (34 fa, date, hour, minute): the values of two hours, one every ten minutes, and
- * the last one is that hour's. 0 and ff, not measured. [at]: where the date begins; [minutes]: whether a minute follows.
+ * the last one is that hour's. 0 and ff, not measured: the two hours in course come too, with what is still to be as ff. [at]: where the date begins; [minutes]: whether a minute follows.
  */
 export function parseTens(packets: Uint8Array[], at: number, minutes: boolean, clock: Clock): Point[] {
   const out: Point[] = []

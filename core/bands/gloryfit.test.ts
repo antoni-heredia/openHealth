@@ -93,6 +93,8 @@ test('a whole read, and again', async () => {
   // The whole of yesterday every ten minutes, and nothing of what it measured while being read
   assert.equal(a.of('hr').filter(p => local(p[0] * 60_000).startsWith('2026-12-28')).length, 24 * 6)
   assert.ok(a.of('spo2').length > 700)
+  // The two hours in course: up to 9:20
+  assert.equal(local(Math.max(...a.of('hr').map(p => p[0])) * 60_000), '2026-12-29 09:20')
   const steps = a.of('steps').filter(p => local(p[0] * 60_000).startsWith('2026-12-28')).reduce((n, p) => n + p[1], 0)
   assert.ok(steps > 9000, String(steps))
   // Hours it had not handed over yet the last time are not missed: a day back is read again, not the week
@@ -100,6 +102,14 @@ test('a whole read, and again', async () => {
   await readBand(gloryfit, link, 'H59 Ultra', ctx({ since: w => a.read[w] ?? 0 }), b.save)
   assert.ok(b.of('hr').length > 100 && b.of('hr').length < 200, String(b.of('hr').length))
   assert.equal(b.sleeps.length, 1)
+})
+
+test('one just out of its box: nothing, and nothing made up', async () => {
+  const { link } = connect({ days: {} })
+  await gloryfit.setup(link, ctx())
+  const s = sink()
+  assert.deepEqual(await readBand(gloryfit, link, 'H59 Ultra', ctx(), s.save), { points: 0, sleeps: 0 })
+  assert.deepEqual(Object.keys(s.read).sort(), ['hr', 'sleep', 'spo2', 'steps'])
 })
 
 test('it goes away half way through an answer: what had come is kept, and read again later', async () => {
