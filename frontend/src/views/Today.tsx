@@ -79,7 +79,7 @@ export function Today() {
           )}
           {recent.length > 1 && (
             <div style={{ marginTop: 10 }}>
-              <TrendChart height={110} unit={weightUnit(imperial)} from={since} to={Date.now()} series={[
+              <TrendChart still height={110} unit={weightUnit(imperial)} from={since} to={Date.now()} series={[
                 { name: t('Weigh-ins'), color: 'var(--d-weight)', dots: true, digits: 1, points: recent.map(d => ({ x: new Date(d.day + 'T12:00:00Z').getTime(), y: weightIn(d.kg, imperial) })) },
                 { name: t('Trend'), color: 'var(--d-trend)', line: true, dots: false, digits: 1, points: recent.map(d => ({ x: new Date(d.day + 'T12:00:00Z').getTime(), y: weightIn(d.trend, imperial) })) },
               ]} />

@@ -24,6 +24,7 @@ import { forgetToken, isNative, mode } from './lib/native.ts'
 import { flushQueue, healthSync } from './lib/devices.ts'
 import { readOnOpening } from './lib/bands.ts'
 import { VITALS, type VitalMetric } from './lib/bandText.ts'
+import { PullRead } from './components/PullRead.tsx'
 
 // Health holds the body's measures: weight, blood pressure, lab tests, the ECG and what a band gives
 const TABS = [
@@ -135,6 +136,7 @@ export function App() {
   return (
     <SessionContext.Provider value={session}>
       <Routes />
+      {isNative && <PullRead path={path} />}
       {path !== '/you/connect' && <TabBar path={path} />}
     </SessionContext.Provider>
   )

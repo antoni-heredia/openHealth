@@ -41,4 +41,5 @@ export const BAND_PROBLEMS: Record<string, string> = {
   timeout: 'The band did not answer. Bring it near, and close its maker’s app: it talks to one app at a time.',
   disconnected: 'The connection with the band was lost. What it had already given is saved.',
   'alarms-not-taken': 'The band did not confirm the alarms. Try again.',
+  'off-not-taken': 'The band did not confirm what it measures by itself. Try again.',
 }

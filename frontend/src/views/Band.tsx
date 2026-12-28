@@ -9,7 +9,7 @@ import { Card, Group, Row, Screen, Spinner, useData, useToast } from '../compone
 import { kv } from '../api.ts'
 import { MeasureSheet } from '../components/MeasureSheet.tsx'
 import { BAND_PROBLEMS, VITAL_COLORS, VITAL_NAMES, VITALS, type VitalMetric } from '../lib/bandText.ts'
-import { addBand, findBand, forgetBand, lookAround, modelOf, readNow, saveAlarms, servicesOf, talkSize, talkText, useBand } from '../lib/bands.ts'
+import { addBand, findBand, forgetBand, lookAround, modelOf, readNow, saveAlarms, saveByItself, servicesOf, talkSize, talkText, useBand } from '../lib/bands.ts'
 import { whenText } from '../lib/describe.ts'
 import { bluetoothReady, phoneSettings, type Connected, type Nearby, type PhoneBand } from '../lib/native.ts'
 import { recognise } from '../../../core/bands/index.ts'
@@ -162,6 +162,17 @@ function Details({ band }: { band: PhoneBand }) {
       {!!waiting.data?.length && !busy && (
         <Card><div className="small muted">{state.oldServer ? t('Your server is older than the app and has no room for this yet. It waits on the phone until the server is updated.')
           : t('What the band gave is on the phone: it goes to the server when there is a connection.')}</div></Card>
+      )}
+      {!!model?.byItself?.length && (
+        <Group title={t('Measures by itself')} foot={band.offPending?.length ? t('Not on the band yet: it goes to it as soon as it is near.') : model.measures ? t('What is off is measured only when you ask.') : undefined}>
+          {VITALS.filter(v => model.byItself!.includes(v)).map(v => {
+            const I = VITAL_ICONS[v], on = !band.off?.includes(v)
+            return (
+              <Row key={v} icon={<I />} color={on ? VITAL_COLORS[v] : 'var(--label-3)'} plain title={t(VITAL_NAMES[v])}
+                right={<label className="switch"><input type="checkbox" checked={on} aria-label={t(VITAL_NAMES[v])} onChange={e => saveByItself(v, e.target.checked)} /><span /></label>} />
+            )
+          })}
+        </Group>
       )}
       {!!model?.alarms && <Alarms band={band} room={model.alarms} />}
       <Group>

@@ -210,24 +210,27 @@ async function tryStep<T>(f: () => Promise<T>): Promise<T | null> {
 }
 
 const everything = (type: number) => Uint8Array.from([0xbc, type, 0x01, 0x00, 0xff, 0x00, 0xff])
-const ON = 0x01, READ = 0x01, WRITE = 0x02
+const ON = 0x01, OFF = 0x00, READ = 0x01, WRITE = 0x02
+/** The heart rate's own way of saying it. */
+const HR_OFF = 0x02
 const HR_EVERY = 5
 
 /** The history by packets that say how many they are: until the last, or 0xff (nothing that day). */
 const untilLast = (total: (g: Uint8Array[]) => number) => (g: Uint8Array[]) => last(g)[1] === 0xff || last(g)[1] === total(g) - 1
 
 const BAND: What[] = ['sleep', 'hr', 'spo2', 'steps', 'stress', 'hrv']
+const ALONE: Metric[] = ['hr', 'spo2', 'hrv', 'stress']
 
 export const yawell: BandDriver = {
   id: 'yawell',
   app: 'QWatch Pro / QRing',
   models: [
-    { name: /^H59(MAX)?_/, label: 'H59', reads: BAND, alarms: 10, finds: true },
+    { name: /^H59(MAX)?_/, label: 'H59', reads: BAND, alarms: 10, finds: true, byItself: ALONE },
     // Sold as the same band. Those tried so far speak GloryFit's (gloryfit.ts): this one only if it has its channels and answers
-    { name: /^H59 Ultra/i, label: 'H59 Ultra', reads: BAND, alarms: 10, finds: true },
+    { name: /^H59 Ultra/i, label: 'H59 Ultra', reads: BAND, alarms: 10, finds: true, byItself: ALONE },
     // The rings: the same protocol; nobody has tried them with openHealth
-    { name: /^(R09_|R05_[0-9A-F]{4}$|R10_[0-9A-F]{4}$)/, label: 'Colmi / Yawell', reads: [...BAND, 'temp'], alarms: 0, finds: true },
-    { name: /^(R0[236]_|COLMI R(07|10|12)_|R11C?_[0-9A-F]{4}$|Y27_[0-9A-F]{4}$)/, label: 'Colmi / Yawell', reads: BAND, alarms: 0, finds: true },
+    { name: /^(R09_|R05_[0-9A-F]{4}$|R10_[0-9A-F]{4}$)/, label: 'Colmi / Yawell', reads: [...BAND, 'temp'], alarms: 0, finds: true, byItself: [...ALONE, 'temp'] },
+    { name: /^(R0[236]_|COLMI R(07|10|12)_|R11C?_[0-9A-F]{4}$|Y27_[0-9A-F]{4}$)/, label: 'Colmi / Yawell', reads: BAND, alarms: 0, finds: true, byItself: ALONE },
   ],
   notify: [CHARS.notify, CHARS.bigNotify],
 
@@ -243,21 +246,29 @@ export const yawell: BandDriver = {
   async setup(link, ctx): Promise<BandInfo> {
     const t = new Date(bandClock(ctx).wall(ctx.now))
     await tryStep(() => short(link, [CMD.time, bcd(t.getUTCFullYear() % 100), bcd(t.getUTCMonth() + 1), bcd(t.getUTCDate()), bcd(t.getUTCHours()), bcd(t.getUTCMinutes()), bcd(t.getUTCSeconds())], undefined, 3000))
-    // What it measures by itself: turned on when it is not
-    const hr = await tryStep(() => short(link, [CMD.autoHeartRate, READ], undefined, 3000))
-    if (!hr || hr[0][2] !== ON || hr[0][3] !== HR_EVERY) await tryStep(() => short(link, [CMD.autoHeartRate, WRITE, ON, HR_EVERY], undefined, 3000))
-    for (const [what, cmd] of [['spo2', CMD.autoSpo2], ['stress', CMD.autoStress], ['hrv', CMD.autoHrv]] as const) {
-      if (!ctx.model.reads.includes(what)) continue
-      const p = await tryStep(() => short(link, [cmd, READ], undefined, 3000))
-      if (!p || p[0][2] !== ON) await tryStep(() => short(link, [cmd, WRITE, ON], undefined, 3000))
-    }
-    if (ctx.model.reads.includes('temp')) {
-      const p = await tryStep(() => short(link, [CMD.autoTemp, 0x03, READ], undefined, 3000))
-      if (!p || p[0][3] !== ON) await tryStep(() => short(link, [CMD.autoTemp, 0x03, WRITE, ON], undefined, 3000))
-    }
+    await this.automatic!(link, ctx)
     const b = await tryStep(() => short(link, [CMD.battery], undefined, 3000))
     const fw = await link.read(CHARS.firmware).then(x => new TextDecoder().decode(x).replace(/\0+$/, '').trim() || null, () => null)
     return { battery: b ? Math.min(100, b[0][1]) : null, charging: b ? b[0][2] === 1 : false, firmware: fw }
+  },
+
+  /** Asked first, and told only when it is not so. */
+  async automatic(link, { model, off }) {
+    const unsaid: Metric[] = []
+    const ask = (...bytes: number[]) => tryStep(() => short(link, bytes, undefined, 3000))
+    const beat = off.includes('hr') ? HR_OFF : ON
+    const hr = await ask(CMD.autoHeartRate, READ)
+    if (!hr || hr[0][2] !== beat || (beat === ON && hr[0][3] !== HR_EVERY)) {
+      if (!(await ask(CMD.autoHeartRate, WRITE, beat, beat === ON ? HR_EVERY : 0))) unsaid.push('hr')
+    }
+    // The thermometer's come after a 3
+    for (const [what, ...cmd] of [['spo2', CMD.autoSpo2], ['stress', CMD.autoStress], ['hrv', CMD.autoHrv], ['temp', CMD.autoTemp, 0x03]] as [Metric, ...number[]][]) {
+      if (!model.reads.includes(what)) continue
+      const on = off.includes(what) ? OFF : ON
+      const p = await ask(...cmd, READ)
+      if ((!p || p[0][cmd.length + 1] !== on) && !(await ask(...cmd, WRITE, on))) unsaid.push(what)
+    }
+    return unsaid
   },
 
   async *sync(link, ctx): AsyncGenerator<BandData> {

@@ -4,7 +4,7 @@
 import { useSyncExternalStore } from 'react'
 import { ApiError, kv, localApi, serverApi } from '../api.ts'
 import { BandError, createLink, type BandLink, type Heard } from '../../../core/bands/link.ts'
-import { keepClocks, type BandAlarm, type BandContext, type BandDriver } from '../../../core/bands/driver.ts'
+import { keepClocks, type BandAlarm, type BandContext } from '../../../core/bands/driver.ts'
 import { recognise, speaks, type Known } from '../../../core/bands/index.ts'
 import { readBand, type BandSink } from '../../../core/bands/read.ts'
 import { bytesHex, hexBytes } from '../../../core/gatt.ts'
@@ -29,8 +29,10 @@ export interface BandState {
   oldServer: boolean
   /** What is being measured there and then, or was the last time: its last value (null, none came), and whether it is over. */
   now: { metric: Metric; value: number | null; over: boolean } | null
+  /** Being read because the screen was pulled down: components/PullRead.tsx says how it goes. */
+  pulled: boolean
 }
-let state: BandState = { phase: 'idle', problem: null, news: 0, oldServer: false, now: null }
+let state: BandState = { phase: 'idle', problem: null, news: 0, oldServer: false, now: null, pulled: false }
 const listeners = new Set<() => void>()
 const set = (p: Partial<BandState>) => { state = { ...state, ...p }; listeners.forEach(f => f()) }
 export const useBand = () => useSyncExternalStore(f => { listeners.add(f); return () => { listeners.delete(f) } }, () => state)
@@ -142,12 +144,24 @@ let running: Promise<void> | null = null
 let wantFind = false
 let lastTry = 0
 
+/** Something the person changed is still to be told to the band. */
+const pending = (band: PhoneBand | null) => !!band && (band.alarmsPending || !!band.offPending?.length)
+
 /** What was asked for from the screens meanwhile, done between one question and the next. */
-function extras(link: BandLink, driver: BandDriver, address: string) {
-  let refused = ''
+function extras(link: BandLink, { driver, model }: Known, address: string) {
+  let refused = '', unsaid = ''
   return async () => {
     if (wantFind && driver.find) { wantFind = false; await driver.find(link) }
-    const band = phoneSettings().band
+    let band = phoneSettings().band
+    if (band?.address === address && band.offPending?.length && driver.automatic) {
+      const off = band.off ?? [], asked = band.offPending
+      if (JSON.stringify(off) !== unsaid) {
+        const not = (await driver.automatic(link, { model, off })).filter(m => asked.includes(m))
+        // Changed again meanwhile: told the next time round
+        if (JSON.stringify(phoneSettings().band?.off ?? []) === JSON.stringify(off)) { patch(address, { offPending: not }); if (not.length) unsaid = JSON.stringify(off) }
+      }
+      band = phoneSettings().band
+    }
     if (band?.address !== address || !band.alarmsPending || !driver.setAlarms) return
     const told = JSON.stringify(band.alarms)
     if (told === refused) return
@@ -178,6 +192,7 @@ async function session(start: PhoneBand, isNew: boolean) {
     }
     patch(c.address, { lastRead: Date.now() })
     if (phoneSettings().band?.alarmsPending) throw new Error('alarms-not-taken')
+    if (phoneSettings().band?.offPending?.length) throw new Error('off-not-taken')
   } finally {
     await c.close()
     await flushBand().catch(() => {})
@@ -185,16 +200,17 @@ async function session(start: PhoneBand, isNew: boolean) {
 }
 
 /** The band read whole in one of the ways it answers to. */
-async function readAs({ driver, model }: Known, link: BandLink, address: string, start: PhoneBand, isNew: boolean) {
+async function readAs(way: Known, link: BandLink, address: string, start: PhoneBand, isNew: boolean) {
+  const { driver, model } = way
   const now = Date.now()
-  const ctx: BandContext = { now, tz: tz(), model, clocks: start.clocks, since: w => start.until[w] ?? 0 }
+  const ctx: BandContext = { now, tz: tz(), model, clocks: start.clocks, since: w => start.until[w] ?? 0, off: phoneSettings().band?.off ?? [] }
   const info = await driver.setup(link, ctx)
   // A new band is kept from here on: it has answered as one of its kind
   if (isNew) setPhoneSettings({ band: { ...start, address } })
   else if (address !== start.address && phoneSettings().band?.address === start.address) setPhoneSettings({ band: { ...phoneSettings().band!, address } })
   if (!start.proven) patch(address, { driver: driver.id })
   patch(address, { clocks: keepClocks(start.clocks, { at: now, tz: ctx.tz }), battery: info.battery, charging: info.charging, firmware: info.firmware ?? start.firmware })
-  const between = extras(link, driver, address)
+  const between = extras(link, way, address)
   await between()
   // Until it hands over something, that there is nothing says nothing: it is asked for whole again
   let proven = !!start.proven
@@ -223,7 +239,7 @@ const current = () => { const band = phoneSettings().band; return band && { band
 
 /** One read at a time: asked for again during it, what came too late for it is done after. [work]: the read, or a measurement. */
 function run(start: () => { band: PhoneBand; isNew: boolean } | null, quiet = false, work = session): Promise<void> {
-  if (running) return running.then(() => (!state.problem && (wantFind || phoneSettings().band?.alarmsPending) ? run(current) : undefined))
+  if (running) return running.then(() => (!state.problem && (wantFind || pending(phoneSettings().band)) ? run(current) : undefined))
   const s = start()
   if (!s) return Promise.resolve()
   lastTry = Date.now()
@@ -244,12 +260,25 @@ export async function readNow(): Promise<void> {
   await run(current)
 }
 
+/** The screen was pulled down: read now, whenever the last time was. Answers what went wrong, if something did. */
+export async function readPulled(): Promise<string | null> {
+  const from = Date.now()
+  if (!phoneSettings().band) return null
+  set({ pulled: true })
+  try {
+    // The one that was going on by itself says nothing when the band is not near: then, again and out loud
+    while (running) await running
+    if ((phoneSettings().band?.lastRead ?? from) < from) await readNow()
+    return state.problem
+  } finally { set({ pulled: false }) }
+}
+
 /** On opening the app: only when it can be done without asking for anything, and quietly when the band is not near. */
 export async function readOnOpening() {
   const band = phoneSettings().band
   if (!band || running) return
   flushBand().catch(() => {})
-  if (Date.now() - band.lastRead < FRESH && !band.alarmsPending) return
+  if (Date.now() - band.lastRead < FRESH && !pending(band)) return
   if (Date.now() - lastTry < MINUTE) return
   const [p, s] = await Promise.all([Ble.checkPermissions(), Ble.status()]).catch(() => [null, null])
   if (p?.bluetooth !== 'granted' || s?.bluetooth !== 'on') return
@@ -291,7 +320,7 @@ async function measure(band: PhoneBand, metric: Metric, stop: AbortController) {
     await way.driver.measure(c.link, metric, value => {
       last.value = value
       set({ now: { metric, value, over: false } })
-    }, stop.signal)
+    }, stop.signal, phoneSettings().band?.off ?? [])
   } finally {
     await c.close()
     if (last.value !== null) {
@@ -319,6 +348,15 @@ export function saveAlarms(alarms: BandAlarm[]) {
   const band = phoneSettings().band
   if (!band) return
   patch(band.address, { alarms, alarmsPending: true })
+  return readNow()
+}
+
+/** Whether the band measures [metric] by itself, through the day. */
+export function saveByItself(metric: Metric, on: boolean) {
+  const band = phoneSettings().band
+  if (!band) return
+  const others = (band.off ?? []).filter(m => m !== metric)
+  patch(band.address, { off: on ? others : [...others, metric], offPending: [...new Set([...band.offPending ?? [], metric])] })
   return readNow()
 }
 

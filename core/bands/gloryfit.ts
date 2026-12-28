@@ -9,7 +9,7 @@
 // Heart rate variability, stress, measuring there and then, and the list of what each band can do are not in Gadgetbridge:
 // which bytes those are was found by looking at what its maker's app sends and expects (NOTICE.md).
 
-import type { Point } from '../curves.ts'
+import type { Metric, Point } from '../curves.ts'
 import type { Stage, StageSpan } from '../sleep.ts'
 import { bandClock, type BandAlarm, type BandData, type BandDriver, type BandInfo } from './driver.ts'
 import { BandError, type BandLink, type Question } from './link.ts'
@@ -236,6 +236,7 @@ export const gloryfit: BandDriver = {
   models: [{
     name: /^H59 Ultra/i, label: 'H59 Ultra', reads: ['sleep', 'hr', 'spo2', 'hrv', 'stress', 'steps'], alarms: 3, finds: true,
     measures: { hr: NOW.hr.seconds, spo2: NOW.spo2.seconds, hrv: NOW.hrv.seconds, stress: NOW.stress.seconds },
+    byItself: ['hr', 'spo2', 'hrv', 'stress'],
   }],
   notify: [GLORY.notify, GLORY.dataNotify],
   // It gives two hours at a time, maybe once they are over, and a night when it thinks it has ended
@@ -256,19 +257,28 @@ export const gloryfit: BandDriver = {
     const y = t.getUTCFullYear()
     await tryStep(() => say(link, [SAY.time, y >> 8, y & 0xff, t.getUTCMonth() + 1, t.getUTCDate(), t.getUTCHours(), t.getUTCMinutes(), t.getUTCSeconds()]))
     await tryStep(() => say(link, [...NOBODY], { ms: 1500 }))
-    // What it measures by itself: heart rate, and the rest every ten minutes, all day (0: not only between those hours)
-    const set = (...bytes: number[]) => tryStep(() => say(link, bytes, { match: (b, c) => anyOf(c) && b[0] === bytes[0] && b[1] === bytes[1], ms: 1500 }))
-    const does = await can(link)
-    await set(SAY.heartRate, 0x01)
-    if (does.pulseEvery) { await set(SAY.heartRate, 0x09, 1, 0, 10); await set(SAY.heartRate, 0x0f, 0, 6, 0, 22, 0) }
-    await set(SAY.spo2, 0x03, 1, 0, 10)
-    await set(SAY.spo2, 0x04, 0, 6, 0, 22, 0)
-    if (does.stress) { await set(SAY.stress, 0x03, 1, 0, 10); await set(SAY.stress, 0x04, 0, 6, 0, 22, 0) }
-    if (does.hrv) { await set(SAY.hrv, 0x13, 1, 0, 10); await set(SAY.hrv, 0x14, 0, 6, 0, 22, 0) }
+    await this.automatic!(link, ctx)
     return {
       battery: b ? Math.min(100, b[1]) : null, charging: b?.[2] === 1,
       firmware: version ? new TextDecoder().decode(version.subarray(1)).replace(/\0+$/, '').trim() || null : null,
     }
+  },
+
+  /** Heart rate, and the rest every ten minutes, all day (the 0 of each second order: not only between those hours). */
+  async automatic(link, { off }) {
+    const unsaid = new Set<Metric>()
+    const set = async (metric: Metric, ...bytes: number[]) => {
+      if (!(await tryStep(() => say(link, bytes, { match: (b, c) => anyOf(c) && b[0] === bytes[0] && b[1] === bytes[1], ms: 1500 })))) unsaid.add(metric)
+    }
+    const does = await can(link)
+    const on = (m: Metric) => (off.includes(m) ? 0 : 1)
+    await set('hr', SAY.heartRate, on('hr') ? 0x01 : 0x02)
+    if (does.pulseEvery) { await set('hr', SAY.heartRate, 0x09, on('hr'), 0, 10); await set('hr', SAY.heartRate, 0x0f, 0, 6, 0, 22, 0) }
+    await set('spo2', SAY.spo2, 0x03, on('spo2'), 0, 10)
+    await set('spo2', SAY.spo2, 0x04, 0, 6, 0, 22, 0)
+    if (does.stress) { await set('stress', SAY.stress, 0x03, on('stress'), 0, 10); await set('stress', SAY.stress, 0x04, 0, 6, 0, 22, 0) }
+    if (does.hrv) { await set('hrv', SAY.hrv, 0x13, on('hrv'), 0, 10); await set('hrv', SAY.hrv, 0x14, 0, 6, 0, 22, 0) }
+    return [...unsaid]
   },
 
   async *sync(link, ctx): AsyncGenerator<BandData> {
@@ -309,7 +319,7 @@ export const gloryfit: BandDriver = {
   /** Three buzzes. */
   async find(link) { await link.write(GLORY.write, Uint8Array.of(SAY.vibrate, 0, 0, 0, 1, 3, 7, 1)) },
 
-  async measure(link, metric, heard, stop) {
+  async measure(link, metric, heard, stop, off = []) {
     if (!(metric in NOW)) return
     const how = NOW[metric as Slotted]
     let begun = false, over = false
@@ -331,6 +341,6 @@ export const gloryfit: BandDriver = {
       // What it had by then comes in the answer to this
       if (!over) await tryStep(() => say(link, how.stop, { match: answer, done: () => over, ms: 4000 }))
     }
-    if (metric === 'hr') await tryStep(() => say(link, [SAY.heartRate, 1], { ms: 1500 }))
+    if (metric === 'hr' && !off.includes('hr')) await tryStep(() => say(link, [SAY.heartRate, 1], { ms: 1500 }))
   },
 }

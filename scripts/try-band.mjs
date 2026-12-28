@@ -45,7 +45,7 @@ const failures = []
 
 /** A phone with its own storage and band; [server]: a session's token, or null for the phone on its own. */
 async function open({ token = null, radio = {}, url = URL } = {}) {
-  const context = await browser.newContext({ viewport: { width: 400, height: 860 }, deviceScaleFactor: 2, colorScheme: THEME, locale: LANG, timezoneId: 'Europe/Madrid', permissions: ['clipboard-read', 'clipboard-write'] })
+  const context = await browser.newContext({ viewport: { width: 400, height: 860 }, deviceScaleFactor: 2, hasTouch: true, colorScheme: THEME, locale: LANG, timezoneId: 'Europe/Madrid', permissions: ['clipboard-read', 'clipboard-write'] })
   const page = await context.newPage()
   page.on('pageerror', e => failures.push(`page error: ${e.message}`))
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) failures.push(`console: ${m.text()}`) })
@@ -99,7 +99,16 @@ async function open({ token = null, radio = {}, url = URL } = {}) {
   const go = async path => { await page.goto(URL + path); await page.waitForTimeout(700) }
   const shot = async (name, full = true) => { await page.waitForTimeout(350); await page.screenshot({ path: `${OUT}/${name}.png`, fullPage: full }) }
   const read = async (ms = 40_000) => { const from = Date.now(); while (Date.now() - from < ms) { const b = await settings(); if (b?.lastRead && b.lastRead >= from - 60_000) return b; await page.waitForTimeout(250) } throw new Error('the band was not read') }
-  return { page, world, settings, waiting, go, shot, read, close: () => context.close() }
+  // Fingers on the glass, all at once: each one's places, from where it touches to where it is let go
+  const glass = await context.newCDPSession(page)
+  const touch = async (fingers, { steps = 14, before = async () => {} } = {}) => {
+    const at = k => fingers.map(([a, b], id) => ({ id, x: a[0] + (b[0] - a[0]) * k, y: a[1] + (b[1] - a[1]) * k }))
+    await glass.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) })
+    for (let i = 1; i <= steps; i++) { await glass.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(i / steps) }); await page.waitForTimeout(16) }
+    await before()
+    await glass.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  }
+  return { page, world, settings, waiting, go, shot, read, touch, close: () => context.close() }
 }
 
 async function step(name, f) {
@@ -240,6 +249,110 @@ await step('on a table: it says it measured nothing', async () => {
   await ultra.shot('ultra-nothing', false)
 })
 await ultra.close()
+
+const hand = await open({ radio: { band: new FakeUltra({ now: Date.now, takes: 5000 }) } })
+await step('pulling the screen down reads the band, whenever the last time was, and says when it is not near', async () => {
+  await hand.go('/you/band')
+  await row(hand.page, 'H59 Ultra(ID-8D3F)').click()
+  await hand.read()
+  await row(hand.page, 'Leer ahora').waitFor()
+  await hand.go('/')
+  await hand.page.waitForTimeout(1000)
+  const before = hand.world.connections
+  const pull = (to, o) => hand.touch([[[200, 220], [204, to]]], o)
+  await pull(270)
+  await hand.page.waitForTimeout(600)
+  assert.equal(hand.world.connections, before, 'a short one does nothing')
+  await pull(520, { before: () => hand.shot('pull', false) })
+  await hand.page.locator('.pull.reading').waitFor({ timeout: 2000 })
+  await hand.page.waitForTimeout(700)
+  await hand.shot('pull-reading', false)
+  await hand.page.locator('.pull.done').waitFor({ timeout: 30_000 })
+  await hand.shot('pull-done', false)
+  assert.equal(hand.world.connections, before + 1)
+  assert.ok((await hand.settings()).lastRead > Date.now() - 20_000)
+  hand.world.near = false
+  await hand.go('/vitals/hr')
+  await pull(520)
+  await hand.page.locator('.pull.wrong').waitFor({ timeout: 30_000 })
+  await hand.shot('pull-wrong', false)
+  hand.world.near = true
+  // Down the page it is only scrolling
+  await hand.page.evaluate(() => window.scrollTo(0, 200))
+  await hand.page.locator('.pull.away').waitFor({ state: 'attached', timeout: 9000 })
+  await pull(520)
+  await hand.page.waitForTimeout(500)
+  assert.equal(await hand.page.locator('.pull.reading').count(), 0)
+})
+await step('what it measures by itself is turned off, and on again', async () => {
+  const { band } = hand.world, every = () => [band.heartRate, ...[0x34, 0x44, 0x5c].map(x => band.every.get(x) > 0)]
+  const toggle = name => hand.page.locator('label.switch', { has: hand.page.getByLabel(name, { exact: true }) }).click()
+  const told = async (want, ms = 25_000) => { const from = Date.now(); while (Date.now() - from < ms) { if (JSON.stringify(every()) === JSON.stringify(want) && !(await hand.settings()).offPending?.length) return; await hand.page.waitForTimeout(200) } assert.deepEqual([every(), (await hand.settings()).offPending], [want, []]) }
+  await hand.go('/you/band')
+  assert.deepEqual(every(), [true, true, true, true])
+  await toggle('Frecuencia cardiaca')
+  await toggle('Estrés')
+  await told([false, true, false, true])
+  await row(hand.page, 'Leer ahora').waitFor({ timeout: 30_000 })
+  await hand.shot('band-off')
+  // Measured when asked for, and still off after; and after another read
+  await row(hand.page, 'Frecuencia cardiaca').click()
+  await hand.page.getByRole('dialog').getByText('Guardado').waitFor({ timeout: 30_000 })
+  await hand.page.getByRole('button', { name: 'Hecho' }).click()
+  await row(hand.page, 'Leer ahora').click()
+  await hand.page.waitForTimeout(1500)
+  await row(hand.page, 'Leer ahora').waitFor({ timeout: 30_000 })
+  assert.deepEqual(every(), [false, true, false, true])
+  // Out of reach, it waits; near again, it is told
+  hand.world.near = false
+  await toggle('Estrés')
+  await hand.page.getByText('Aún no está en la pulsera').waitFor()
+  await hand.page.locator('.error').first().waitFor({ timeout: 30_000 })
+  await hand.shot('band-off-waiting')
+  hand.world.near = true
+  await hand.go('/')
+  await told([false, true, true, true], 40_000)
+})
+await step('the charts open with two fingers, are dragged with one, and close with two taps', async () => {
+  const { page } = hand
+  const box = async (n = 0) => page.locator('.tchart').nth(n).boundingBox()
+  const first = async (n = 0) => page.locator('.tchart').nth(n).locator('svg text.axis[text-anchor=middle]').first().textContent()
+  const tap = async (x, y) => { await hand.touch([[[x, y], [x, y]]], { steps: 1 }) }
+  await hand.go('/vitals/hr')
+  await hand.page.waitForTimeout(5000)
+  let b = await box(), y = b.y + b.height / 2, x = b.x + b.width / 2
+  await hand.touch([[[x - 25, y], [x - 130, y + 10]], [[x + 25, y], [x + 130, y - 10]]])
+  await page.locator('.zoom-back').waitFor({ timeout: 2000 })
+  await page.waitForTimeout(700)
+  await hand.shot('zoom', false)
+  const was = await first()
+  await hand.touch([[[x - 60, y], [x + 80, y + 4]]])
+  await page.waitForTimeout(600)
+  assert.notEqual(await first(), was)
+  await hand.touch([[[x - 25, y], [x - 130, y]], [[x + 25, y], [x + 130, y]]])
+  await page.waitForTimeout(700)
+  await hand.shot('zoom-close', false)
+  assert.equal(await page.evaluate(() => window.scrollY), 0)
+  assert.equal(await page.locator('.pull.reading').count(), 0)
+  await tap(x, y); await page.waitForTimeout(60); await tap(x, y)
+  await page.locator('.zoom-back').waitFor({ state: 'detached', timeout: 3000 })
+  await tap(x + 60, y); await page.waitForTimeout(60); await tap(x + 60, y)
+  await page.locator('.zoom-back').click()
+  await page.locator('.zoom-back').waitFor({ state: 'detached', timeout: 3000 })
+  await hand.go('/sleep')
+  b = await box(); y = b.y + b.height / 2; x = b.x + b.width * 0.6
+  await hand.touch([[[x - 20, y], [x - 90, y]], [[x + 20, y], [x + 90, y]]])
+  await page.waitForTimeout(500)
+  assert.equal(await page.locator('.zoom-back').count(), 1)
+  b = await box(1)
+  if (b.y > 700) { await page.evaluate(() => window.scrollTo(0, 320)); await page.waitForTimeout(200); b = await box(1) }
+  y = b.y + b.height / 2
+  await hand.touch([[[x - 20, y], [x - 70, y]], [[x + 20, y], [x + 70, y]]])
+  await page.waitForTimeout(500)
+  await hand.shot('zoom-sleep')
+  assert.equal(await page.locator('.zoom-back').count(), 2)
+})
+await hand.close()
 
 // QWatch Pro connects to it but gets nothing: it has the channels of both, and only one of them hands anything over
 const [empty, full] = [new FakeH59({ now: Date.now, days: {} }), new FakeUltra({ now: Date.now })]

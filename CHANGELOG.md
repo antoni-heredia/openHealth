@@ -6,6 +6,13 @@ release's notes say what its betas brought too.
 
 ## Unreleased
 
+- Pulling the screen down looks for the band and reads what it has kept, whenever the last read was, and says how it went; with
+  it, what waited on the phone and Health Connect. On Today, Health, Activity, sleep, each measure and the band's screen.
+- What the band measures by itself (heart rate, oxygen, variability, stress) can be turned off and on, one by one, in its screen;
+  what is off is still measured when asked for.
+- The charts open with two fingers: one drags them, two quick taps come closer or see it whole again (with a mouse, Ctrl and the
+  wheel or a double click). Open, the scale is that of what shows and each reading is a dot. The night and the weeks of nights too.
+
 ## 0.4.0-beta.8 — 2026-12-28
 
 - The H59 Ultra, the other band sold as LIGE's H59: it speaks like GloryFit's, ported from Gadgetbridge. On connecting, both ways

@@ -14,7 +14,7 @@ import { readBand } from './read.ts'
 const TZ = 'Europe/Madrid'
 // 29 December 2026, 9:20 in Madrid
 const NOW = Date.UTC(2026, 11, 29, 8, 20)
-const ctx = (o: Partial<BandContext> = {}): BandContext => ({ now: NOW, tz: TZ, model: gloryfit.models[0], clocks: [], since: () => 0, ...o })
+const ctx = (o: Partial<BandContext> = {}): BandContext => ({ now: NOW, tz: TZ, model: gloryfit.models[0], clocks: [], since: () => 0, off: [], ...o })
 const local = (ms: number) => new Date(ms).toLocaleString('sv-SE', { timeZone: TZ }).slice(0, 16)
 const clock = bandClock(ctx())
 const said = (p: [number, number][]) => p.map(([m, v]) => `${local(m * 60_000)} ${v}`)
@@ -190,6 +190,20 @@ test('what it says of what it measures now: only good values, and when it is ove
   assert.deepEqual(now('stress', '4411', '440001220000', '4411f3', '440001220001', '44fa07ea0c1c1000'), [more, { value: 34, over: true }, over, over, null])
 })
 
+test('what the person does not want measured by itself is turned off, and on again', async () => {
+  const { band, link } = connect()
+  const on = () => [band.heartRate, ...[SAY.spo2, SAY.stress, SAY.hrv].map(x => !!band.every.get(x))]
+  await gloryfit.setup(link, ctx({ off: ['hr', 'hrv'] }))
+  assert.deepEqual(on(), [false, true, true, false])
+  // Measured when asked for, and still off after
+  const v: number[] = []
+  await gloryfit.measure!(link, 'hr', x => v.push(x), new AbortController().signal, ['hr', 'hrv'])
+  assert.deepEqual([v, band.heartRate], [[66], false])
+  assert.deepEqual(await gloryfit.automatic!(link, ctx({ off: ['spo2'] })), [])
+  assert.deepEqual(on(), [true, false, true, true])
+  const deaf = connect({ silent: [SAY.spo2] })
+  assert.deepEqual(await gloryfit.automatic!(deaf.link, ctx({ off: ['spo2'] })), ['spo2'])
+})
 test('measuring now: the band says it at the end, by itself or when told to', async () => {
   const { band, link } = connect()
   await gloryfit.setup(link, ctx())

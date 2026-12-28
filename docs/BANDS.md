@@ -24,10 +24,10 @@ H59 Ultra is asked in QWatch Pro's way first, then in GloryFit's. Its screen say
 3. **Neutral data** ([DATA_MODEL.md](DATA_MODEL.md)): `curves` (a value every few minutes: `core/curves.ts`) and `sleeps`
    (nights with their stages: `core/sleep.ts`). From here up, nothing knows which band it was.
 
-`frontend/src/lib/bands.ts` ties them on the phone: it reads the band when the app opens (if the last read is older than ten
-minutes), keeps each piece on the phone until the server takes it, and sends the alarms when they changed. Not in the
-background: the H59 keeps about a week (how long the H59 Ultra does is not known yet; a band that kept less than a few days
-would need another answer).
+`frontend/src/lib/bands.ts` ties them on the phone: it reads the band when the app opens (if the last read is older than
+ten minutes) or the screen is pulled down, keeps each piece on the phone until the server takes it, and sends the alarms
+and what it measures by itself when they changed. Not in the background: the H59 keeps about a week (how long the H59
+Ultra does is not known yet; a band that kept less than a few days would need another answer).
 
 ## Adding a band
 
@@ -49,9 +49,11 @@ it reads, what it measures when asked to, how many alarms it keeps and whether i
    - `sync`: yields what the band kept, `{ kind: 'curve' | 'sleep' }`, and `{ kind: 'read', what }` once *all* there was of
      something has been handed over: from then on it is not asked for again, but for the last hour (`late`, when the band
      takes longer to hand over what it measured).
+   - `automatic`, if what it measures by itself (the model's `byItself`) can be turned off: `setup` does it too, and it answers
+     what the band did not confirm.
    - `setAlarms` and `find`, if it can; and `measure`, one of the model's `measures` (with the seconds each takes: the screen
      shows how far it is) there and then: it tells each value as it comes, until the band ends or it is told to stop, and
-     leaves the band measuring by itself as `setup` did.
+     leaves the band measuring by itself as it was.
 4. **Add it to `DRIVERS`** in `core/bands/index.ts`.
 5. **Test it** in `core/bands/`: each packet by hand, the empty ones, an answer cut half way, a night that begins before
    midnight. `core/bands/bands.test.ts` has them for the H59, and a made-up brand that proves this list is complete;

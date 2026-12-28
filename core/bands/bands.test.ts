@@ -14,7 +14,7 @@ const TZ = 'Europe/Madrid'
 // 29 December 2026, 9:20 in Madrid
 const NOW = Date.UTC(2026, 11, 29, 8, 20)
 const model = yawell.models[0]
-const ctx = (o: Partial<BandContext> = {}): BandContext => ({ now: NOW, tz: TZ, model, clocks: [], since: () => 0, ...o })
+const ctx = (o: Partial<BandContext> = {}): BandContext => ({ now: NOW, tz: TZ, model, clocks: [], since: () => 0, off: [], ...o })
 const local = (ms: number, tz = TZ) => new Date(ms).toLocaleString('sv-SE', { timeZone: tz }).slice(0, 16)
 const noPause = { pause: async () => {} }
 
@@ -167,6 +167,16 @@ test('setting it up: the clock, what it measures by itself, and the battery', as
   band.asked = []
   await yawell.setup(link, ctx())
   assert.equal(band.asked.filter(c => c === CMD.autoSpo2).length, 1)
+})
+test('what the person does not want measured by itself is turned off, and on again', async () => {
+  const { band, link } = connect()
+  const on = () => [CMD.autoHeartRate, CMD.autoSpo2, CMD.autoStress, CMD.autoHrv].map(c => band.prefs.get(c))
+  await yawell.setup(link, ctx({ off: ['hr', 'stress'] }))
+  assert.deepEqual(on(), [false, true, false, true])
+  assert.deepEqual(await yawell.automatic!(link, ctx({ off: ['spo2'] })), [])
+  assert.deepEqual([...on(), band.hrEvery], [true, false, true, true, 5])
+  const deaf = connect({ silent: [CMD.autoHrv] })
+  assert.deepEqual(await yawell.automatic!(deaf.link, ctx({ off: ['hrv'] })), ['hrv'])
 })
 
 test('a whole read: the night, the curves, the steps, and nothing of the future', async () => {

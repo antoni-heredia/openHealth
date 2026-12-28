@@ -1,7 +1,7 @@
 // The shared pieces: the screen with its large title, cards, grouped lists, buttons, segmented
 // control, chips, empty states. docs/dev/DESIGN_SYSTEM.md.
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Icon } from './icons.tsx'
 import { t } from '../i18n.ts'
 
@@ -138,16 +138,22 @@ export function useToast(): [ReactNode, (text: string) => void] {
   return [text ? <div className="toast" role="status">{text}</div> : null, setText]
 }
 
+let round = 0
+const waiting = new Set<() => void>()
+/** Everything on screen, fetched again; what there is stays until the new comes. */
+export function reloadAll() { round++; waiting.forEach(f => f()) }
+
 /** Data from the api with loading and error states; reload() fetches again. */
 export function useData<T>(load: () => Promise<T>, deps: unknown[] = []): { data: T | null; error: Error | null; reload: () => void; set: (v: T) => void } {
   const [data, setData] = useState<T | null>(null)
   const [error, setError] = useState<Error | null>(null)
   const [n, setN] = useState(0)
+  const all = useSyncExternalStore(f => { waiting.add(f); return () => { waiting.delete(f) } }, () => round)
   useEffect(() => {
     let live = true
     load().then(d => { if (live) { setData(d); setError(null) } }, e => { if (live) setError(e) })
     return () => { live = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [...deps, n])
+  }, [...deps, n, all])
   return { data, error, reload: () => setN(x => x + 1), set: setData }
 }

@@ -368,6 +368,39 @@ canvas.share-preview { max-width: 100%; max-height: 100%; width: auto; height: 1
 .cal-dots { display: flex; gap: 2px; min-height: 6px; }
 .cal-dots i { width: 6px; height: 6px; border-radius: 50%; display: block; }
 
+/* A chart that is open (lib/useZoom.ts): back to the whole */
+.zoom-back { position: absolute; left: 26px; top: -13px; height: 22px; padding: 0 9px; border: 0; border-radius: 11px; background: var(--surface-2); color: var(--acc);
+  font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; animation: pull-in 180ms var(--ease); }
+.zoom-back.side { left: auto; right: 0; top: -26px; }
+.zoom-back:active { background: var(--surface-3); }
+
+/* Pulling the screen down reads the band (components/PullRead.tsx) */
+.pull { position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 4px); z-index: 30; display: flex; align-items: center; width: max-content; max-width: calc(100vw - 32px);
+  border-radius: 24px; background: var(--surface-2); color: var(--label); box-shadow: 0 8px 28px rgba(0, 0, 0, .35), inset 0 0 0 .5px var(--sep); pointer-events: none;
+  transform: translate(-50%, 4px); transition: transform 320ms var(--ease), opacity 220ms var(--ease); }
+.pull.pulling { transition: none; }
+.pull.away { transform: translate(-50%, -64px); opacity: 0; }
+.pull.wrong { pointer-events: auto; }
+.pull-ring { position: relative; flex: none; width: 44px; height: 44px; margin: 2px; display: grid; place-items: center; }
+.pull-ring svg { width: 40px; height: 40px; grid-area: 1 / 1; fill: none; stroke-width: 3; stroke-linecap: round; transform: rotate(-90deg); }
+.pull-ring i { grid-area: 1 / 1; display: grid; color: var(--label-2); transition: color 160ms, transform 200ms var(--ease); }
+.pull-ring i svg { width: 20px; height: 20px; stroke: currentColor; stroke-width: 2; transform: none; }
+.pull-track { stroke: var(--surface-3); }
+.pull-turn { stroke: var(--acc); }
+.pull.enough .pull-ring i, .pull.reading .pull-ring i { color: var(--acc); }
+.pull.enough .pull-ring i { transform: scale(1.15); }
+.pull.reading .pull-ring > svg { animation: pull-turn 900ms linear infinite; }
+.pull.reading .pull-ring i { animation: pull-beat 1.4s ease-in-out infinite; }
+.pull.done .pull-turn { stroke: var(--green); }
+.pull.done .pull-ring i { color: var(--green); animation: pull-in 260ms var(--ease); }
+.pull.wrong .pull-turn { stroke: var(--orange); }
+.pull.wrong .pull-ring i { color: var(--orange); animation: pull-in 260ms var(--ease); }
+.pull-text { padding: 8px 18px 8px 6px; font-size: 14px; font-weight: 600; line-height: 1.25; animation: pull-in 220ms var(--ease); }
+.pull.wrong .pull-text { font-weight: 500; }
+@keyframes pull-turn { from { transform: rotate(-90deg); } to { transform: rotate(270deg); } }
+@keyframes pull-beat { 50% { opacity: .45; } }
+@keyframes pull-in { from { opacity: 0; transform: scale(.8); } }
+
 /* A chart's eye: its numbers on or off (lib/chartNumbers.ts) */
 .chart-eye { position: absolute; left: -2px; top: -14px; width: 24px; height: 24px; border: 0; border-radius: 50%; background: transparent; color: var(--label-3);
   display: grid; place-items: center; padding: 0; cursor: pointer; }
@@ -427,7 +460,7 @@ canvas.share-preview { max-width: 100%; max-height: 100%; width: auto; height: 1
 @keyframes spark { from { clip-path: inset(-12px 100% -4px 0); } to { clip-path: inset(-12px -16px -4px 0); } }
 .vital-card .spark svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 5px color-mix(in srgb, var(--c) 55%, transparent)); }
 .vital-card .spark i { position: absolute; right: -4px; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 28%, transparent), 0 0 10px var(--c); }
-@media (prefers-reduced-motion: reduce) { .vital-card .spark { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .vital-card .spark, .zoom-back, .pull * { animation: none !important; } .pull { transition: opacity 220ms; } }
 
 /* The band measuring (components/MeasureArt.tsx): --c, the measure's colour; --secs, how long it takes */
 .ma { position: relative; width: 240px; height: 240px; margin: 14px auto 34px; }

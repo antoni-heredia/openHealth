@@ -22,6 +22,8 @@ export interface BandModel {
   finds: boolean
   /** What it measures there and then when asked to, and the seconds each takes; left out, nothing. */
   measures?: Partial<Record<Metric, number>>
+  /** What it measures by itself through the day and can be told not to; left out, nothing. */
+  byItself?: Metric[]
 }
 
 /** The band's clock, set by openHealth to the local time of [tz] at [at]. */
@@ -36,6 +38,8 @@ export interface BandContext {
   clocks: BandClock[]
   /** Up to when each thing has been read already (epoch ms; 0, never). */
   since: (what: What) => number
+  /** What the person does not want measured by itself, of the model's byItself. */
+  off: Metric[]
 }
 
 export interface BandInfo { battery: number | null; charging: boolean; firmware: string | null }
@@ -67,12 +71,17 @@ export interface BandDriver {
   late?: number
   /** On every connection, before asking for what it kept: its clock, what it measures by itself. Only what is needed, each step on its own. */
   setup(link: BandLink, ctx: BandContext): Promise<BandInfo>
+  /** What it measures by itself, all but what is [off]: setup does it too. Answers those the band did not confirm. */
+  automatic?(link: BandLink, ctx: Pick<BandContext, 'model' | 'off'>): Promise<Metric[]>
   /** What the band kept, piece by piece: each is saved before the next is asked for. */
   sync(link: BandLink, ctx: BandContext): AsyncGenerator<BandData>
   setAlarms?(link: BandLink, alarms: BandAlarm[]): Promise<void>
   find?(link: BandLink): Promise<void>
-  /** Measures [metric] now, telling each value as it comes (many bands, only one at the end), until it is over or [stop]. */
-  measure?(link: BandLink, metric: Metric, heard: (value: number) => void, stop: AbortSignal): Promise<void>
+  /**
+   * Measures [metric] now, telling each value as it comes (many bands, only one at the end), until it is over or [stop].
+   * It leaves the band measuring by itself what it did: all but what is [off].
+   */
+  measure?(link: BandLink, metric: Metric, heard: (value: number) => void, stop: AbortSignal, off?: Metric[]): Promise<void>
 }
 
 const DAY = 86400_000
