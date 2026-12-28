@@ -6,6 +6,8 @@ release's notes say what its betas brought too.
 
 ## Unreleased
 
+## 0.4.0-beta.11 — 2026-12-28
+
 - The day's steps put the band's and Health Connect's together through the day, not only by its total: of each stretch, the
   higher of the two, never both added. The stretch is the shortest that both tell: a quarter of an hour, or the hour with a band
   that counts by the hour. With the band in the morning and the phone in the afternoon, both count. The first time, the last three
