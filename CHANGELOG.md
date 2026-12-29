@@ -6,6 +6,8 @@ release's notes say what its betas brought too.
 
 ## Unreleased
 
+## 0.4.0-beta.13 — 2026-12-29
+
 - Weight: the change over the range is between the first and the latest weigh-in themselves, not the trend's: 133.6 to 103.6 kg is 30.0 kg lost.
 
 ## 0.4.0-beta.12 — 2026-12-28
