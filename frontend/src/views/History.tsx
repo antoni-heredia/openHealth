@@ -225,8 +225,12 @@ export function Weight() {
   const days = trendDays(before, m => (m.value as unknown as Record<string, number | undefined>)[shown]).filter(d => from === undefined || noon(d.day) >= startOfDay(from))
   const last = days.at(-1)
   const first = days[0]
-  // The big number is the latest reading itself; the trend goes small under it
-  const latestValue = list.map(m => (m.value as unknown as Record<string, number | undefined>)[shown]).find(v => v !== undefined) ?? last?.value
+  // The big number is the latest reading itself; the trend goes small under it. The change too is between the
+  // readings themselves, the first in the range and the latest, as the scale gave them (list is newest first)
+  const readings = list.map(m => (m.value as unknown as Record<string, number | undefined>)[shown]).filter((v): v is number => v !== undefined)
+  const latestValue = readings[0] ?? last?.value
+  const firstValue = readings.at(-1) ?? first?.value
+  const change = latestValue !== undefined && firstValue !== undefined ? latestValue - firstValue : 0
   const kgish = shown === 'kg' || shown === 'muscleKg' || shown === 'boneKg'
   const conv = (v: number) => (kgish ? weightIn(v, imperial) : v)
   const unit = kgish ? weightUnit(imperial) : shown === 'visceralFat' ? '' : '%'
@@ -253,7 +257,7 @@ export function Weight() {
       value: metricText(shown, latestValue ?? last!.trend, imperial).replace(/\s*(kg|lb|%)$/, ''), unit,
       note: t('Trend {w}', { w: metricText(shown, last!.trend, imperial) }),
       figures: [
-        { label: t('Change'), value: signed(last!.trend - first!.trend) },
+        { label: t('Change'), value: signed(change) },
         ...(shown === 'kg' && latest?.fatPct !== undefined ? [{ label: t('Body fat'), value: metricText('fatPct', latest.fatPct, imperial) }] : []),
         ...(shown === 'kg' && latest?.muscleKg !== undefined ? [{ label: t('Muscle'), value: metricText('muscleKg', latest.muscleKg, imperial) }] : []),
         ...(shown !== 'kg' ? [{ label: t('Readings'), value: String(days.length) }] : []),
@@ -287,8 +291,8 @@ export function Weight() {
                 <span className="reading"><span className="big" style={{ fontSize: 30 }}>{DIRECTION_ARROWS[way]} {t(DIRECTION_NAMES[way])}</span><span className="unit">{t('trend')}</span></span>
               )}
               {numbers && (
-                <span className={'delta ' + (METRICS[shown].up === null || last.trend === first.trend ? '' : (last.trend > first.trend) === METRICS[shown].up ? 'good' : 'bad')}>
-                  {last.trend - first.trend > 0 ? '▲' : last.trend < first.trend ? '▼' : ''} {metricText(shown, Math.abs(last.trend - first.trend), imperial)}
+                <span className={'delta ' + (METRICS[shown].up === null || change === 0 ? '' : (change > 0) === METRICS[shown].up ? 'good' : 'bad')}>
+                  {change > 0 ? '▲' : change < 0 ? '▼' : ''} {metricText(shown, Math.abs(change), imperial)}
                 </span>
               )}
               <ShareButton model={share} name={shown === 'kg' ? 'weight' : shown} />
