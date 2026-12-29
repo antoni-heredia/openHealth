@@ -1,7 +1,7 @@
 // What a band measures and what its screens say, by code: plain text, so the locale test can read it.
 
 import type { Metric } from '../../../core/curves.ts'
-import type { Stage } from '../../../core/sleep.ts'
+import type { ShownSleep, Stage } from '../../../core/sleep.ts'
 import type { Warning } from '../../../core/bands/driver.ts'
 
 /** bp_sys: a band's blood pressure, with bp_dia. It goes by its own name and colour: the monitor's readings are another thing. */
@@ -34,6 +34,8 @@ export const VITAL_NOTES: Record<VitalMetric, string> = {
 /** From the most awake to the deepest, as the night is drawn. */
 export const STAGE_ORDER: Exclude<Stage, 'asleep'>[] = ['awake', 'rem', 'light', 'deep']
 export const STAGE_NAMES: Record<Stage, string> = { deep: 'Deep sleep', light: 'Light sleep', rem: 'REM', awake: 'Awake', asleep: 'Asleep' }
+/** What moved a night's ends (core/sleep.ts corrected): "by …". */
+export const FIXED_NAMES: Record<ShownSleep['fixed'][number], string> = { own: 'your times', phone: 'the app opened', pulse: 'the pulse' }
 export const STAGE_COLORS: Record<Stage, string> = {
   deep: 'var(--sl-deep)', light: 'var(--sl-light)', rem: 'var(--sl-rem)', awake: 'var(--sl-awake)', asleep: 'var(--sl-light)',
 }

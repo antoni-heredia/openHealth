@@ -10,10 +10,10 @@ import type { DayEnergy } from '../../core/energy.ts'
 import type { LabReport, LabResult } from '../../core/labs.ts'
 import type { EcgSource, EcgSummary } from '../../core/ecg.ts'
 import type { Curve, CurveInput } from '../../core/curves.ts'
-import type { Night, Sleep, SleepInput } from '../../core/sleep.ts'
+import type { Night, OwnTimes, ShownSleep, Sleep, SleepInput } from '../../core/sleep.ts'
 import type { Vitals } from '../../core/vitals.ts'
 
-export type { Measurement, MeasurementInput, MeasurementType, Summary, ActivitySummary, DailyActivity, Session, SessionInput, Sport, LabReport, LabResult, EcgSummary, Curve, CurveInput, Night, Sleep, SleepInput, Vitals }
+export type { Measurement, MeasurementInput, MeasurementType, Summary, ActivitySummary, DailyActivity, Session, SessionInput, Sport, LabReport, LabResult, EcgSummary, Curve, CurveInput, Night, OwnTimes, ShownSleep, Sleep, SleepInput, Vitals }
 
 /** An ECG strip as the api answers it (api/ecg.js): with its samples (base64 int16) only when asked for one. */
 export interface EcgStrip {
@@ -161,6 +161,7 @@ export function makeApi(call: Call) {
     addSleeps: (sleeps: SleepInput[]) => call<{ created: number; updated: number; existing: number }>('POST', '/api/v1/sleeps', { sleeps }),
     deleteSleeps: (ids: string[]) => call<{ deleted: string[] }>('POST', '/api/v1/sleeps/delete', { ids }),
     restoreSleeps: (ids: string[]) => call<{ restored: number }>('POST', '/api/v1/sleeps/restore', { ids }),
+    setSleepTimes: (ids: string[], own: OwnTimes | null) => call<{ changed: number }>('POST', '/api/v1/sleeps/times', { ids, own }),
     vitals: () => call<Vitals>('GET', '/api/v1/vitals'),
     deleteBandData: (device: string) => call<{ curves: number; sleeps: number }>('POST', '/api/v1/bands/delete', { device }),
     importZepp: (csv: string, tz: string) => call<{ found: number; created: number; merged: number; skipped: number }>('POST', '/api/v1/import/zepp', { csv, tz }),

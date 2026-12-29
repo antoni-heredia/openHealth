@@ -13,7 +13,7 @@ import { DIRECTION_NAMES } from './lib/chartNumbers.ts'
 import { FLAG_NAMES, READ_ERRORS } from './lib/labText.ts'
 import { CARD_NAMES, OUT_NAMES } from './lib/cardText.ts'
 import { SETTINGS } from './lib/settingText.ts'
-import { BAND_PROBLEMS, STAGE_NAMES, VITAL_NAMES, VITAL_NOTES, VITAL_SHORT, WARNING_NAMES } from './lib/bandText.ts'
+import { BAND_PROBLEMS, FIXED_NAMES, STAGE_NAMES, VITAL_NAMES, VITAL_NOTES, VITAL_SHORT, WARNING_NAMES } from './lib/bandText.ts'
 import { ECG_SOURCE_NAMES, QUALITY_NAMES, ECG_DEVICE_PROBLEMS, ECG_FIGURES } from './lib/ecgText.ts'
 
 const here = path.dirname(new URL(import.meta.url).pathname)
@@ -38,7 +38,7 @@ function sourceKeys(): Set<string> {
 const mapKeys = [...Object.values(BP_NAMES), ...Object.values(RANGE_NAMES), ...Object.values(SOURCE_NAMES), ...Object.values(TYPE_NAMES), ...Object.values(SIGNIN_ERRORS), ...Object.values(LINK_ERRORS),
   ...Object.values(BLUETOOTH_PROBLEMS), ...Object.values(ECG_DEVICE_PROBLEMS), ...Object.values(ECG_FIGURES), ...Object.values(MONITOR_PROBLEMS), ...Object.values(PHASES), 'Something went wrong. Try again.',
   ...Object.values(LEVEL_NAMES), ...Object.values(METRIC_NAMES), ...Object.values(METHOD_NAMES), ...Object.values(METHOD_NOTES), ...Object.values(SPORT_NAMES), ...Object.values(DAY_LEVEL_NAMES), ...Object.values(DAY_LEVEL_NOTES), ...Object.values(DIRECTION_NAMES), ...Object.values(FLAG_NAMES), ...Object.values(READ_ERRORS), ...Object.values(QUALITY_NAMES), ...Object.values(ECG_SOURCE_NAMES),
-  ...Object.values(BAND_PROBLEMS), ...Object.values(STAGE_NAMES), ...Object.values(VITAL_NAMES), ...Object.values(VITAL_NOTES), ...Object.values(VITAL_SHORT), ...Object.values(WARNING_NAMES), ...Object.values(CARD_NAMES), ...Object.values(OUT_NAMES), ...Object.values(SETTINGS)]
+  ...Object.values(BAND_PROBLEMS), ...Object.values(STAGE_NAMES), ...Object.values(FIXED_NAMES), ...Object.values(VITAL_NAMES), ...Object.values(VITAL_NOTES), ...Object.values(VITAL_SHORT), ...Object.values(WARNING_NAMES), ...Object.values(CARD_NAMES), ...Object.values(OUT_NAMES), ...Object.values(SETTINGS)]
 
 describe('Spanish pack', () => {
   test('has every key the app uses', () => {

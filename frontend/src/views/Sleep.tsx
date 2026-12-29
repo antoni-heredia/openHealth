@@ -2,15 +2,15 @@
 // (core/bands), said as such.
 
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { api, type Night, type Sleep as SleepRow } from '../api.ts'
+import { api, type Night, type ShownSleep, type Sleep as SleepRow } from '../api.ts'
 import { lang, t, tn } from '../i18n.ts'
 import { goBack, navigate } from '../router.ts'
 import { Icon } from '../components/icons.tsx'
-import { Card, Empty, Group, Row, Screen, Spinner, Tile, useData } from '../components/ui.tsx'
+import { Card, Empty, Group, Row, Screen, Sheet, Spinner, Tile, useData } from '../components/ui.tsx'
 import { ShareButton } from '../components/ShareSheet.tsx'
 import { TrendChart, ZoomBack, ZoomPlace } from '../components/TrendChart.tsx'
 import { StageLegend } from '../components/Stages.tsx'
-import { STAGE_COLORS, STAGE_NAMES, STAGE_ORDER } from '../lib/bandText.ts'
+import { FIXED_NAMES, STAGE_COLORS, STAGE_NAMES, STAGE_ORDER } from '../lib/bandText.ts'
 import { useBand } from '../lib/bands.ts'
 import { chartStart, dayText, timeText } from '../lib/describe.ts'
 import { durationText } from '../lib/activityText.tsx'
@@ -22,6 +22,7 @@ import { isNative } from '../lib/native.ts'
 import type { ShareModel } from '../lib/shareCard.ts'
 import { zoneOffset } from '../../../core/gatt.ts'
 import { sleepStats, type SleepStats } from '../../../core/sleep.ts'
+import { dayOf } from '../../../core/measurements.ts'
 import { rangeText, useRange } from './History.tsx'
 
 const MINUTE = 60_000
@@ -174,6 +175,41 @@ function NightBars({ nights, from, to, open, onOpen }: { nights: Night[]; from: 
   )
 }
 
+/** The moment nearest [near] that reads [hhmm] on the clock in [tz]. */
+function clockNear(near: number, hhmm: string, tz: string): number {
+  const day = Date.parse(dayOf(near, tz) + 'T' + hhmm + ':00Z')
+  // The zone's offset at that moment (two passes settle the change of hour)
+  const all = [-1, 0, 1].map(d => day + d * DAY).map(ms => ms - zoneOffset(ms - zoneOffset(ms, tz), tz))
+  return all.sort((a, b) => Math.abs(a - near) - Math.abs(b - near))[0]
+}
+const clock = (ms: number, tz: string) => new Date(ms + zoneOffset(ms, tz)).toISOString().slice(11, 16)
+
+
+/** When the person says they fell asleep and woke up; or back to what the band and the pulse say. */
+function TimesSheet({ s, onClose, onSaved }: { s: ShownSleep; onClose: () => void; onSaved: () => void }) {
+  const [from, setFrom] = useState(clock(s.start, s.tz))
+  const [to, setTo] = useState(clock(s.end, s.tz))
+  const [busy, setBusy] = useState(false)
+  const start = clockNear(s.start, from, s.tz), end = clockNear(s.end, to, s.tz)
+  const ok = /^\d\d:\d\d$/.test(from) && /^\d\d:\d\d$/.test(to) && end - start >= 5 * MINUTE
+  const save = async (own: { start: number; end: number } | null) => {
+    setBusy(true)
+    try { await api.setSleepTimes(s.parts, own); healthPush().catch(() => {}); onSaved(); onClose() } finally { setBusy(false) }
+  }
+  return (
+    <Sheet label={t('Times of the night')} onClose={onClose}>
+      <div className="small muted">{t('The band said {from} – {to}', { from: timeText(s.band.start, s.tz), to: timeText(s.band.end, s.tz) })}</div>
+      <div className="group">
+        <Row plain title={t('Fell asleep')} right={<input className="input num" type="time" value={from} aria-label={t('Fell asleep')} onChange={e => setFrom(e.target.value)} style={{ width: 'auto' }} />} />
+        <Row plain title={t('Woke up')} right={<input className="input num" type="time" value={to} aria-label={t('Woke up')} onChange={e => setTo(e.target.value)} style={{ width: 'auto' }} />} />
+      </div>
+      <button className="btn" disabled={busy || !ok} onClick={() => save({ start, end })}>{t('Save')}</button>
+      {s.own && <button className="btn secondary" disabled={busy} onClick={() => save(null)}>{t('As the band and the pulse say')}</button>}
+      <button className="linklike" onClick={onClose}>{t('Cancel')}</button>
+    </Sheet>
+  )
+}
+
 export function Sleep() {
   const { from, to, chips } = useRange('sleep', '30')
   const { news } = useBand()
@@ -181,6 +217,7 @@ export function Sleep() {
   const last = localDay(to)
   const data = useData(() => api.nights(first, last), [first, last, news])
   const [picked, setPicked] = useState<string | null>(null)
+  const [timing, setTiming] = useState(false)
   const list = data.data?.nights ?? []
   const i = Math.max(0, picked ? list.findIndex(n => n.day === picked) : list.length - 1)
   const night = list[i] as Night | undefined
@@ -221,7 +258,7 @@ export function Sleep() {
 
   const remove = async () => {
     if (!night || !confirm(t('Delete this night?'))) return
-    await api.deleteSleeps(night.sleeps.map(s => s.id))
+    await api.deleteSleeps(night.sleeps.flatMap(s => s.parts))
     healthPush().catch(() => {})
     setPicked(null)
     data.reload()
@@ -244,7 +281,10 @@ export function Sleep() {
             <ShareButton model={shareNight} name="night" />
           </div>
           <div className="reading"><span className="big">{minutes(night.total.asleep)}</span><span className="unit">{t('asleep')}</span></div>
-          <div className="small muted" style={{ margin: '2px 0 10px' }}>{timeText(night.sleeps[0].start, night.sleeps[0].tz)} – {timeText(night.sleeps[0].end, night.sleeps[0].tz)}</div>
+          <div className="small muted" style={{ margin: '2px 0 10px' }}>
+            {timeText(night.sleeps[0].start, night.sleeps[0].tz)} – {timeText(night.sleeps[0].end, night.sleeps[0].tz)}
+            {night.sleeps[0].fixed.length > 0 && <> · {t('by {what}', { what: night.sleeps[0].fixed.map(f => t(FIXED_NAMES[f])).join(', ') })}</>}
+          </div>
           {night.sleeps[0].stages.length > 0 && <Hypnogram s={night.sleeps[0]} />}
           <StageLegend s={night.total} />
           {night.sleeps.length > 1 && (
@@ -269,7 +309,11 @@ export function Sleep() {
         </Card>
       )}
       {night && <div className="note" style={{ padding: '0 4px' }}>{t('The stages are the band’s estimate from movement and pulse: the hours asleep are more to be trusted than the split between them.')}</div>}
-      {night && <Group><Row icon={<Icon.trash />} title={t('Delete this night')} chevron={false} onClick={remove} /></Group>}
+      {night && <Group>
+        <Row icon={<Icon.edit />} title={t('Times of the night')} sub={`${t('Band')}: ${timeText(night.sleeps[0].band.start, night.sleeps[0].tz)} – ${timeText(night.sleeps[0].band.end, night.sleeps[0].tz)}`} onClick={() => setTiming(true)} />
+        <Row icon={<Icon.trash />} title={t('Delete this night')} chevron={false} onClick={remove} />
+      </Group>}
+      {timing && night && <TimesSheet s={night.sleeps[0]} onClose={() => setTiming(false)} onSaved={data.reload} />}
     </Screen>
   )
 }

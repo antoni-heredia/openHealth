@@ -170,7 +170,23 @@ never with the electrodes on while it is plugged into a charger, a computer or t
 ## Sleep
 
 The hours asleep and the stages are the band's own estimate, from movement and pulse; openHealth adds them up and does not
-work them out again. The night belongs to the day the person woke up in; a nap is its own stretch, added to the day.
+work the stages out again. The night belongs to the day the person woke up in; a nap is its own stretch, added to the day.
+
+**Where a night begins and ends** (`core/sleep.ts`, `corrected`). A band takes someone lying awake and still, going to sleep or
+after waking up, for light sleep. What the band gave is kept as it came; each time a night is shown, its ends are corrected:
+
+- Two stretches of a band less than two hours apart are one night, awake in between (a band that cuts a night in two when the
+  person gets up). Further apart, the shorter one is a nap.
+- The phone app opened (metric `awake`, the minute it came to the front, only with a band added): within 45 minutes of an
+  end, the person was awake from the beginning up to then, or from then to the end; in the middle, for five minutes.
+- The pulse, from the same band: at either end, two readings or more in a row at the night's median plus 8 bpm or 12 %
+  (whichever is more) are someone awake; the end goes half way between the last calm reading and them, by 90 minutes at
+  most. One high reading alone is not enough: it may be a moment awake or REM. Sleep lowers the heart rate below waking
+  rest and waking raises it again, which is what this reads (Trinder J, et al. *Autonomic activity during human sleep as a
+  function of time and sleep stage*. J Sleep Res 2001;10:253–264, [doi:10.1046/j.1365-2869.2001.00263.x](https://doi.org/10.1046/j.1365-2869.2001.00263.x)).
+- The person's own times (Sleep → Times of the night) are over all of that, within what the band saw.
+
+The Sleep screen says what moved them, and what the band said.
 
 **How far to trust them**: compared at home with a sleep EEG headband, four devices of this kind (none of them the bands read
 here) got the night's totals right on most nights, were better at detecting sleep than wake, and varied a lot in the stages:

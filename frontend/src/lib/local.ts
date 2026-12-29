@@ -16,7 +16,7 @@ import { bmrOn, energyFor } from '../../../core/energy.ts'
 import { checkLabReport, type LabReport } from '../../../core/labs.ts'
 import { analyseEcg, checkEcg, encodeSamples, type EcgSummary } from '../../../core/ecg.ts'
 import { bestCurves, byDay, checkCurve, curveStats, mergeDay, stepsOfDays, withBandSteps, type Curve, type Point } from '../../../core/curves.ts'
-import { checkSleep, nights, sleepDecision, type Sleep } from '../../../core/sleep.ts'
+import { checkOwn, checkSleep, dayBefore, evidenceOf, nights, sleepDecision, type Sleep } from '../../../core/sleep.ts'
 import { vitals } from '../../../core/vitals.ts'
 
 /** An ECG strip as the phone keeps it: as the server answers it, its samples (base64) beside it, and its tombstone. */
@@ -122,6 +122,11 @@ export function createLocal(kv: Kv) {
   }
   const liveSleeps = async (from: string, to: string) => (await kv.all<StoredSleep>('sleeps')).filter(s => !s.deletedAt && s.day >= from && s.day <= to)
     .sort((a, b) => a.start - b.start).map(({ deletedAt: _, ...s }): Sleep => s)
+  /** The nights of those days, corrected by the pulse and the app's open minutes of them and the day before (core/sleep.ts). */
+  const nightsOf = async (from: string, to: string) => {
+    const curves = (await Promise.all(['hr', 'awake'].map(m => curvesIn(dayBefore(from), to, m)))).flat()
+    return nights(await liveSleeps(from, to), evidenceOf(curves))
+  }
   const dayRange = (q: URLSearchParams): [string, string] => {
     const r: [string, string] = [q.get('from') ?? '1990-01-01', q.get('to') ?? '9999-12-31']
     if (!r.every(d => /^\d{4}-\d{2}-\d{2}$/.test(d))) throw fail(400, 'invalid', 'from and to are YYYY-MM-DD')
@@ -474,7 +479,8 @@ export function createLocal(kv: Kv) {
           for (const id of d.drop) { all.delete(id); await kv.del('sleeps', id) }
           if (!d.drop.length && old!.start === s.start && old!.end === s.end && JSON.stringify(old!.stages) === JSON.stringify(s.stages)) { n.existing++; continue }
         }
-        const row: StoredSleep = { ...s, id: old?.id ?? s.id ?? crypto.randomUUID(), createdAt: old?.createdAt ?? now, updatedAt: now, deletedAt: null }
+        // The band read again leaves the person's own times as they were
+        const row: StoredSleep = { ...s, own: old ? old.own ?? null : s.own ?? null, id: old?.id ?? s.id ?? crypto.randomUUID(), createdAt: old?.createdAt ?? now, updatedAt: now, deletedAt: null }
         all.set(row.id, row)
         await kv.put('sleeps', row.id, row)
         if (old) n.updated++; else n.created++
@@ -482,8 +488,18 @@ export function createLocal(kv: Kv) {
       return n
     },
     'GET /api/v1/sleeps': async (_p, q) => {
-      const list = await liveSleeps(...dayRange(q))
-      return q.get('all') === '1' ? { sleeps: list } : { nights: nights(list) }
+      const [from, to] = dayRange(q)
+      return q.get('all') === '1' ? { sleeps: await liveSleeps(from, to) } : { nights: await nightsOf(from, to) }
+    },
+    'POST /api/v1/sleeps/times': async (_p, _q, body) => {
+      const own = checkOwn(body?.own)
+      if (!own.ok) throw fail(400, 'invalid', own.problem)
+      let changed = 0
+      for (const id of idList(body)) {
+        const s = await kv.get<StoredSleep>('sleeps', id)
+        if (s && !s.deletedAt) { await kv.put('sleeps', id, { ...s, own: own.own, updatedAt: Date.now() }); changed++ }
+      }
+      return { changed }
     },
     'POST /api/v1/sleeps/delete': async (_p, _q, body) => {
       const deleted: string[] = []
@@ -505,7 +521,8 @@ export function createLocal(kv: Kv) {
       const last = new Map<string, string>()
       for (const k of await kv.keys('curves')) { const [m, day] = k.split('|'); if (day > (last.get(m) ?? '')) last.set(m, day) }
       const curves = (await Promise.all([...last].map(([m, day]) => curvesIn(day, day, m)))).flat()
-      return vitals(nights(await liveSleeps('1990-01-01', '9999-12-31')).at(-1) ?? null, bestCurves(curves))
+      const lastDay = (await liveSleeps('1990-01-01', '9999-12-31')).reduce((d, s) => (s.day > d ? s.day : d), '')
+      return vitals(lastDay ? (await nightsOf(lastDay, lastDay)).at(-1) ?? null : null, bestCurves(curves))
     },
     'POST /api/v1/bands/delete': async (_p, _q, body) => {
       const device = body?.device

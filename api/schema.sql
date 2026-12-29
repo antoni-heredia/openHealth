@@ -254,6 +254,8 @@ CREATE TABLE sleeps (
   tz         TEXT NOT NULL,
   stages     TEXT NOT NULL DEFAULT '[]',          -- JSON: [[minutes, deep | light | rem | awake | asleep], …] from the start
   device     TEXT NOT NULL,
+  own_start  INTEGER,                             -- when the person says they fell asleep and woke up, over the band's
+  own_end    INTEGER,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   deleted_at INTEGER                              -- tombstone: reading the band again does not bring it back

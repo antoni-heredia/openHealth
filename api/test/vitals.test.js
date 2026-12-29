@@ -96,3 +96,28 @@ test('nights: read half way and then whole, deleted and not brought back, the la
   // Someone with no band
   assert.deepEqual((await t.signedIn('gil')('/api/v1/vitals')).body, { night: null, metrics: [] })
 })
+
+test("sleeps: a night cut in two is one, its end where the pulse puts it, the person's own times over both", async () => {
+  const as = t.signedIn('ines')
+  const band = { tz: 'Europe/Madrid', device: 'H59_0A1B' }
+  await as('/api/v1/sleeps', { method: 'POST', body: { sleeps: [
+    { ...band, start: Date.parse('2026-12-20T22:40:00Z'), end: Date.parse('2026-12-20T23:30:00Z'), stages: [[50, 'light']] },
+    { ...band, start: Date.parse('2026-12-21T00:10:00Z'), end: Date.parse('2026-12-21T08:00:00Z'), stages: [[470, 'light']] },
+  ] } })
+  const points = []
+  for (let m = min('2026-12-20T22:40:00Z'); m <= min('2026-12-21T08:00:00Z'); m += 10) points.push([m, m >= min('2026-12-21T07:40:00Z') ? 85 : 63])
+  await put(as, hr(points))
+  const [s] = (await as('/api/v1/sleeps?from=2026-12-21&to=2026-12-21')).body.nights[0].sleeps
+  assert.equal(s.parts.length, 2)
+  assert.deepEqual([s.start, s.end, s.fixed], [Date.parse('2026-12-20T22:40:00Z'), Date.parse('2026-12-21T07:35:00Z'), ['pulse']])
+  // Today shows the same
+  assert.equal((await as('/api/v1/vitals')).body.night.sleeps[0].end, s.end)
+  const own = { start: Date.parse('2026-12-20T23:00:00Z'), end: Date.parse('2026-12-21T07:30:00Z') }
+  assert.equal((await as('/api/v1/sleeps/times', { method: 'POST', body: { ids: s.parts, own } })).body.changed, 2)
+  const mine = (await as('/api/v1/sleeps?from=2026-12-21&to=2026-12-21')).body.nights[0].sleeps[0]
+  assert.deepEqual([mine.start, mine.end, mine.fixed, mine.own], [own.start, own.end, ['own'], own])
+  assert.equal((await as('/api/v1/sleeps/times', { method: 'POST', body: { ids: s.parts, own: { start: own.end, end: own.start } } })).status, 400)
+  assert.equal((await t.signedIn('juan')('/api/v1/sleeps/times', { method: 'POST', body: { ids: s.parts, own: null } })).body.changed, 0)
+  assert.equal((await as('/api/v1/sleeps/times', { method: 'POST', body: { ids: s.parts, own: null } })).body.changed, 2)
+  assert.deepEqual((await as('/api/v1/sleeps?from=2026-12-21&to=2026-12-21')).body.nights[0].sleeps[0].fixed, ['pulse'])
+})

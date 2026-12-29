@@ -284,10 +284,15 @@ export async function readPulled(): Promise<string | null> {
   } finally { set({ pulled: false }) }
 }
 
+/** The minute the app came to the front: the person was awake then, whatever the band thought (core/sleep.ts corrected). */
+const noteAwake = () => keep({ curve: { device: 'phone', metric: 'awake', tz: tz(), points: [[Math.floor(Date.now() / MINUTE), 1]] } })
+
 /** On opening the app: only when it can be done without asking for anything, and quietly when the band is not near. */
 export async function readOnOpening() {
   const band = phoneSettings().band
-  if (!band || running) return
+  if (!band) return
+  await noteAwake().catch(() => {})
+  if (running) return
   flushBand().catch(() => {})
   if (Date.now() - band.lastRead < FRESH && !pending(band)) return
   if (Date.now() - lastTry < MINUTE) return

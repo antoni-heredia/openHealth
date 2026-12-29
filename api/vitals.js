@@ -5,7 +5,7 @@
 import crypto from 'node:crypto'
 import { HttpError, json, readJson } from './http.js'
 import { bestCurves, byDay, checkCurve, curveStats, mergeDay } from '../core/curves.ts'
-import { checkSleep, nights, sleepDecision } from '../core/sleep.ts'
+import { checkOwn, checkSleep, dayBefore, evidenceOf, nights, sleepDecision } from '../core/sleep.ts'
 import { vitals } from '../core/vitals.ts'
 
 const MAX_CURVES = 100
@@ -23,12 +23,14 @@ export function createVitals({ db, auth }) {
     dropCurves: db.prepare('DELETE FROM curves WHERE user_id = ? AND device = ?'),
     sleepById: db.prepare('SELECT * FROM sleeps WHERE id = ?'),
     overlapping: db.prepare('SELECT * FROM sleeps WHERE user_id = ? AND device = ? AND start_at < ? AND end_at > ?'),
-    putSleep: db.prepare(`INSERT INTO sleeps (id, user_id, day, start_at, end_at, tz, stages, device, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+    putSleep: db.prepare(`INSERT INTO sleeps (id, user_id, day, start_at, end_at, tz, stages, device, own_start, own_end, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
     updateSleep: db.prepare('UPDATE sleeps SET day = ?, start_at = ?, end_at = ?, tz = ?, stages = ?, updated_at = ? WHERE id = ?'),
+    ownTimes: db.prepare('UPDATE sleeps SET own_start = ?, own_end = ?, updated_at = ? WHERE id = ? AND user_id = ? AND deleted_at IS NULL'),
     dropSleep: db.prepare('DELETE FROM sleeps WHERE id = ?'),
     dropSleeps: db.prepare('DELETE FROM sleeps WHERE user_id = ? AND device = ?'),
     sleeps: db.prepare('SELECT * FROM sleeps WHERE user_id = ? AND deleted_at IS NULL AND day BETWEEN ? AND ? ORDER BY start_at'),
     lastSleep: db.prepare('SELECT MAX(day) AS day FROM sleeps WHERE user_id = ? AND deleted_at IS NULL'),
+    evidence: db.prepare("SELECT metric, device, points, updated_at FROM curves WHERE user_id = ? AND metric IN ('hr', 'awake') AND day BETWEEN ? AND ?"),
     remove: db.prepare('UPDATE sleeps SET deleted_at = ?, updated_at = ? WHERE id = ? AND user_id = ? AND deleted_at IS NULL'),
     restore: db.prepare('UPDATE sleeps SET deleted_at = NULL, updated_at = ? WHERE id = ? AND user_id = ? AND deleted_at IS NOT NULL'),
   }
@@ -36,8 +38,12 @@ export function createVitals({ db, auth }) {
   const curveView = r => ({ metric: r.metric, day: r.day, device: r.device, tz: r.tz, n: r.n, min: r.min, max: r.max, avg: r.avg, sum: r.sum, updatedAt: r.updated_at })
   const withPoints = (userId, c) => ({ ...c, points: JSON.parse(q.curve.get(userId, c.metric, c.day, c.device).points) })
   const sleepView = r => ({
-    id: r.id, day: r.day, start: r.start_at, end: r.end_at, tz: r.tz, stages: JSON.parse(r.stages), device: r.device, createdAt: r.created_at, updatedAt: r.updated_at,
+    id: r.id, day: r.day, start: r.start_at, end: r.end_at, tz: r.tz, stages: JSON.parse(r.stages), device: r.device,
+    own: r.own_start === null ? null : { start: r.own_start, end: r.own_end }, createdAt: r.created_at, updatedAt: r.updated_at,
   })
+  // The pulse and the app's open minutes of those days and the one before, by which the nights' ends are corrected
+  const evidence = (userId, from, to) => evidenceOf(q.evidence.all(userId, dayBefore(from), to).map(r => ({ metric: r.metric, device: r.device, points: JSON.parse(r.points), updatedAt: r.updated_at })))
+  const nightsOf = (userId, from, to) => nights(q.sleeps.all(userId, from, to).map(sleepView), evidence(userId, from, to))
   const ids = body => {
     if (!Array.isArray(body.ids) || !body.ids.length || body.ids.length > 1000 || body.ids.some(x => typeof x !== 'string')) throw new HttpError(400, 'invalid', 'from 1 to 1000 ids')
     return [...new Set(body.ids)]
@@ -61,7 +67,7 @@ export function createVitals({ db, auth }) {
     const d = sleepDecision(s, q.overlapping.all(userId, s.device, s.end, s.start).map(r => ({ id: r.id, start: r.start_at, end: r.end_at, deletedAt: r.deleted_at })))
     if (d.action === 'skip') return 'existing'
     if (d.action === 'insert') {
-      q.putSleep.run(s.id ?? crypto.randomUUID(), userId, s.day, s.start, s.end, s.tz, JSON.stringify(s.stages), s.device, now, now)
+      q.putSleep.run(s.id ?? crypto.randomUUID(), userId, s.day, s.start, s.end, s.tz, JSON.stringify(s.stages), s.device, s.own?.start ?? null, s.own?.end ?? null, now, now)
       return 'created'
     }
     for (const id of d.drop) q.dropSleep.run(id)
@@ -132,8 +138,8 @@ export function createVitals({ db, auth }) {
     // all=1: every sleep of every device, as { sleeps } (to copy them)
     'GET /api/v1/sleeps': async (req, res, _p, url) => {
       const user = auth.requireUser(req)
-      const list = q.sleeps.all(user.id, ...range(url)).map(sleepView)
-      json(res, 200, url.searchParams.get('all') === '1' ? { sleeps: list } : { nights: nights(list) })
+      const [from, to] = range(url)
+      json(res, 200, url.searchParams.get('all') === '1' ? { sleeps: q.sleeps.all(user.id, from, to).map(sleepView) } : { nights: nightsOf(user.id, from, to) })
     },
 
     'POST /api/v1/sleeps/delete': async (req, res) => {
@@ -141,6 +147,18 @@ export function createVitals({ db, auth }) {
       const list = ids(await readJson(req))
       const now = Date.now()
       json(res, 200, { deleted: db.tx(() => list.filter(id => q.remove.run(now, now, id, user.id).changes)) })
+    },
+
+    // { ids, own: { start, end } | null }: when the person says they fell asleep and woke up, on every stretch of a night
+    // (a ShownSleep's parts); null, as the band and the pulse say again
+    'POST /api/v1/sleeps/times': async (req, res) => {
+      const user = auth.requireUser(req)
+      const body = await readJson(req)
+      const list = ids(body)
+      const own = checkOwn(body.own)
+      if (!own.ok) throw new HttpError(400, 'invalid', own.problem)
+      const now = Date.now()
+      json(res, 200, { changed: db.tx(() => list.filter(id => q.ownTimes.run(own.own?.start ?? null, own.own?.end ?? null, now, id, user.id).changes)).length })
     },
 
     'POST /api/v1/sleeps/restore': async (req, res) => {
@@ -154,7 +172,7 @@ export function createVitals({ db, auth }) {
     'GET /api/v1/vitals': async (req, res) => {
       const user = auth.requireUser(req)
       const { day } = q.lastSleep.get(user.id)
-      const night = day ? nights(q.sleeps.all(user.id, day, day).map(sleepView))[0] : null
+      const night = day ? nightsOf(user.id, day, day).at(-1) ?? null : null
       const curves = bestCurves(q.lastDays.all(user.id).map(curveView)).map(c => withPoints(user.id, c))
       json(res, 200, vitals(night, curves))
     },

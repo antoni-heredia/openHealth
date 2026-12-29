@@ -94,7 +94,7 @@ What a band measures through the day (`core/curves.ts`): one row per person, `me
 
 | Column | |
 |---|---|
-| `metric` | `hr` (bpm), `spo2` and `spo2_low` (%, the mean and the lowest of each stretch), `hrv` (ms), `stress` (1–100, the band's own scale), `temp` (°C at the skin), `bp_sys` and `bp_dia` (mmHg, a band's estimate without a cuff, at the same minutes: never in `measurements`), `steps`, `steps_hc` (Health Connect's every quarter of an hour, device `Health Connect`: no band's, so not in the latest), `walk_min` and `run_min` (minutes of each hour walking and running). Not checked by the table: a new one is a line in `METRICS` |
+| `metric` | `hr` (bpm), `spo2` and `spo2_low` (%, the mean and the lowest of each stretch), `hrv` (ms), `stress` (1–100, the band's own scale), `temp` (°C at the skin), `bp_sys` and `bp_dia` (mmHg, a band's estimate without a cuff, at the same minutes: never in `measurements`), `steps`, `steps_hc` (Health Connect's every quarter of an hour, device `Health Connect`: no band's, so not in the latest), `walk_min` and `run_min` (minutes of each hour walking and running), `awake` (1 at each minute the phone app came to the front, device `phone`: the person was awake then, for the nights' ends; not in the latest). Not checked by the table: a new one is a line in `METRICS` |
 | `tz` | the zone the band's clock was in; bands keep local times without one |
 | `points` | JSON, `[[minute since the epoch, value], …]` in order |
 | `n`, `min`, `max`, `avg`, `sum` | the day in five numbers, so a list of months reads no points |
@@ -108,6 +108,11 @@ A stretch of sleep, a night or a nap (`core/sleep.ts`): `start_at`, `end_at`, `t
 up in) and `stages`, JSON, `[[minutes, deep | light | rem | awake | asleep], …]` from the start. One that overlaps another of
 the same device replaces it (a night read half way, and then whole); a deleted one (`deleted_at`) is not brought back by
 reading the band again (`sleepDecision`). Forgetting a band with its data deletes its rows here and in `curves` for good.
+`own_start` and `own_end`: when the person says they fell asleep and woke up, set on every stretch of a night at once
+(`POST /api/v1/sleeps/times`); reading the band again leaves them. A night as answered (`GET /api/v1/sleeps`, the vitals) is
+worked out from these rows each time: stretches near each other joined (`parts`), its ends corrected by the pulse and the
+app's open minutes, or set by the person's own times (`band` is what the band said, `fixed` what moved it); see
+[HEALTH.md](HEALTH.md#sleep).
 
 ## links
 

@@ -28,6 +28,8 @@ export const METRICS = {
   /** Of those steps' time, the minutes walking and the minutes running, from the bands that tell them apart. */
   walk_min: { min: 1, max: 60, step: 1, adds: true },
   run_min: { min: 1, max: 60, step: 1, adds: true },
+  /** The minutes the person had the phone app open: awake then, whatever a band thought (core/sleep.ts corrected). */
+  awake: { min: 1, max: 1, step: 1 },
 } satisfies Record<string, MetricRule>
 export type Metric = keyof typeof METRICS
 
