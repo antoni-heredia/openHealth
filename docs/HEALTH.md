@@ -120,6 +120,30 @@ is shown as it is. When none saved it, openHealth estimates it, marked ≈:
 Today's estimate is so far: the share of the day gone of the basal part, as Health Connect's total is. The week's
 averages are over the finished days. The active energy shown is Health Connect's, or the sessions' when it has none.
 
+## Rings
+
+Activity opens with three rings, each against its goal (`core/rings.ts`), today's big and the week's under them:
+
+- **Move**: the day's active energy (as in Energy). Its goal, unless the person sets one, is the median of their last 28
+  days, to 50 kcal: what they already do.
+- **Cardio points**: a minute of moderate activity is one point and a minute of vigorous two, with 150 a week as the goal:
+  the WHO's 150 minutes of moderate activity, or 75 of vigorous, a week (*WHO guidelines on physical activity and sedentary
+  behaviour*, 2020, ISBN 978-92-4-001512-8). The day's ring goes against a seventh of the week's. Moderate is 3 to 6 METs
+  and vigorous over 6, by the Compendium of Physical Activities (Ainsworth BE, et al. *2011 Compendium of Physical
+  Activities*. Med Sci Sports Exerc 2011;43:1575–1581, [doi:10.1249/MSS.0b013e31821ece12](https://doi.org/10.1249/MSS.0b013e31821ece12)):
+  - a session by its sport: running, intervals, rowing and swimming vigorous; the gym, cycling, hiking, skiing and the rest
+    moderate; a walk only at 4.5 km/h or more (about a hundred steps a minute); yoga not at all;
+  - a session's own average pulse, and in the gym and the like the band's readings minute by minute, by the share of the
+    heart rate reserve (Karvonen): 40 % moderate, 60 % vigorous (ACSM's *Guidelines for Exercise Testing and
+    Prescription*). The reserve is from 220 − age down to the resting pulse, the lowest the band saw in the week (60
+    without one). A walk or a run keeps what its pace says; lifting, mostly rest between sets, is what the pulse says;
+  - a band's walking minutes when that hour's pace was a hundred steps a minute or more, and its running minutes;
+  - Health Connect's steps: a quarter of an hour with 1500 or more is fifteen moderate minutes.
+  Each hour takes the most of what those sources give, so that the same walk is not counted twice.
+- **Steps**: the day's, against 8000 unless the person sets another goal.
+
+The goals are in the profile (`activityGoals`), changed from the rings.
+
 ## Lab tests
 
 A lab report (`core/labs.ts`) is a day with its results: each a **marker** (glucose, HDL, uric acid…) with its value

@@ -6,6 +6,8 @@ release's notes say what its betas brought too.
 
 ## Unreleased
 
+- Activity: three rings, today's and the week's: Move (active energy, against the median of your last four weeks or a goal of yours), Cardio points (a minute of moderate activity is one, of vigorous two, 150 a week as the WHO advises: from the sessions, the band's pulse and walking minutes, and Health Connect's steps, counted once) and Steps. The goals change from the rings.
+
 ## 0.4.0-beta.15 — 2026-12-29
 
 - Sleep: a night the band cut in two (getting up for a while) is one night, awake in between, not a night and a nap. Its ends are corrected by the pulse (a band takes someone lying awake and still for light sleep: a pulse well over the night's at an end is someone awake) and by the minutes the app was opened. Times of the night sets them by hand; the band's own times are kept and shown.

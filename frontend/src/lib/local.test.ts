@@ -227,8 +227,8 @@ describe('moving between the phone and a server', () => {
   })
 
   test('the profile: empty fields filled, set ones only when newer', () => {
-    const a = { units: 'metric', birthDate: null, sex: 'm', heightCm: 178, goalWeightKg: null, compositionMethod: 'xiaomi', activityLevel: null, todayCards: null, updatedAt: 2, age: null } as const
-    const b = { units: 'metric', birthDate: '1990-01-01', sex: null, heightCm: 170, goalWeightKg: 75, compositionMethod: 'xiaomi', activityLevel: null, todayCards: null, updatedAt: 3, age: 36 } as const
+    const a = { units: 'metric', birthDate: null, sex: 'm', heightCm: 178, goalWeightKg: null, compositionMethod: 'xiaomi', activityLevel: null, todayCards: null, activityGoals: null, updatedAt: 2, age: null } as const
+    const b = { units: 'metric', birthDate: '1990-01-01', sex: null, heightCm: 170, goalWeightKg: 75, compositionMethod: 'xiaomi', activityLevel: null, todayCards: null, activityGoals: null, updatedAt: 3, age: 36 } as const
     expect(profilePatch(a, b)).toEqual({ sex: 'm' })
     expect(profilePatch({ ...a, updatedAt: 9 }, b)).toEqual({ sex: 'm', heightCm: 178 })
   })

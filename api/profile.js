@@ -5,7 +5,7 @@ import { HttpError, json, readJson } from './http.js'
 import { checkProfilePatch, COMPOSITION_FIELDS, profileView } from '../core/profile.ts'
 import { withComposition } from '../core/composition.ts'
 
-const COLUMNS = { units: 'units', birthDate: 'birth_date', sex: 'sex', heightCm: 'height_cm', goalWeightKg: 'goal_weight_kg', compositionMethod: 'composition_method', activityLevel: 'activity_level', todayCards: 'today_cards' }
+const COLUMNS = { units: 'units', birthDate: 'birth_date', sex: 'sex', heightCm: 'height_cm', goalWeightKg: 'goal_weight_kg', compositionMethod: 'composition_method', activityLevel: 'activity_level', todayCards: 'today_cards', activityGoals: 'activity_goals' }
 
 /** A profiles row as core/profile.ts's fields. */
 export function fieldsOf(row) {
@@ -13,7 +13,7 @@ export function fieldsOf(row) {
   return {
     units: row.units, birthDate: row.birth_date, sex: row.sex, heightCm: row.height_cm, goalWeightKg: row.goal_weight_kg,
     compositionMethod: row.composition_method ?? 'xiaomi', activityLevel: row.activity_level ?? null,
-    todayCards: row.today_cards ? JSON.parse(row.today_cards) : null, updatedAt: row.updated_at,
+    todayCards: row.today_cards ? JSON.parse(row.today_cards) : null, activityGoals: row.activity_goals ? JSON.parse(row.activity_goals) : null, updatedAt: row.updated_at,
   }
 }
 

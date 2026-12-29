@@ -4,6 +4,7 @@ import { ageOn } from './health.ts'
 import { isCompositionMethod, type CompositionMethod } from './body.ts'
 import { isActivityLevel, type ActivityLevel } from './energy.ts'
 import { cleanTodayCards, isTodayCards, type TodayCards } from './today.ts'
+import { isActivityGoals, type ActivityGoals } from './rings.ts'
 
 export interface ProfileFields {
   units: 'metric' | 'imperial'
@@ -17,10 +18,12 @@ export interface ProfileFields {
   activityLevel: ActivityLevel | null
   /** The cards of Today, their order and which are hidden (core/today.ts); null, as they come. */
   todayCards: TodayCards | null
+  /** The goals of Activity's rings (core/rings.ts); null, the usual ones. */
+  activityGoals: ActivityGoals | null
   updatedAt: number
 }
 
-export const BLANK_PROFILE: ProfileFields = { units: 'metric', birthDate: null, sex: null, heightCm: null, goalWeightKg: null, compositionMethod: 'xiaomi', activityLevel: null, todayCards: null, updatedAt: 0 }
+export const BLANK_PROFILE: ProfileFields = { units: 'metric', birthDate: null, sex: null, heightCm: null, goalWeightKg: null, compositionMethod: 'xiaomi', activityLevel: null, todayCards: null, activityGoals: null, updatedAt: 0 }
 
 /** A real YYYY-MM-DD, from 1900 to a year ago. */
 function validDate(v: unknown): boolean {
@@ -39,6 +42,7 @@ const CHECKS: Record<Exclude<keyof ProfileFields, 'updatedAt'>, (v: unknown) => 
   compositionMethod: isCompositionMethod,
   activityLevel: v => v === null || isActivityLevel(v),
   todayCards: v => v === null || isTodayCards(v),
+  activityGoals: v => v === null || isActivityGoals(v),
 }
 
 /** Fields whose change works the composition of past weigh-ins out again (core/composition.ts). */

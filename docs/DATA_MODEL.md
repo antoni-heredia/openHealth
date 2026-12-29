@@ -21,6 +21,9 @@ method, the height, the sex or the date of birth works out again every weigh-in 
 card, shown or not; null is the order they come in. It is the person's, not the device's: the app and the web show the same. A
 card the server does not know is kept as it is, so a newer app loses nothing.
 
+`activity_goals` is the goals of Activity's rings (`core/rings.ts`), as JSON `{ move, points, steps }`: active kcal a day
+(null: the median of the last four weeks), cardio points a week and steps a day; null, the usual ones.
+
 ## measurements
 
 One reading of the body.

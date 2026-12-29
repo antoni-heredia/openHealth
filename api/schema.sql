@@ -99,7 +99,8 @@ CREATE TABLE profiles (
   activity_level TEXT                               -- a day without exercise (core/energy.ts), for the energy estimate
                  CHECK (activity_level IN ('sedentary', 'light', 'active', 'heavy')),
   updated_at     INTEGER NOT NULL,
-  today_cards    TEXT                               -- JSON { order, hidden }: the cards of Today (core/today.ts); null, as they come
+  today_cards    TEXT,                              -- JSON { order, hidden }: the cards of Today (core/today.ts); null, as they come
+  activity_goals TEXT                               -- JSON { move, points, steps }: the goals of Activity's rings (core/rings.ts); null, the usual
 );
 
 -- ---------- Measurements ----------

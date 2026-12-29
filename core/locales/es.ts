@@ -839,4 +839,12 @@ export const es: Record<string, string> = {
   "the app opened": "la app abierta",
   "the pulse": "el pulso",
   "Band": "Pulsera",
+  "Move": "Moverse",
+  "Cardio points": "Puntos cardio",
+  "Goals": "Metas",
+  "kcal a day": "kcal al día",
+  "kcal a day, auto": "kcal al día, auto",
+  "A minute of moderate activity is a point, a minute of vigorous two: 150 a week is what the WHO advises.": "Un minuto de actividad moderada es un punto y uno intensa, dos: 150 a la semana es lo que aconseja la OMS.",
+  "Usual goals": "Metas de siempre",
+  "Week {n} / {goal}": "Semana {n} / {goal}",
 }

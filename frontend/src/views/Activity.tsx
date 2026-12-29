@@ -8,6 +8,7 @@ import { lang, num, t, tn } from '../i18n.ts'
 import { Icon } from '../components/icons.tsx'
 import { Card, Chips, Empty, Row, Screen, Sheet, Spinner, Tile, useData } from '../components/ui.tsx'
 import { DaySteps } from '../components/DaySteps.tsx'
+import { ActivityRings } from '../components/Rings.tsx'
 import { ShareButton } from '../components/ShareSheet.tsx'
 import { TrendChart, type Series } from '../components/TrendChart.tsx'
 import { rangeText, useRange } from './History.tsx'
@@ -156,6 +157,7 @@ export function Activity() {
             : t('They come from the phone app, through Health Connect: openGym, openRunning, your watch and other apps.')} />
       )}
       <div className="column">
+        {!nothing && <ActivityRings />}
         {w && (w.sessions > 0 || w.steps !== null) && (
           <Card className="appear">
             <div className="card-head"><span className="kicker">{t('Last 7 days')}</span></div>
