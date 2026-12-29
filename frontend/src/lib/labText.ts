@@ -2,7 +2,7 @@
 
 import type { LabFlag } from '../../../core/labs.ts'
 
-export const FLAG_NAMES: Record<Exclude<LabFlag, null>, string> = { high: 'High', low: 'Low', out: 'Out of range', text: 'Marked' }
+export const FLAG_NAMES: Record<Exclude<LabFlag, null>, string> = { high: 'High', low: 'Low', text: 'Found' }
 
 export const READ_ERRORS: Record<string, string> = {
   'not-pdf': 'That file is not a PDF.',

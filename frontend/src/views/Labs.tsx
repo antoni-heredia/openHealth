@@ -15,7 +15,7 @@ import { FLAG_NAMES, READ_ERRORS } from '../lib/labText.ts'
 const dayText = (d: string, long = false) => new Date(d + 'T12:00:00').toLocaleDateString(lang, long ? { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' } : { day: 'numeric', month: 'short', year: 'numeric' })
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
-const FLAG_COLORS: Record<Exclude<LabFlag, null>, string> = { high: 'var(--pill-high)', low: 'var(--pill-low)', out: 'var(--pill-high)', text: 'var(--pill-high)' }
+const FLAG_COLORS: Record<Exclude<LabFlag, null>, string> = { high: 'var(--pill-high)', low: 'var(--pill-low)', text: 'var(--pill-high)' }
 
 /** As many decimals as the lab gave (1.025 stays 1,025), three at most. */
 const decimals = (v: number) => Math.min(3, (String(v).split('.')[1] ?? '').length)

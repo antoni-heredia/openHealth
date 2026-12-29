@@ -157,8 +157,8 @@ export const markerName = (key: string, lang: string, printed?: string) =>
 
 // ---------- Out of range ----------
 
-/** out: the lab marked it, on a side we can't tell (a range only in its notes); text: a text result it marked. */
-export type LabFlag = 'low' | 'high' | 'out' | 'text' | null
+/** text: a urine strip result that is not negative or normal ("Positivo", "Indicios", "++"). */
+export type LabFlag = 'low' | 'high' | 'text' | null
 
 /**
  * Markers whose limit is a floor: labs print HDL's as "< 40" (below it is the risk) as often as "> 40"; either way, below
@@ -166,15 +166,22 @@ export type LabFlag = 'low' | 'high' | 'out' | 'text' | null
  */
 export const FLOOR_MARKERS = new Set(['hdl', 'egfr', 'vitamin_d'])
 
-/** Low or high against the lab's range; a text result the lab marked ("Positivo *") is 'text'; within it, null. */
-export function flagOf(r: Pick<LabResult, 'value' | 'refLow' | 'refHigh' | 'marked' | 'text'>): LabFlag {
+/** What a urine strip gives when something is there. */
+const PRESENT = /^(positivo|positive|anormal|indicios|trazas|presente|detectado|\+{1,4})$/i
+
+/**
+ * Low or high against the lab's range; a urine strip result that found something is 'text'; anything else, null. The
+ * lab's own mark (an asterisk, an arrow) flags nothing by itself: labs also mark a positive serology or a value against a
+ * range only in their notes, neither of which is out of range. It is kept (marked) all the same.
+ */
+export function flagOf(r: Pick<LabResult, 'marker' | 'value' | 'refLow' | 'refHigh' | 'text'>): LabFlag {
   if (r.value !== null) {
     if (r.refLow !== null && r.value < r.refLow) return 'low'
     if (r.refHigh !== null && r.value > r.refHigh) return 'high'
-    // Marked by the lab without a range we could read (a range in its notes): which side, by the notes we can't tell
-    return r.marked ? 'out' : null
+    return null
   }
-  return r.marked ? 'text' : null
+  const text = (r.text ?? '').replace(/[*↑↓]/g, '').trim()
+  return r.marker.startsWith('urine_') && PRESENT.test(text) ? 'text' : null
 }
 
 // ---------- Reading a lab's PDF (its text) ----------

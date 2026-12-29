@@ -6,6 +6,8 @@ release's notes say what its betas brought too.
 
 ## Unreleased
 
+- Lab tests: a result is flagged only when it is outside its range, or when a urine strip found something. The lab's own mark (an asterisk) no longer flags a result by itself, as labs also mark a positive serology or a value whose range is only in their notes.
+
 ## 0.4.0-beta.13 — 2026-12-29
 
 - Weight: the change over the range is between the first and the latest weigh-in themselves, not the trend's: 133.6 to 103.6 kg is 30.0 kg lost.

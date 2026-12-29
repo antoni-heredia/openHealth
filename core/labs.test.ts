@@ -86,3 +86,19 @@ test('another layout: the date of the sample, marks before the value, sections i
   const all = JSON.stringify(r)
   for (const s of ['000000000T', 'AN0000000000', 'PERSONA', 'PRUEBA', '1990', 'inventado', 'Inventado', 'MOTIVO', 'Firma']) assert.ok(!all.includes(s), s)
 })
+
+test('the lab mark alone flags nothing', () => {
+  const r = (marker: string, value: number | null, text: string | null, refLow: number | null = null, refHigh: number | null = null) =>
+    ({ marker, value, text, refLow, refHigh, marked: true })
+  // A positive serology, a value with its range only in the notes: marked, not out of range
+  assert.equal(flagOf(r('some_igg', null, 'Positivo *')), null)
+  assert.equal(flagOf(r('some_antibody', 50, null)), null)
+  // Within its range, marked or not
+  assert.equal(flagOf(r('glucose', 92, null, 60, 100)), null)
+  assert.equal(flagOf(r('ldl', 130, null, null, 115)), 'high')
+  // A urine strip that found something, with or without the mark; negative or normal, nothing
+  assert.equal(flagOf(r('urine_protein', null, 'Indicios')), 'text')
+  assert.equal(flagOf(r('urine_blood', null, '* ++')), 'text')
+  assert.equal(flagOf(r('urine_glucose', null, 'Negativo')), null)
+  assert.equal(flagOf(r('urine_sediment', null, 'Normal')), null)
+})
