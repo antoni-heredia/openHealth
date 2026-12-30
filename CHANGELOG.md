@@ -6,6 +6,8 @@ release's notes say what its betas brought too.
 
 ## Unreleased
 
+## 0.4.0-beta.17 — 2026-12-30
+
 - Activity: a run or a walk that Google Fit (or a watch) notices by itself while openRunning, openGym or openSlope is recording it is no longer shown or counted as a second session.
 
 ## 0.4.0-beta.16 — 2026-12-29
