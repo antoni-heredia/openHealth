@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { activitySummary, appRefOf, checkDaily, originName, sessionDecision, shiftDay, type Session } from './sessions.ts'
+import { activitySummary, appRefOf, checkDaily, originName, sessionDecision, shiftDay, withoutCopies, type Session } from './sessions.ts'
 import { dayOf } from './measurements.ts'
 
 test('the session in its own app, from what Health Connect says', () => {
@@ -39,6 +39,22 @@ test('one session however many ways it arrives', () => {
   const og = { ...s, sport: 'strength' as const, appRef: 'opengym:w-1' }
   assert.deepEqual(sessionDecision(og, { sameApp: kept({ source: 'opengym', appRef: 'opengym:w-1' }) }), { action: 'skip', id: 'k' })
   assert.deepEqual(sessionDecision({ ...og, source: 'opengym' }, { sameApp: kept({ appRef: 'opengym:w-1' }) }), { action: 'insert', supersede: 'k' })
+})
+
+test('what another app noticed by itself over one of ours is not another session', () => {
+  const M = 60_000
+  const s = (over: object) => ({ source: 'healthconnect' as const, sport: 'run' as Session['sport'], start: 0, end: 30 * M, appRef: null as string | null, ...over })
+  const ours = s({ appRef: 'openrunning:0b6f1c2e-6d0a-4c7e-9a51-2f3e4d5c6b7a' })
+  const inside = s({ start: 5 * M, end: 26 * M })
+  assert.deepEqual(withoutCopies([inside, ours]), [ours])
+  // Running and walking in turns, taken for a walk
+  assert.deepEqual(withoutCopies([s({ sport: 'walk', start: -5 * M, end: 28 * M }), ours]), [ours])
+  // Mostly outside (the walk home), another sport, typed in by hand, or nobody's: theirs
+  const home = s({ sport: 'walk', start: 25 * M, end: 60 * M }), gym = s({ sport: 'strength' }), typed = s({ source: 'manual' })
+  assert.deepEqual(withoutCopies([home, gym, typed, ours]), [home, gym, typed, ours])
+  assert.deepEqual(withoutCopies([inside, s({})]), [inside, s({})])
+  // A page without ours in it
+  assert.deepEqual(withoutCopies([inside], [ours]), [])
 })
 
 test('a day of steps', () => {

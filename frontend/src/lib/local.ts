@@ -10,7 +10,7 @@ import { withComposition } from '../../../core/composition.ts'
 import type { WeightValue } from '../../../core/measurements.ts'
 import { checkMeasurement, isType, TYPES, type Measurement } from '../../../core/measurements.ts'
 import { summarise } from '../../../core/summary.ts'
-import { activitySummary, checkDaily, checkSession, isSport, sessionDecision, shiftDay, SPORTS, type DailyActivity, type Session } from '../../../core/sessions.ts'
+import { activitySummary, checkDaily, checkSession, isSport, sessionDecision, shiftDay, SPORTS, withoutCopies, type DailyActivity, type Session } from '../../../core/sessions.ts'
 import { dayOf, validZone } from '../../../core/measurements.ts'
 import { bmrOn, energyFor } from '../../../core/energy.ts'
 import { checkLabReport, type LabReport } from '../../../core/labs.ts'
@@ -70,6 +70,9 @@ export function createLocal(kv: Kv) {
 
   const sessionView = ({ deletedAt: _, ...s }: StoredSession): Session => s
   const liveSessions = async () => (await kv.all<StoredSession>('sessions')).filter(s => !s.deletedAt)
+
+  /** As api/sessions.js shown(): without what another app noticed by itself over one of ours. */
+  const shownSessions = async () => withoutCopies(await liveSessions())
 
   /** As api/sessions.js saveMany(): one session however many ways it arrives (core/sessions.ts sessionDecision). */
   async function saveSessions(list: unknown[], now: number, prune: { source: string; from: number; to: number } | null) {
@@ -248,7 +251,7 @@ export function createLocal(kv: Kv) {
       const n = (k: string) => (q.has(k) ? Number(q.get(k)) : null)
       const [from, to, before] = [n('from'), n('to'), n('before')]
       const limit = Math.min(1000, Math.max(1, n('limit') ?? 200))
-      const list = (await liveSessions())
+      const list = (await shownSessions())
         .filter(s => (!sport || s.sport === sport) && (from === null || s.start >= from) && (to === null || s.start <= to) && (before === null || s.start < before))
         .sort((a, b) => b.start - a.start)
       return { sessions: list.slice(0, limit).map(sessionView), more: list.length > limit }
@@ -308,7 +311,7 @@ export function createLocal(kv: Kv) {
       if (!tz) return { days }
       if (!validZone(tz)) throw fail(400, 'invalid', 'tz must be an IANA time zone')
       const weighIns = (await live()).filter(m => m.type === 'weight').map(view)
-      return { days: energyFor(await daysWithBand(from, to), (await liveSessions()).map(sessionView), weighIns, await fields(), tz, Date.now(), { from, to }) }
+      return { days: energyFor(await daysWithBand(from, to), (await shownSessions()).map(sessionView), weighIns, await fields(), tz, Date.now(), { from, to }) }
     },
 
     'GET /api/v1/activity': async (_p, q) => {
@@ -316,7 +319,7 @@ export function createLocal(kv: Kv) {
       if (!validZone(tz)) throw fail(400, 'invalid', 'tz must be an IANA time zone')
       const now = Date.now()
       const today = dayOf(now, tz)
-      const sessions = (await liveSessions()).filter(s => s.start >= now - 9 * DAY).map(sessionView)
+      const sessions = (await shownSessions()).filter(s => s.start >= now - 9 * DAY).map(sessionView)
       const range = { from: shiftDay(today, -7), to: today }
       const stored = await daysWithBand(range.from, range.to)
       const weighIns = (await live()).filter(m => m.type === 'weight').map(view).sort((a, b) => a.at - b.at)

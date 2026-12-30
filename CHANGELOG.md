@@ -6,6 +6,8 @@ release's notes say what its betas brought too.
 
 ## Unreleased
 
+- Activity: a run or a walk that Google Fit (or a watch) notices by itself while openRunning, openGym or openSlope is recording it is no longer shown or counted as a second session.
+
 ## 0.4.0-beta.16 — 2026-12-29
 
 - Activity: three rings, today's and the week's: Move (active energy, against the median of your last four weeks or a goal of yours), Cardio points (a minute of moderate activity is one, of vigorous two, 150 a week as the WHO advises: from the sessions, the band's pulse and walking minutes, and Health Connect's steps, counted once) and Steps. The goals change from the rings.

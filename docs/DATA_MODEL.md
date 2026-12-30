@@ -64,6 +64,10 @@ Health Connect record's `clientRecordId`). The same session arriving twice is ke
 - the same `app_ref`: the app's own link wins over Health Connect's copy, which is marked deleted when the link's arrives;
 - the same app, the same sport, starting within 2 minutes: an app that wrote it twice, skipped.
 
+What another app noticed by itself while one of ours was recording (Google Fit writes its own run over openRunning's) is
+stored but not shown, counted or listed (`withoutCopies`): a Health Connect session without `app_ref`, with half of its time
+or more inside one that has it, of the same sport or both on foot. `GET /api/v1/sessions/{id}` still answers it.
+
 The phone reads Health Connect from the last read on (or everything, the first time and on `Import the whole
 history`); a Health Connect session that started in that stretch and is not there any more was deleted there, and goes
 here too (`prune`). Over each session Health Connect adds up kcal, distance, climb and heart rate from every app (a

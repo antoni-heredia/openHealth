@@ -151,6 +151,24 @@ test('energy: Health Connect\'s total, or basal × the day without exercise + th
   assert.equal(a.week.totalEstimated, true)
 })
 
+test('a run Google Fit noticed by itself over openRunning\'s: kept, not shown or counted, back if ours goes', async () => {
+  const as = t.signedIn('fit')
+  const now = Date.now()
+  const uuid = '0b6f1c2e-6d0a-4c7e-9a51-2f3e4d5c6b7a'
+  await post(as, [
+    hc('fit', { start: now - H * 0.9, end: now - H * 0.6, origin: 'com.google.android.apps.fitness', kcal: 89 }),
+    hc('or', { start: now - H, end: now - H / 2, origin: 'com.toniheredia.openrunning', appRef: `openrunning:${uuid}`, kcal: 115 }),
+  ])
+  assert.deepEqual((await list(as)).map(s => s.sourceRef), ['or'])
+  // Also in a page that leaves ours out
+  assert.deepEqual((await as(`/api/v1/sessions?from=${Math.round(now - H * 0.95)}`)).body.sessions, [])
+  const a = (await as('/api/v1/activity?tz=UTC')).body
+  assert.equal(a.week.sessions, 1)
+  assert.equal(a.week.kcal, 115)
+  await as('/api/v1/sessions/delete', { method: 'POST', body: { ids: [(await list(as))[0].id] } })
+  assert.deepEqual((await list(as)).map(s => s.sourceRef), ['fit'])
+})
+
 test('nobody sees another person\'s sessions', async () => {
   const a = t.signedIn('fede')
   const b = t.signedIn('gala')

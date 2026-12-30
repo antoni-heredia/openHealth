@@ -173,6 +173,25 @@ export function sessionDecision(
   return { action: 'insert', supersede: null }
 }
 
+const ON_FOOT: readonly Sport[] = ['run', 'walk', 'hike']
+const alike = (a: Sport, b: Sport) => a === b || (ON_FOOT.includes(a) && ON_FOOT.includes(b))
+
+/**
+ * The sessions without the ones another app noticed by itself while one of ours was recording: Google Fit writes a run of
+ * its own over openRunning's, shorter and without its name. One of Health Connect's with no app here to go to (no appRef)
+ * is such a copy when half of its time or more is inside one that has it, of the same kind (on foot is one kind: a detected
+ * walk over a run with walking breaks). It stays stored, and shows again if the other one is deleted.
+ * [owned]: where to look for those with an app; the list itself, unless it is only a part (a page, one sport).
+ */
+export function withoutCopies<T extends Pick<Session, 'source' | 'sport' | 'start' | 'end' | 'appRef'>>(
+  list: T[], owned: Pick<Session, 'sport' | 'start' | 'end' | 'appRef'>[] = list,
+): T[] {
+  const ours = owned.filter(o => o.appRef)
+  if (!ours.length) return list
+  return list.filter(s => s.source !== 'healthconnect' || s.appRef || s.end <= s.start || !ours.some(o =>
+    alike(s.sport, o.sport) && Math.min(s.end, o.end) - Math.max(s.start, o.start) >= (s.end - s.start) / 2))
+}
+
 // ---------- Days: steps and active energy ----------
 
 export interface DailyActivity { day: string; steps: number | null; activeKcal: number | null; totalKcal?: number | null; updatedAt?: number }

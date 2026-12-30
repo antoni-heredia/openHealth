@@ -3,7 +3,7 @@
 
 import crypto from 'node:crypto'
 import { HttpError, json, readJson } from './http.js'
-import { activitySummary, checkDaily, checkSession, isSport, shiftDay, sessionDecision, SPORTS } from '../core/sessions.ts'
+import { activitySummary, checkDaily, checkSession, isSport, shiftDay, sessionDecision, SPORTS, withoutCopies } from '../core/sessions.ts'
 import { dayOf, validZone } from '../core/measurements.ts'
 import { bmrOn, energyFor } from '../core/energy.ts'
 import { stepsOfDays, withBandSteps } from '../core/curves.ts'
@@ -34,6 +34,8 @@ export function createSessions({ db, auth, profile }) {
     days: db.prepare('SELECT * FROM daily_activity WHERE user_id = ? AND day BETWEEN ? AND ? ORDER BY day'),
     // What a band counted through the day, and what Health Connect did
     counted: db.prepare("SELECT metric, day, tz, sum, points FROM curves WHERE user_id = ? AND metric IN ('steps', 'steps_hc') AND day BETWEEN ? AND ?"),
+    // Those with an app of their own that overlap a stretch: what a copy is told by
+    owned: db.prepare('SELECT * FROM sessions WHERE user_id = ? AND deleted_at IS NULL AND app_ref IS NOT NULL AND start_at <= ? AND end_at >= ?'),
     recent: db.prepare('SELECT * FROM sessions WHERE user_id = ? AND deleted_at IS NULL AND start_at >= ? ORDER BY start_at'),
   }
 
@@ -46,6 +48,13 @@ export function createSessions({ db, auth, profile }) {
   const weighIns = userId => q.weighIns.all(userId).map(r => ({ type: r.type, at: r.at, value: JSON.parse(r.value) }))
   /** The stored days with the band's steps, stretch by stretch (core/curves.ts stepsOfDays). */
   const daysOf = (userId, from, to) => withBandSteps(q.days.all(userId, from, to).map(dayView), stepsOfDays(q.counted.all(userId, from, to), c => JSON.parse(c.points)))
+  /** Rows as sessions, without what another app noticed by itself over one of ours (core/sessions.ts withoutCopies). */
+  function shown(userId, rows) {
+    if (!rows.length) return []
+    const to = rows.reduce((m, r) => Math.max(m, r.end_at), 0)
+    const from = rows.reduce((m, r) => Math.min(m, r.start_at), Infinity)
+    return withoutCopies(rows.map(view), q.owned.all(userId, to, from).map(view))
+  }
   const kept = r => r && { ...view(r), deletedAt: r.deleted_at }
 
   /** One checked session: inserted, updated, or left (core/sessions.ts sessionDecision). Answers [row, created]. */
@@ -116,7 +125,7 @@ export function createSessions({ db, auth, profile }) {
           ${from !== null ? 'AND start_at >= ?' : ''} ${to !== null ? 'AND start_at <= ?' : ''} ${before !== null ? 'AND start_at < ?' : ''}
           ORDER BY start_at DESC LIMIT ?`)
         .all(user.id, ...[sport, from, to, before].filter(v => v !== null), limit + 1)
-      json(res, 200, { sessions: rows.slice(0, limit).map(view), more: rows.length > limit })
+      json(res, 200, { sessions: shown(user.id, rows.slice(0, limit)), more: rows.length > limit })
     },
 
     // { sessions: [...], prune?: { source: 'healthconnect', from, to } }: up to 500 at once
@@ -193,7 +202,7 @@ export function createSessions({ db, auth, profile }) {
       if (!tz) return json(res, 200, { days: q.days.all(user.id, from, to).map(dayView) })
       if (!validZone(tz)) throw new HttpError(400, 'invalid', 'tz must be an IANA time zone')
       const span = [Date.parse(from + 'T00:00:00Z') - DAY, Math.min(Date.parse(to + 'T23:59:59Z') + DAY, 8.64e15)]
-      const sessions = q.inRange.all(user.id, ...span).map(view)
+      const sessions = shown(user.id, q.inRange.all(user.id, ...span))
       json(res, 200, { days: energyFor(daysOf(user.id, from, to), sessions, weighIns(user.id), profile.fields(user.id), tz, Date.now(), { from, to }) })
     },
 
@@ -204,7 +213,7 @@ export function createSessions({ db, auth, profile }) {
       if (!validZone(tz)) throw new HttpError(400, 'invalid', 'tz must be an IANA time zone')
       const now = Date.now()
       const today = dayOf(now, tz)
-      const sessions = q.recent.all(user.id, now - 9 * DAY).map(view)
+      const sessions = shown(user.id, q.recent.all(user.id, now - 9 * DAY))
       const p = profile.fields(user.id)
       const w = weighIns(user.id)
       const range = { from: shiftDay(today, -7), to: today }
