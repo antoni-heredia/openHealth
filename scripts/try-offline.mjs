@@ -254,6 +254,7 @@ await step('phone: deleted and undone without the server, and a note, as they en
   await p.shot('phone-deleted')
   await p.go('/weight')
   assert.equal(await row(p.page, '70,2').count(), 0)
+  await bar(p.page).waitFor()
   await row(p.page, '70,0').click()
   await p.page.getByRole('dialog').getByLabel('Nota').fill('En ayunas')
   await p.page.getByRole('dialog').getByRole('button', { name: 'Hecho' }).click()
