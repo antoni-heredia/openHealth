@@ -152,5 +152,5 @@ export function createMeasurements({ db, auth, profile }) {
       json(res, 200, summarise(rows, profile.fields(user.id), now))
     },
   }
-  return { routes, saveMany }
+  return { routes, saveMany, view }
 }

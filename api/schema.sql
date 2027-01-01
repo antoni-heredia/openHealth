@@ -1,4 +1,4 @@
--- openHealth database, schema version 8 (api/migrations/ brings older databases here).
+-- openHealth database, schema version 12 (api/migrations/ brings older databases here).
 --
 -- SQLite through node:sqlite (Node 24). api/db.js applies this file to an empty database; every later change is a
 -- numbered migration in api/migrations/ and bumps PRAGMA user_version. docs/DATA_MODEL.md explains each table.
@@ -244,6 +244,7 @@ CREATE TABLE curves (
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (user_id, metric, day, device)
 ) WITHOUT ROWID;
+CREATE INDEX curves_changed ON curves (user_id, updated_at); -- GET /api/v1/sync: each one's version, without reading its points
 
 -- A stretch of sleep (core/sleep.ts): the night, or a nap, and its stages as the band estimates them.
 CREATE TABLE sleeps (
@@ -262,6 +263,16 @@ CREATE TABLE sleeps (
   deleted_at INTEGER                              -- tombstone: reading the band again does not bring it back
 );
 CREATE INDEX sleeps_user ON sleeps (user_id, day);
+
+-- What was deleted for good without a tombstone of its own (a band forgotten with its data, a stretch of sleep that went
+-- into another): a device that still holds it learns it went (GET /api/v1/sync) instead of sending it again.
+CREATE TABLE dropped (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind    TEXT NOT NULL CHECK (kind IN ('curves', 'sleeps')),
+  key     TEXT NOT NULL,                          -- a curve's metric|day|device, a sleep's id
+  at      INTEGER NOT NULL,
+  PRIMARY KEY (user_id, kind, key)
+) WITHOUT ROWID;
 
 -- ---------- Links to the sister apps ----------
 

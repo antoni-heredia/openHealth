@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { bestCurves, byDay, checkCurve, curveStats, mergeDay, stepsOfDays, stepsTogether, withBandSteps, type Point } from './curves.ts'
+import { bestCurves, byDay, checkCurve, curveStats, mergeDay, pointsTag, stepsOfDays, stepsTogether, withBandSteps, type Point } from './curves.ts'
 
 const min = (iso: string) => Date.parse(iso) / 60_000
 const NOW = Date.parse('2027-01-20T12:00:00Z')
@@ -92,4 +92,10 @@ test('steps through the day: of each stretch, the higher of the band and Health 
   const days = stepsOfDays([curve('steps', '2027-01-01', byHour.points), curve('steps', '2027-01-01', [[at(8), 5]]), curve('steps_hc', '2027-01-01', phone.points),
     curve('steps', '2027-01-02', [[at(32), 40]]), curve('steps_hc', '2027-01-03', [[at(56), 60]])], c => c.points)
   assert.deepEqual(days, [{ day: '2027-01-01', steps: 3800 }, { day: '2027-01-02', steps: 40 }, { day: '2027-01-03', steps: 60 }])
+})
+
+test('the tag of some points is the same only for the same points', () => {
+  const points: Point[] = [[29_700_000, 60], [29_700_005, 61.5]]
+  assert.equal(pointsTag(points), pointsTag(structuredClone(points)))
+  for (const other of [[], [[29_700_000, 60]], [[29_700_000, 61.5], [29_700_005, 60]], [[29_700_001, 60], [29_700_005, 61.5]]] as Point[][]) assert.notEqual(pointsTag(other), pointsTag(points))
 })

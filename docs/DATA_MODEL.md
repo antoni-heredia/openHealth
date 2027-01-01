@@ -1,7 +1,7 @@
 # Data model
 
 SQLite through `node:sqlite`, one file: `data/openhealth.db`. The schema is [api/schema.sql](../api/schema.sql);
-`PRAGMA user_version` is its version (8), and each later change is a numbered file in `api/migrations/`.
+`PRAGMA user_version` is its version (12), and each later change is a numbered file in `api/migrations/`.
 
 Times are UTC epoch milliseconds. Weights in kilograms, pressures in mmHg, heights in centimetres.
 
@@ -120,6 +120,14 @@ reading the band again (`sleepDecision`). Forgetting a band with its data delete
 worked out from these rows each time: stretches near each other joined (`parts`), its ends corrected by the pulse and the
 app's open minutes, or set by the person's own times (`band` is what the band said, `fixed` what moved it); see
 [HEALTH.md](HEALTH.md#sleep).
+
+## dropped
+
+What was deleted for good without a tombstone of its own: `kind` (`curves`, `sleeps`), `key` (a curve's `metric|day|device`, a
+sleep's id) and `at`. Written when a band is forgotten with its data and when a stretch of sleep goes into another one. A
+device that keeps its own copy of the account ([ARCHITECTURE.md](ARCHITECTURE.md#without-the-server)) learns from it that
+they went, instead of taking them for lost and sending them again. A sleep with one of these ids is not taken back; a curve is
+when a band is read anew, and then its mark goes.
 
 ## links
 

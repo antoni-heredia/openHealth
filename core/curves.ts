@@ -109,6 +109,25 @@ export function mergeDay(old: { tz: string; points: Point[] } | null, next: { tz
   return { tz: old.tz, points: [...all].sort((a, b) => a[0] - b[0]) }
 }
 
+/** What tells a curve from the rest of a person's: its metric, its day and its device (whose name may hold anything). */
+export const curveKey = (c: { metric: string; day: string; device: string }) => `${c.metric}|${c.day}|${c.device}`
+
+/**
+ * A short text that is the same only for the same points (cyrb53): with it a device knows whether those it keeps are still
+ * the server's, without reading them again (GET /api/v1/sync).
+ */
+export function pointsTag(points: Point[]): string {
+  const s = JSON.stringify(points)
+  let a = 0xdeadbeef, b = 0x41c6ce57
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i)
+    a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677)
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909)
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909)
+  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36)
+}
+
 export function curveStats(points: Point[]): CurveStats {
   let min = Infinity; let max = -Infinity; let sum = 0
   for (const [, v] of points) { if (v < min) min = v; if (v > max) max = v; sum += v }

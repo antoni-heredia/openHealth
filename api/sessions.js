@@ -221,5 +221,5 @@ export function createSessions({ db, auth, profile }) {
       json(res, 200, activitySummary(sessions, days, today, (at, z) => dayOf(at, z || tz), { bmr: bmrOn(now, w, p), activityLevel: p.activityLevel }))
     },
   }
-  return { routes, saveMany, view }
+  return { routes, saveMany, view, dayView }
 }

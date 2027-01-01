@@ -102,5 +102,5 @@ export function createEcg({ db, auth, config }) {
       json(res, 200, { restored: db.tx(() => list.filter(id => q.restore.run(now, id, user.id).changes)).length })
     },
   }
-  return { routes }
+  return { routes, view }
 }

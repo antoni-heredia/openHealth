@@ -967,6 +967,39 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Summary' }
 
+  /api/v1/sync:
+    get:
+      operationId: getSync
+      tags: [profile]
+      summary: What a device needs to keep its own copy of the account (docs/ARCHITECTURE.md#without-the-server)
+      parameters:
+        - { name: since, in: query, description: The `at` of the answer before; without it everything comes, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: rev, in: query, description: The `rev` of the answer before; when nothing changed the answer is only `same`, schema: { type: string } }
+      responses:
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200':
+          description: >-
+            Your own account. What was deleted is in `changed` too, with its `deletedAt`. The points of the curves and the
+            samples of the ECG strips are left out (GET /api/v1/curves and GET /api/v1/ecg/{id} give them)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [at, rev]
+                properties:
+                  at: { type: integer, description: "The server's clock, epoch ms" }
+                  rev: { type: string, description: Changes when anything in the account does }
+                  same: { type: boolean, description: Nothing changed since `rev`; the rest is left out }
+                  profile: { $ref: '#/components/schemas/Profile' }
+                  measurements: { $ref: '#/components/schemas/SyncKind' }
+                  sessions: { $ref: '#/components/schemas/SyncKind' }
+                  labs: { $ref: '#/components/schemas/SyncKind' }
+                  ecg: { $ref: '#/components/schemas/SyncKind' }
+                  sleeps: { $ref: '#/components/schemas/SyncKind' }
+                  daily: { $ref: '#/components/schemas/SyncKind' }
+                  curves: { $ref: '#/components/schemas/SyncKind' }
+
   /api/v1/vitals:
     get:
       operationId: getVitals
@@ -1159,7 +1192,12 @@ paths:
       requestBody:
         content:
           application/json:
-            schema: { type: object, required: [device], properties: { device: { type: string } } }
+            schema:
+              type: object
+              required: [device]
+              properties:
+                device: { type: string }
+                before: { type: integer, description: "Only what was here by then (epoch ms); without it, everything" }
       responses:
         '400': { $ref: '#/components/responses/Invalid' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -1774,6 +1812,13 @@ components:
           schema: { $ref: '#/components/schemas/Error' }
 
   schemas:
+    SyncKind:
+      description: One kind of thing of the account, in GET /api/v1/sync
+      type: object
+      properties:
+        versions: { type: object, additionalProperties: { type: integer }, description: "The `updatedAt` of each one there is, deleted or not, by its id (a day: its date; a curve: metric|day|device)" }
+        dropped: { type: object, additionalProperties: { type: integer }, description: "Sleeps and curves: those gone for good, and when" }
+        changed: { type: array, items: { type: object }, description: "Those saved or deleted since `since`, whole. A curve may have a `tag`, core/curves.ts pointsTag of its points" }
     Error:
       type: object
       required: [error, code]
@@ -2029,6 +2074,7 @@ components:
         created: { type: integer }
         updated: { type: integer }
         existing: { type: integer }
+        ids: { type: array, items: { type: [string, 'null'] }, description: "The id each one sent has here, in order: its own, the one it went into (maybe a deleted one), or null when it is not taken" }
 
     EcgInput:
       type: object

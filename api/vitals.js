@@ -4,7 +4,7 @@
 
 import crypto from 'node:crypto'
 import { HttpError, json, readJson } from './http.js'
-import { bestCurves, byDay, checkCurve, curveStats, mergeDay } from '../core/curves.ts'
+import { bestCurves, byDay, checkCurve, curveKey, curveStats, mergeDay } from '../core/curves.ts'
 import { checkOwn, checkSleep, dayBefore, evidenceOf, nights, sleepDecision } from '../core/sleep.ts'
 import { vitals } from '../core/vitals.ts'
 
@@ -20,14 +20,18 @@ export function createVitals({ db, auth }) {
       max = excluded.max, avg = excluded.avg, sum = excluded.sum, updated_at = excluded.updated_at`),
     curves: db.prepare(`SELECT ${STATS} FROM curves WHERE user_id = ? AND (? IS NULL OR metric = ?) AND day BETWEEN ? AND ? ORDER BY day, metric, device`),
     lastDays: db.prepare(`SELECT ${STATS} FROM curves c WHERE user_id = ? AND day = (SELECT MAX(day) FROM curves WHERE user_id = c.user_id AND metric = c.metric)`),
-    dropCurves: db.prepare('DELETE FROM curves WHERE user_id = ? AND device = ?'),
+    dropCurves: db.prepare('DELETE FROM curves WHERE user_id = ? AND device = ? AND updated_at <= ? RETURNING metric, day, device'),
     sleepById: db.prepare('SELECT * FROM sleeps WHERE id = ?'),
     overlapping: db.prepare('SELECT * FROM sleeps WHERE user_id = ? AND device = ? AND start_at < ? AND end_at > ?'),
     putSleep: db.prepare(`INSERT INTO sleeps (id, user_id, day, start_at, end_at, tz, stages, device, own_start, own_end, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
     updateSleep: db.prepare('UPDATE sleeps SET day = ?, start_at = ?, end_at = ?, tz = ?, stages = ?, updated_at = ? WHERE id = ?'),
     ownTimes: db.prepare('UPDATE sleeps SET own_start = ?, own_end = ?, updated_at = ? WHERE id = ? AND user_id = ? AND deleted_at IS NULL'),
     dropSleep: db.prepare('DELETE FROM sleeps WHERE id = ?'),
-    dropSleeps: db.prepare('DELETE FROM sleeps WHERE user_id = ? AND device = ?'),
+    dropSleeps: db.prepare('DELETE FROM sleeps WHERE user_id = ? AND device = ? AND updated_at <= ? RETURNING id'),
+    // What went for good: other devices are told (api/sync.js), and do not bring it back
+    markDropped: db.prepare('INSERT INTO dropped (user_id, kind, key, at) VALUES (?, ?, ?, ?) ON CONFLICT (user_id, kind, key) DO UPDATE SET at = excluded.at'),
+    isDropped: db.prepare('SELECT 1 FROM dropped WHERE user_id = ? AND kind = ? AND key = ?'),
+    undrop: db.prepare('DELETE FROM dropped WHERE user_id = ? AND kind = ? AND key = ?'),
     sleeps: db.prepare('SELECT * FROM sleeps WHERE user_id = ? AND deleted_at IS NULL AND day BETWEEN ? AND ? ORDER BY start_at'),
     lastSleep: db.prepare('SELECT MAX(day) AS day FROM sleeps WHERE user_id = ? AND deleted_at IS NULL'),
     evidence: db.prepare("SELECT metric, device, points, updated_at FROM curves WHERE user_id = ? AND metric IN ('hr', 'awake') AND day BETWEEN ? AND ?"),
@@ -55,26 +59,29 @@ export function createVitals({ db, auth }) {
     return [from, to]
   }
 
-  /** One checked sleep (core/sleep.ts sleepDecision). Answers 'created', 'updated' or 'existing'. */
+  /** One checked sleep (core/sleep.ts sleepDecision). Answers ['created' | 'updated' | 'existing', the id it has here, or null]. */
   function saveSleep(userId, s, now) {
     if (s.id) {
       const same = q.sleepById.get(s.id)
       if (same) {
         if (same.user_id !== userId) throw new HttpError(409, 'id-taken', 'that id belongs to another sleep')
-        return 'existing'
+        return ['existing', s.id]
       }
+      // It went into another one, or with its band: the device that still has it does not bring it back
+      if (q.isDropped.get(userId, 'sleeps', s.id)) return ['existing', null]
     }
     const d = sleepDecision(s, q.overlapping.all(userId, s.device, s.end, s.start).map(r => ({ id: r.id, start: r.start_at, end: r.end_at, deletedAt: r.deleted_at })))
-    if (d.action === 'skip') return 'existing'
+    if (d.action === 'skip') return ['existing', d.id]
     if (d.action === 'insert') {
-      q.putSleep.run(s.id ?? crypto.randomUUID(), userId, s.day, s.start, s.end, s.tz, JSON.stringify(s.stages), s.device, s.own?.start ?? null, s.own?.end ?? null, now, now)
-      return 'created'
+      const id = s.id ?? crypto.randomUUID()
+      q.putSleep.run(id, userId, s.day, s.start, s.end, s.tz, JSON.stringify(s.stages), s.device, s.own?.start ?? null, s.own?.end ?? null, now, now)
+      return ['created', id]
     }
-    for (const id of d.drop) q.dropSleep.run(id)
+    for (const id of d.drop) { q.dropSleep.run(id); q.markDropped.run(userId, 'sleeps', id, now) }
     const r = q.sleepById.get(d.id)
-    if (!d.drop.length && r.start_at === s.start && r.end_at === s.end && r.stages === JSON.stringify(s.stages)) return 'existing'
+    if (!d.drop.length && r.start_at === s.start && r.end_at === s.end && r.stages === JSON.stringify(s.stages)) return ['existing', d.id]
     q.updateSleep.run(s.day, s.start, s.end, s.tz, JSON.stringify(s.stages), now, d.id)
-    return 'updated'
+    return ['updated', d.id]
   }
 
   const routes = {
@@ -100,6 +107,7 @@ export function createVitals({ db, auth }) {
             if (old?.points === text) continue
             const s = curveStats(m.points)
             q.putCurve.run(user.id, c.metric, day, c.device, m.tz, text, s.n, s.min, s.max, s.avg, s.sum, now)
+            if (!old) q.undrop.run(user.id, 'curves', curveKey({ metric: c.metric, day, device: c.device }))
             days++
           }
         }
@@ -118,7 +126,8 @@ export function createVitals({ db, auth }) {
       json(res, 200, { curves: url.searchParams.get('points') === '0' ? curves : curves.map(c => withPoints(user.id, c)) })
     },
 
-    // { sleeps: [{ start, end, tz, device, stages: [[minutes, stage], …] }] }: the same night again replaces itself
+    // { sleeps: [{ start, end, tz, device, stages: [[minutes, stage], …] }] }: the same night again replaces itself. Answers,
+    // beside the counts, the id each one has here, in order: its own, the one it went into, or null when it is not taken
     'POST /api/v1/sleeps': async (req, res) => {
       const user = auth.requireUser(req)
       const body = await readJson(req, 2 * 1024 * 1024)
@@ -130,8 +139,8 @@ export function createVitals({ db, auth }) {
         return r.s
       })
       const out = db.tx(() => list.map(s => saveSleep(user.id, s, now)))
-      const count = what => out.filter(x => x === what).length
-      json(res, count('created') ? 201 : 200, { created: count('created'), updated: count('updated'), existing: count('existing') })
+      const count = what => out.filter(([x]) => x === what).length
+      json(res, count('created') ? 201 : 200, { created: count('created'), updated: count('updated'), existing: count('existing'), ids: out.map(([, id]) => id) })
     },
 
     // ?from=YYYY-MM-DD&to=YYYY-MM-DD: the days (the one woken up in) with their sleeps, oldest first, from the device worn.
@@ -177,13 +186,22 @@ export function createVitals({ db, auth }) {
       json(res, 200, vitals(night, curves))
     },
 
-    // { device }: everything a band gave, for good (forgetting it, with its data)
+    // { device, before? }: everything a band gave, for good (forgetting it, with its data). With before (ms), only what was
+    // here by then: a phone says it when it comes back, and another one may have read the band meanwhile
     'POST /api/v1/bands/delete': async (req, res) => {
       const user = auth.requireUser(req)
-      const { device } = await readJson(req)
+      const { device, before } = await readJson(req)
       if (typeof device !== 'string' || !device) throw new HttpError(400, 'invalid', 'device is the name of a band')
-      json(res, 200, db.tx(() => ({ curves: Number(q.dropCurves.run(user.id, device).changes), sleeps: Number(q.dropSleeps.run(user.id, device).changes) })))
+      if (before !== undefined && !Number.isFinite(before)) throw new HttpError(400, 'invalid', 'before is a time in milliseconds', { field: 'before' })
+      const now = Date.now()
+      json(res, 200, db.tx(() => {
+        const curves = q.dropCurves.all(user.id, device, before ?? Number.MAX_SAFE_INTEGER)
+        const sleeps = q.dropSleeps.all(user.id, device, before ?? Number.MAX_SAFE_INTEGER)
+        for (const c of curves) q.markDropped.run(user.id, 'curves', curveKey(c), now)
+        for (const x of sleeps) q.markDropped.run(user.id, 'sleeps', x.id, now)
+        return { curves: curves.length, sleeps: sleeps.length }
+      }))
     },
   }
-  return { routes }
+  return { routes, curveView, sleepView }
 }

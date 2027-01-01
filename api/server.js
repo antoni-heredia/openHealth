@@ -16,6 +16,7 @@ import { createEcg } from './ecg.js'
 import { createVitals } from './vitals.js'
 import { createLinks } from './links.js'
 import { createImports } from './imports.js'
+import { createSync } from './sync.js'
 import { createRecovery } from './recovery.js'
 import { createAdmin } from './admin.js'
 import { createPasskeys } from './passkeys.js'
@@ -37,6 +38,7 @@ export function createApp(config = loadConfig(), { db = openDb(config.dataDir), 
   const ecg = createEcg({ db, auth, config })
   const vitals = createVitals({ db, auth })
   const imports = createImports({ db, auth })
+  const sync = createSync({ db, auth, measurements, sessions, labs, ecg, vitals })
   const links = createLinks({ db, auth, measurements, ...(fetch ? { fetch } : {}) })
 
   const routes = {
@@ -55,6 +57,7 @@ export function createApp(config = loadConfig(), { db = openDb(config.dataDir), 
     ...vitals.routes,
     ...links.routes,
     ...imports.routes,
+    ...sync.routes,
   }
   const match = router(routes)
 

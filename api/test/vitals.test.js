@@ -73,8 +73,9 @@ test('nights: read half way and then whole, deleted and not brought back, the la
   let r = await post(s('2026-12-14T22:30:00Z', '2026-12-15T04:00:00Z'))
   assert.equal(r.status, 201)
   const whole = s('2026-12-14T22:30:00Z', '2026-12-15T06:00:00Z')
-  assert.deepEqual((await post(whole)).body, { created: 0, updated: 1, existing: 0 })
-  assert.deepEqual((await post(whole)).body, { created: 0, updated: 0, existing: 1 })
+  const counts = async s => { const { ids, ...n } = (await post(s)).body; assert.equal(ids.length, 1); return n }
+  assert.deepEqual(await counts(whole), { created: 0, updated: 1, existing: 0 })
+  assert.deepEqual(await counts(whole), { created: 0, updated: 0, existing: 1 })
   await post(s('2026-12-15T22:30:00Z', '2026-12-16T06:30:00Z'))
   const { nights } = (await as('/api/v1/sleeps?from=2026-12-15')).body
   assert.deepEqual(nights.map(n => [n.day, n.sleeps.length, n.total.inBed, n.total.asleep]), [['2026-12-15', 1, 450, 120], ['2026-12-16', 1, 480, 120]])
