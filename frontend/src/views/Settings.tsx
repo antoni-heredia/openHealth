@@ -498,7 +498,8 @@ function Invites() {
     try { await navigator.clipboard.writeText(r.code); say(t('Copied: {code}', { code: r.code })) } catch { say(r.code) }
   }
   const open = list.data?.invites.filter(i => !i.usedAt && (!i.expiresAt || i.expiresAt > Date.now())) ?? []
-  if (list.error && !list.data) return <NeedsServer error={list.error} />
+  // People, beside it, already says why
+  if (list.error && !list.data) return null
   return (
     <Group title={t('Invites')} foot={t('Someone needs a code to create an account here. Each works once, for 14 days.')}>
       {open.map(i => (
