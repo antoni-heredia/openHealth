@@ -362,7 +362,7 @@ async function update() {
     await o.page.getByText('65,5').first().waitFor()
     await o.close()
   })
-  await step('update: with the server down and the published version just before, it opens with what it had', async () => {
+  await step('update: with the server down and the published version just before, it opens with what it had, and its queue goes up', async () => {
     const token = await another('abre')
     await ask(token, '/api/v1/measurements', reading(77.7))
     files = OLD_APP
@@ -370,6 +370,11 @@ async function update() {
     await o.go('/')
     await o.page.getByText('77,7').first().waitFor()
     await server('down')
+    // Still open when the server went: that version keeps what the scale says in a queue of its own
+    o.world.scale = weighing(76)
+    await o.page.getByRole('button', { name: 'Nueva medida' }).first().click()
+    await o.page.getByRole('dialog').getByRole('button', { name: 'Báscula' }).click()
+    await o.page.getByRole('dialog').getByText('Guardado en el móvil').waitFor()
     files = APP
     await o.go('/')
     await o.page.getByText('77,7').first().waitFor()
@@ -378,7 +383,7 @@ async function update() {
     await o.go('/')
     await server('up')
     await bar(o.page).getByRole('button').click()
-    await has(token, [77.7, 77.1])
+    await has(token, [77.7, 77.1, 76])
     await o.close()
   })
 }
