@@ -12,10 +12,12 @@ dir="$(mktemp -d)"; trap 'rm -rf "${dir:?}"' EXIT
 printf %s "$ANDROID_KEYSTORE" | base64 -d > "$dir/release.jks"
 "$tools/apksigner" sign --ks "$dir/release.jks" --ks-key-alias openhealth --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
   --v2-signing-enabled true --v3-signing-enabled false --v4-signing-enabled false --out "$dir/signed.apk" "$in"
-got="$("$tools/apksigner" verify --print-certs "$dir/signed.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+"$tools/apksigner" verify --print-certs "$dir/signed.apk" > "$dir/certs"
+# Each version of apksigner words the line its own way; whoever signed is one, whatever the schemes
+got="$(grep -oiE 'certificate SHA-256 digest: [0-9a-f]{64}' "$dir/certs" | grep -oE '[0-9a-f]{64}$' | sort -u || true)"
 # Gradle leaves it aligned, and signing must not undo it: Android refuses a misaligned one
 "$tools/zipalign" -c -p 4 "$dir/signed.apk" || { echo "sign-apk: misaligned" >&2; exit 1; }
-[ -n "$got" ] || { echo "sign-apk: the signature does not verify" >&2; exit 1; }
+[[ $got =~ ^[0-9a-f]{64}$ ]] || { echo "sign-apk: not one signer:" >&2; cat "$dir/certs" >&2; exit 1; }
 # Another key would leave every phone unable to update
 if [ -n "$want" ] && [ "$got" != "$want" ]; then echo "sign-apk: signed with $got, and phones only take $want" >&2; exit 1; fi
 install -m 644 "$dir/signed.apk" "$out"
