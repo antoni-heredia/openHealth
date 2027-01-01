@@ -9,7 +9,7 @@ import { goBack, linkTo, navigate } from '../router.ts'
 import { Icon } from '../components/icons.tsx'
 import { Card, Empty, Group, Row, Screen, Sheet, Spinner, useData } from '../components/ui.tsx'
 import { TrendChart } from '../components/TrendChart.tsx'
-import { orNeedsServer } from '../components/SyncBar.tsx'
+import { NeedsServer, orNeedsServer } from '../components/SyncBar.tsx'
 import { flagOf, markerName, markerOf, type LabFlag } from '../../../core/labs.ts'
 import { FLAG_NAMES, READ_ERRORS } from '../lib/labText.ts'
 
@@ -161,7 +161,7 @@ export function LabMarker({ marker }: { marker: string }) {
   ] : []
   return (
     <Screen title={title} back={() => goBack('/labs')}>
-      {!data.data && <Spinner />}
+      {!data.data && (data.error ? <NeedsServer error={data.error} /> : <Spinner />)}
       {numeric.length > 1 && (
         <Card>
           <TrendChart height={200} unit={last?.unit ?? ''} refs={refs}

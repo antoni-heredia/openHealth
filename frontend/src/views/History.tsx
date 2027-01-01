@@ -8,6 +8,7 @@ import { goBack, linkTo } from '../router.ts'
 import { lang, num, t, tn } from '../i18n.ts'
 import { Icon } from '../components/icons.tsx'
 import { Card, Chips, Empty, Group, Row, Screen, Spinner, Tile, useData } from '../components/ui.tsx'
+import { NeedsServer } from '../components/SyncBar.tsx'
 import { TrendChart, type Series } from '../components/TrendChart.tsx'
 import { ageOn, bpAverage, bpCategory, fatRanges, HOME_LIMIT, trendDays } from '../../../core/health.ts'
 import type { BpValue, WeightValue } from '../../../core/measurements.ts'
@@ -270,7 +271,7 @@ export function Weight() {
   return (
     <Screen title={t('Weight')} back={() => goBack('/health')}>
       {R.chips}
-      {!data.data && <Spinner />}
+      {!data.data && (data.error ? <NeedsServer error={data.error} /> : <Spinner />)}
       {data.data && !list.length && <Empty icon={<Icon.scale />} title={t('No weigh-ins here')} text={t('Type one in with +, or wait for the scale once the phone app reads it.')} />}
       {last && first && (
         <>
@@ -347,7 +348,7 @@ export function Pressure() {
   return (
     <Screen title={t('Blood pressure')} back={() => goBack('/health')}>
       {R.chips}
-      {!data.data && <Spinner />}
+      {!data.data && (data.error ? <NeedsServer error={data.error} /> : <Spinner />)}
       {data.data && !list.length && <Empty icon={<Icon.pressure />} title={t('No readings here')} text={t('Type one in with +, or wait for the monitor once the phone app reads it.')} />}
       {list.length > 0 && (
         <>
