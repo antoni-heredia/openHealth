@@ -101,6 +101,7 @@ test('a band forgotten a while ago, said now: what another device read of it sin
   await post(as, 'curves', { curves: [hr([[M + 1440, 60]])] }, 'PUT')
   assert.deepEqual((await post(as, 'bands/delete', { device: 'band', before: then })).body, { curves: 1, sleeps: 1 })
   assert.deepEqual((await as('/api/v1/curves')).body.curves.map(c => c.day), ['2026-12-11'])
+  assert.deepEqual((await as('/api/v1/sync')).body.curves.dropped, { 'hr|2026-12-10|band': then })
   assert.equal((await post(as, 'bands/delete', { device: 'band', before: 'then' })).status, 400)
 })
 

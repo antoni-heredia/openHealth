@@ -3,7 +3,9 @@
 // run again after a failure: readings keep their ids, so nothing is copied twice.
 
 import { ApiError, type Api, type Measurement, type Profile, type Session } from '../endpoints.ts'
-import { PROFILE_KEYS } from '../../../core/profile.ts'
+import { BLANK_PROFILE, PROFILE_KEYS } from '../../../core/profile.ts'
+import type { Local } from './local.ts'
+import type { Replica } from './replica.ts'
 
 export interface CopyProgress { done: number; total: number }
 
@@ -27,14 +29,17 @@ async function allSessions(api: Api): Promise<Session[]> {
   }
 }
 
-/** The profile: a field set on one side and empty on the other goes across; one set on both, only when [from] is newer. */
+/**
+ * The profile: a field set on one side and empty on the other goes across; one set on both, only when [from] is newer.
+ * What a new profile comes with (units, compositionMethod) is nobody's choice, and never takes the place of one.
+ */
 export function profilePatch(from: Profile, to: Profile): Partial<Profile> {
   const newer = (from.updatedAt ?? 0) > (to.updatedAt ?? 0)
   const patch: Record<string, unknown> = {}
   for (const k of PROFILE_KEYS) {
     const a = from[k]
     const b = to[k]
-    if (a === null || a === undefined || JSON.stringify(a) === JSON.stringify(b)) continue
+    if (a === null || a === undefined || a === BLANK_PROFILE[k] || JSON.stringify(a) === JSON.stringify(b)) continue
     if (b === null || b === undefined || newer) patch[k] = a
   }
   return patch as Partial<Profile>
@@ -102,7 +107,23 @@ export async function copyAll(from: Api, to: Api, onProgress?: (p: CopyProgress)
       note: full.note, leadOff: full.leadOff, samples: full.samples })
   }
   await copyVitals(from, to)
-  const { days } = await from.daily()
+  // The days: each as it was read last
+  const there = new Map((await to.daily()).days.map(d => [d.day, d.updatedAt ?? 0]))
+  const days = (await from.daily()).days.filter(d => (d.updatedAt ?? 0) >= (there.get(d.day) ?? 0))
   for (let i = 0; i < days.length; i += 2000) await to.saveDaily(days.slice(i, i + 2000).map(({ updatedAt: _, ...d }) => d))
   return { readings: done }
+}
+
+/**
+ * What the phone kept on its own joins an account: it goes into the phone's copy of it, next to what was there, and from
+ * there to the server like any other change (lib/replica.ts). So a server that goes away half way stops nothing. The
+ * phone's own storage is emptied only once everything is in the copy; run again after a failure, nothing goes in twice.
+ */
+export async function joinAccount(phone: { api: Api; local: Local }, account: { api: Api; replica: Replica; userId: string }, onProgress?: (p: CopyProgress) => void) {
+  await account.replica.open(account.userId)
+  const s = await account.replica.sync()
+  // Never copied yet and no answer: there is nothing to join. (A server from before the copy existed: 'ok', straight to it)
+  if (!['ok', 'waiting'].includes(s.state) && !s.syncedAt) throw new Error('no copy of the account')
+  await copyAll(phone.api, account.api, onProgress)
+  await phone.local.clear()
 }

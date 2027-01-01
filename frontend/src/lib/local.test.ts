@@ -100,9 +100,10 @@ describe('a band on the phone, as on the server', () => {
     expect((await api.saveCurves(band.curves)).changed).toBe(0)
     expect((await api.curves({ metric: 'hr' })).curves.map(c => [c.day, c.n, c.points?.length])).toEqual([['2026-12-20', 1, 1], ['2026-12-21', 2, 2]])
     expect((await api.curves({ metric: 'hr', from: '2026-12-21', points: false })).curves[0].points).toBeUndefined()
-    expect(await api.addSleeps(band.sleeps)).toEqual({ created: 1, updated: 0, existing: 0 })
-    expect(await api.addSleeps(band.sleeps)).toEqual({ created: 0, updated: 0, existing: 1 })
-    expect(await api.addSleeps([{ ...band.sleeps[0], end: Date.parse('2026-12-21T07:00:00Z') }])).toEqual({ created: 0, updated: 1, existing: 0 })
+    const night = (await api.addSleeps(band.sleeps)).ids!
+    expect(night).toHaveLength(1)
+    expect(await api.addSleeps(band.sleeps)).toEqual({ created: 0, updated: 0, existing: 1, ids: night })
+    expect(await api.addSleeps([{ ...band.sleeps[0], end: Date.parse('2026-12-21T07:00:00Z') }])).toEqual({ created: 0, updated: 1, existing: 0, ids: night })
     const v = await api.vitals()
     expect(v.night?.total).toMatchObject({ asleep: 380, inBed: 510, deep: 80 })
     expect(v.metrics.map(m => [m.metric, m.day, m.last[1]])).toEqual([['hr', '2026-12-21', 64], ['steps', '2026-12-21', 1200]])
@@ -231,5 +232,8 @@ describe('moving between the phone and a server', () => {
     const b = { units: 'metric', birthDate: '1990-01-01', sex: null, heightCm: 170, goalWeightKg: 75, compositionMethod: 'xiaomi', activityLevel: null, todayCards: null, activityGoals: null, updatedAt: 3, age: 36 } as const
     expect(profilePatch(a, b)).toEqual({ sex: 'm' })
     expect(profilePatch({ ...a, updatedAt: 9 }, b)).toEqual({ sex: 'm', heightCm: 178 })
+    // What a profile comes with takes nobody's place, however late it was touched
+    expect(profilePatch({ ...a, updatedAt: 9 }, { ...b, units: 'imperial', compositionMethod: 'sun2003' })).toEqual({ sex: 'm', heightCm: 178 })
+    expect(profilePatch({ ...a, updatedAt: 9, units: 'imperial' }, b)).toMatchObject({ units: 'imperial' })
   })
 })

@@ -144,7 +144,8 @@ export function bestCurves<T extends Pick<Curve, 'metric' | 'day' | 'device' | '
   for (const c of list) {
     const k = c.metric + '|' + c.day
     const b = best.get(k)
-    if (!b || c.n > b.n || (c.n === b.n && c.updatedAt > b.updatedAt)) best.set(k, c)
+    // The name settles a tie, so that the phone and the server choose the same one
+    if (!b || c.n > b.n || (c.n === b.n && (c.updatedAt > b.updatedAt || (c.updatedAt === b.updatedAt && c.device < b.device)))) best.set(k, c)
   }
   return [...best.values()].sort((a, b) => a.day.localeCompare(b.day) || a.metric.localeCompare(b.metric))
 }

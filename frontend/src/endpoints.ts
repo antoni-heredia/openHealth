@@ -51,6 +51,9 @@ export class ApiError extends Error {
   }
 }
 
+/** The server itself said no: not a proxy's page while it is down, nor a failure of its own. */
+export const fromServer = (e: unknown): e is ApiError => e instanceof ApiError && e.status < 500 && e.code !== 'bad-response'
+
 /** One request: method, path (with its query) and body → the answer's JSON, or an ApiError. */
 export type Call = <T>(method: string, path: string, body?: unknown) => Promise<T>
 
@@ -158,7 +161,7 @@ export function makeApi(call: Call) {
     },
     /** Every sleep of every device, to copy them. */
     allSleeps: () => call<{ sleeps: Sleep[] }>('GET', '/api/v1/sleeps?all=1'),
-    addSleeps: (sleeps: SleepInput[]) => call<{ created: number; updated: number; existing: number }>('POST', '/api/v1/sleeps', { sleeps }),
+    addSleeps: (sleeps: SleepInput[]) => call<{ created: number; updated: number; existing: number; ids?: (string | null)[] }>('POST', '/api/v1/sleeps', { sleeps }),
     deleteSleeps: (ids: string[]) => call<{ deleted: string[] }>('POST', '/api/v1/sleeps/delete', { ids }),
     restoreSleeps: (ids: string[]) => call<{ restored: number }>('POST', '/api/v1/sleeps/restore', { ids }),
     setSleepTimes: (ids: string[], own: OwnTimes | null) => call<{ changed: number }>('POST', '/api/v1/sleeps/times', { ids, own }),

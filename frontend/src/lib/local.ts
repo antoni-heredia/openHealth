@@ -1,9 +1,9 @@
-// Standalone mode: the phone app without a server. It answers the api's own routes from the phone's storage
-// (lib/kv.ts) with the server's checks and summary (core/), so every screen works the same. Connecting a server later
-// moves everything there (lib/sync.ts).
+// The api's own routes answered from the device's storage (lib/kv.ts) with the server's checks and summary (core/), so every
+// screen works the same: the phone app without a server (connecting one later moves everything there, lib/sync.ts) and, with
+// one, the copy of the account that every device keeps (lib/replica.ts).
 
 import { ApiError, type Call, type User } from '../endpoints.ts'
-import type { Kv } from './kv.ts'
+import type { Kv, Op } from './kv.ts'
 import { router, type Params } from '../../../core/routes.ts'
 import { BLANK_PROFILE, checkProfilePatch, COMPOSITION_FIELDS, profileView, type ProfileFields } from '../../../core/profile.ts'
 import { withComposition } from '../../../core/composition.ts'
@@ -15,57 +15,91 @@ import { dayOf, validZone } from '../../../core/measurements.ts'
 import { bmrOn, energyFor } from '../../../core/energy.ts'
 import { checkLabReport, type LabReport } from '../../../core/labs.ts'
 import { analyseEcg, checkEcg, encodeSamples, type EcgSummary } from '../../../core/ecg.ts'
-import { bestCurves, byDay, checkCurve, curveStats, mergeDay, stepsOfDays, withBandSteps, type Curve, type Point } from '../../../core/curves.ts'
+import { bestCurves, byDay, checkCurve, curveKey, curveStats, mergeDay, stepsOfDays, withBandSteps, type Curve, type Point } from '../../../core/curves.ts'
 import { checkOwn, checkSleep, dayBefore, evidenceOf, nights, sleepDecision, type Sleep } from '../../../core/sleep.ts'
 import { vitals } from '../../../core/vitals.ts'
 
-/** An ECG strip as the phone keeps it: as the server answers it, its samples (base64) beside it, and its tombstone. */
-type StoredEcg = {
+/**
+ * An ECG strip as it is kept: as the server answers it, and its tombstone. Its samples (base64) go apart, in `samples` (until
+ * 0.4.0-beta.17, in it).
+ */
+export type StoredEcg = {
   id: string; start: number; durationMs: number; hz: number; unitUv: number; lead: string; source: string; device: string | null
-  note: string; leadOff: number; summary: EcgSummary; createdAt: number; updatedAt: number; samples: string; deletedAt: number | null
+  note: string; leadOff: number; summary: EcgSummary; createdAt: number; updatedAt: number; samples?: string; deletedAt: number | null
 }
 
-type StoredCurve = Curve & { points: Point[] }
-type StoredSleep = Sleep & { deletedAt: number | null }
+/**
+ * A curve as it is kept. Its points go apart, in `points` (until 0.4.0-beta.17, in it). In the copy of an account they may
+ * not be here yet, or ([stale]) not be the server's last ones: lib/replica.ts brings them.
+ */
+export type StoredCurve = Curve & { stale?: boolean }
+export type StoredSleep = Sleep & { deletedAt: number | null }
+export type StoredLab = LabReport & { deletedAt: number | null }
 
 /** Who uses a phone on its own: nobody to name. */
 export const LOCAL_USER: User = { id: 'local', handle: '', displayName: '', role: 'member' }
 
-/** A reading as the phone keeps it: the server's view plus its tombstone. */
-type Stored = Measurement & { deletedAt: number | null }
+/** A reading as it is kept: the server's view plus its tombstone. */
+export type Stored = Measurement & { deletedAt: number | null }
 
 type Handler = (p: Params, q: URLSearchParams, body: any) => Promise<unknown>
 
-/** A session as the phone keeps it: the server's view plus its tombstone. */
-type StoredSession = Session & { deletedAt: number | null }
+/** A session as it is kept: the server's view plus its tombstone. */
+export type StoredSession = Session & { deletedAt: number | null }
 
 const fail = (status: number, code: string, message: string, field?: string) => new ApiError(status, code, message, field)
 const notFound = () => fail(404, 'not-found', 'no such reading')
 const DAY = 86400_000
 /** What a server would have too: moved there when one is connected (lib/sync.ts). */
-const DATA = ['measurements', 'sessions', 'daily', 'labs', 'ecg', 'curves', 'sleeps'] as const
+export const DATA = ['measurements', 'sessions', 'daily', 'labs', 'ecg', 'curves', 'sleeps'] as const
 
 export function createLocal(kv: Kv) {
   const fields = async (): Promise<ProfileFields> => ({ ...BLANK_PROFILE, ...(await kv.get<ProfileFields>('meta', 'profile')) })
   const view = ({ deletedAt: _, ...m }: Stored): Measurement => m
   const live = async () => (await kv.all<Stored>('measurements')).filter(m => !m.deletedAt)
 
-  /** As api/measurements.js save(): the same id, or the same source and source id, is the same reading. */
-  async function save(b: unknown, now: number, index?: number): Promise<[Stored, boolean]> {
-    const r = checkMeasurement(b, now)
-    if (!r.ok) throw fail(400, 'invalid', index === undefined ? r.problem : `measurement ${index}: ${r.problem}`, r.field)
-    const m = r.m
-    if (m.id) {
-      const same = await kv.get<Stored>('measurements', m.id)
+  /** As api/measurements.js saveMany(): the same id, or the same source and source id, is the same reading. */
+  async function save(list: unknown[], now: number, batch: boolean): Promise<[Stored, boolean][]> {
+    // Checked first, all of them, so a bad one saves nothing (as the server's transaction)
+    const checked = list.map((b, i) => {
+      const r = checkMeasurement(b, now)
+      if (!r.ok) throw fail(400, 'invalid', batch ? `measurement ${i}: ${r.problem}` : r.problem, r.field)
+      return r.m
+    })
+    const sourceOf = (m: { source: string; sourceRef: string | null }) => (m.sourceRef ? `${m.source} ${m.sourceRef}` : '')
+    const byId = new Map<string, Stored>(), bySource = new Map<string, Stored>()
+    const keep = (m: Stored) => { byId.set(m.id, m); if (m.sourceRef) bySource.set(sourceOf(m), m) }
+    for (const m of await kv.all<Stored>('measurements')) keep(m)
+    const ops: Op[] = []
+    const out = checked.map((m): [Stored, boolean] => {
+      const same = (m.id && byId.get(m.id)) || bySource.get(sourceOf(m))
       if (same) return [same, false]
-    }
-    if (m.sourceRef) {
-      const same = (await kv.all<Stored>('measurements')).find(x => x.source === m.source && x.sourceRef === m.sourceRef)
-      if (same) return [same, false]
-    }
-    const s: Stored = { ...m, id: m.id ?? crypto.randomUUID(), createdAt: now, updatedAt: now, deletedAt: null }
-    await kv.put('measurements', s.id, s)
-    return [s, true]
+      const s: Stored = { ...m, id: m.id ?? crypto.randomUUID(), createdAt: now, updatedAt: now, deletedAt: null }
+      keep(s)
+      ops.push({ store: 'measurements', key: s.id, value: s })
+      return [s, true]
+    })
+    await kv.write(ops)
+    return out
+  }
+
+  /** Those rows of a store changed together, by [change]. */
+  async function changeAll<T extends { id: string }>(store: (typeof DATA)[number], rows: T[], change: Partial<T>) {
+    await kv.write(rows.map(r => ({ store, key: r.id, value: { ...r, ...change } })))
+  }
+  type Row = { id: string; updatedAt: number; deletedAt: number | null }
+  const rowsOf = async (store: (typeof DATA)[number], ids: string[]) => (await Promise.all(ids.map(id => kv.get<Row>(store, id)))).filter(r => r !== undefined)
+  /** Marked as deleted: a tombstone, for what is read again from its source, and for an undo. */
+  async function bury(store: (typeof DATA)[number], ids: string[]) {
+    const now = Date.now()
+    const rows = (await rowsOf(store, ids)).filter(r => !r.deletedAt)
+    await changeAll(store, rows, { deletedAt: now, updatedAt: now })
+    return { deleted: rows.map(r => r.id) }
+  }
+  async function dig(store: (typeof DATA)[number], ids: string[]) {
+    const rows = (await rowsOf(store, ids)).filter(r => r.deletedAt)
+    await changeAll(store, rows, { deletedAt: null, updatedAt: Date.now() })
+    return { restored: rows.length }
   }
 
   const sessionView = ({ deletedAt: _, ...s }: StoredSession): Session => s
@@ -82,7 +116,8 @@ export function createLocal(kv: Kv) {
       return r.s
     })
     const all = new Map((await kv.all<StoredSession>('sessions')).map(s => [s.id, s]))
-    const put = async (s: StoredSession) => { all.set(s.id, s); await kv.put('sessions', s.id, s) }
+    const changed = new Set<string>()
+    const put = (s: StoredSession) => { all.set(s.id, s); changed.add(s.id) }
     const out: [StoredSession, boolean][] = []
     for (const s of checked) {
       if (s.id && all.has(s.id)) { out.push([all.get(s.id)!, false]); continue }
@@ -97,13 +132,13 @@ export function createLocal(kv: Kv) {
         const r = all.get(d.id)!
         const { id: _, ...fields } = s
         const next = { ...r, ...fields, id: r.id }
-        if (JSON.stringify(sessionView(next)) !== JSON.stringify(sessionView(r))) await put({ ...next, updatedAt: now })
+        if (JSON.stringify(sessionView(next)) !== JSON.stringify(sessionView(r))) put({ ...next, updatedAt: now })
         out.push([all.get(d.id)!, false])
         continue
       }
-      if (d.supersede) await put({ ...all.get(d.supersede)!, deletedAt: now, updatedAt: now })
+      if (d.supersede) put({ ...all.get(d.supersede)!, deletedAt: now, updatedAt: now })
       const row: StoredSession = { ...s, id: s.id ?? crypto.randomUUID(), createdAt: now, updatedAt: now, deletedAt: null }
-      await put(row)
+      put(row)
       out.push([row, true])
     }
     let pruned = 0
@@ -111,10 +146,11 @@ export function createLocal(kv: Kv) {
       const sent = new Set(checked.filter(s => s.source === prune.source).map(s => s.sourceRef))
       for (const r of [...all.values()]) {
         if (r.source === prune.source && !r.deletedAt && r.start >= prune.from && r.start <= prune.to && !sent.has(r.sourceRef)) {
-          await put({ ...r, deletedAt: now, updatedAt: now }); pruned++
+          put({ ...r, deletedAt: now, updatedAt: now }); pruned++
         }
       }
     }
+    await kv.write([...changed].map(id => ({ store: 'sessions', key: id, value: all.get(id) })))
     return { out, pruned }
   }
 
@@ -123,11 +159,16 @@ export function createLocal(kv: Kv) {
     const keys = (await kv.keys('curves')).filter(k => { const [m, day] = k.split('|'); return (!metric || m === metric) && day >= from && day <= to })
     return (await Promise.all(keys.map(k => kv.get<StoredCurve>('curves', k)))).filter(c => c !== undefined)
   }
+  const pointsOf = async (c: StoredCurve) => c.points ?? kv.get<Point[]>('points', curveKey(c))
+  /** With their points; those whose points are not here are left out. */
+  const drawn = async (list: StoredCurve[]) => (await Promise.all(list.map(async ({ stale: _, ...c }) => ({ ...c, points: await pointsOf(c) }))))
+    .filter((c): c is Curve & { points: Point[] } => c.points !== undefined)
+  const figures = ({ points: _p, stale: _s, ...c }: StoredCurve): Curve => c
   const liveSleeps = async (from: string, to: string) => (await kv.all<StoredSleep>('sleeps')).filter(s => !s.deletedAt && s.day >= from && s.day <= to)
     .sort((a, b) => a.start - b.start).map(({ deletedAt: _, ...s }): Sleep => s)
   /** The nights of those days, corrected by the pulse and the app's open minutes of them and the day before (core/sleep.ts). */
   const nightsOf = async (from: string, to: string) => {
-    const curves = (await Promise.all(['hr', 'awake'].map(m => curvesIn(dayBefore(from), to, m)))).flat()
+    const curves = await drawn((await Promise.all(['hr', 'awake'].map(m => curvesIn(dayBefore(from), to, m)))).flat())
     return nights(await liveSleeps(from, to), evidenceOf(curves))
   }
   const dayRange = (q: URLSearchParams): [string, string] => {
@@ -138,8 +179,18 @@ export function createLocal(kv: Kv) {
   /** As api/sessions.js daysOf(): the days with the band's steps. */
   async function daysWithBand(from: string, to: string) {
     const days = (await kv.all<DailyActivity>('daily')).filter(d => d.day >= from && d.day <= to).map(d => ({ ...d, totalKcal: d.totalKcal ?? null }))
-    const counted = (await Promise.all(['steps', 'steps_hc'].map(m => curvesIn(from, to, m)))).flat()
-    return withBandSteps(days, stepsOfDays(counted, c => c.points))
+    // The points are for the days with both. One whose points are not here cannot be laid over the other: the higher of the two
+    const counted = new Map<string, StoredCurve[]>()
+    for (const c of (await Promise.all(['steps', 'steps_hc'].map(m => curvesIn(from, to, m)))).flat()) counted.set(c.day, [...counted.get(c.day) ?? [], c])
+    const points = new Map<StoredCurve, Point[]>()
+    const list = (await Promise.all([...counted.values()].map(async of => {
+      if (new Set(of.map(c => c.metric)).size < 2) return of
+      const has = await Promise.all(of.map(pointsOf))
+      if (has.some(p => !p)) return [of.reduce((a, b) => (b.sum > a.sum ? b : a))]
+      of.forEach((c, i) => points.set(c, has[i]!))
+      return of
+    }))).flat()
+    return withBandSteps(days, stepsOfDays(list, c => points.get(c)!))
   }
 
   const idList = (body: any): string[] => {
@@ -161,11 +212,14 @@ export function createLocal(kv: Kv) {
       let recomputed = 0
       if (COMPOSITION_FIELDS.some(k => k in r.patch)) {
         const p = await fields()
+        const ops: Op[] = []
         for (const m of await kv.all<Stored>('measurements')) {
           if (m.type !== 'weight' || (m.value as WeightValue).impedance === undefined) continue
           const value = withComposition(m.value as WeightValue, p, m.at)
-          if (JSON.stringify(value) !== JSON.stringify(m.value)) { await kv.put('measurements', m.id, { ...m, value, updatedAt: Date.now() }); recomputed++ }
+          if (JSON.stringify(value) !== JSON.stringify(m.value)) ops.push({ store: 'measurements', key: m.id, value: { ...m, value, updatedAt: Date.now() } })
         }
+        await kv.write(ops)
+        recomputed = ops.length
       }
       return { ...profileView(await fields()), recomputed }
     },
@@ -186,11 +240,7 @@ export function createLocal(kv: Kv) {
       const batch = Array.isArray(body?.measurements)
       const list: unknown[] = batch ? body.measurements : [body]
       if (!list.length || list.length > 500) throw fail(400, 'invalid', 'from 1 to 500 measurements')
-      const now = Date.now()
-      // Checked first, all of them, so a bad one saves nothing (as the server's transaction)
-      list.forEach((b, i) => { const r = checkMeasurement(b, now); if (!r.ok) throw fail(400, 'invalid', batch ? `measurement ${i}: ${r.problem}` : r.problem, r.field) })
-      const out: [Stored, boolean][] = []
-      for (let i = 0; i < list.length; i++) out.push(await save(list[i], now, batch ? i : undefined))
+      const out = await save(list, Date.now(), batch)
       if (!batch) return view(out[0][0])
       const created = out.filter(([, c]) => c).length
       return { measurements: out.map(([m]) => view(m)), created, existing: out.length - created }
@@ -231,18 +281,13 @@ export function createLocal(kv: Kv) {
         if (!Number.isFinite(from) || !Number.isFinite(to) || from > to) throw fail(400, 'invalid', 'from and to are epoch milliseconds, from before to')
         list = (await live()).filter(m => (type === null || m.type === type) && m.at >= from && m.at <= to)
       }
-      for (const m of list) await kv.put('measurements', m.id, { ...m, deletedAt: now, updatedAt: now })
+      await changeAll('measurements', list, { deletedAt: now, updatedAt: now })
       return { deleted: list.map(m => m.id) }
     },
 
     'POST /api/v1/measurements/restore': async (_p, _q, body) => {
       if (!Array.isArray(body?.ids) || !body.ids.length || body.ids.length > 5000) throw fail(400, 'invalid', 'from 1 to 5000 ids')
-      let restored = 0
-      for (const id of body.ids) {
-        const m = typeof id === 'string' ? await kv.get<Stored>('measurements', id) : undefined
-        if (m?.deletedAt) { await kv.put('measurements', id, { ...m, deletedAt: null, updatedAt: Date.now() }); restored++ }
-      }
-      return { restored }
+      return dig('measurements', body.ids.filter((x: unknown) => typeof x === 'string'))
     },
 
     'GET /api/v1/sessions': async (_p, q) => {
@@ -274,22 +319,8 @@ export function createLocal(kv: Kv) {
       return sessionView(s)
     },
 
-    'POST /api/v1/sessions/delete': async (_p, _q, body) => {
-      const ids = new Set(idList(body))
-      const now = Date.now()
-      const list = (await liveSessions()).filter(s => ids.has(s.id))
-      for (const s of list) await kv.put('sessions', s.id, { ...s, deletedAt: now, updatedAt: now })
-      return { deleted: list.map(s => s.id) }
-    },
-
-    'POST /api/v1/sessions/restore': async (_p, _q, body) => {
-      let restored = 0
-      for (const id of idList(body)) {
-        const s = await kv.get<StoredSession>('sessions', id)
-        if (s?.deletedAt) { await kv.put('sessions', id, { ...s, deletedAt: null, updatedAt: Date.now() }); restored++ }
-      }
-      return { restored }
-    },
+    'POST /api/v1/sessions/delete': async (_p, _q, body) => bury('sessions', idList(body)),
+    'POST /api/v1/sessions/restore': async (_p, _q, body) => dig('sessions', idList(body)),
 
     'PUT /api/v1/daily': async (_p, _q, body) => {
       if (!Array.isArray(body?.days) || body.days.length > 2000) throw fail(400, 'invalid', 'up to 2000 days')
@@ -299,7 +330,7 @@ export function createLocal(kv: Kv) {
         return r.d
       })
       const now = Date.now()
-      for (const d of days) await kv.put('daily', d.day, { ...d, updatedAt: now })
+      await kv.write(days.map((d: DailyActivity) => ({ store: 'daily', key: d.day, value: { ...d, updatedAt: now } })))
       return { saved: days.length }
     },
 
@@ -330,7 +361,7 @@ export function createLocal(kv: Kv) {
 
     // Lab tests, as api/labs.js. Reading a PDF needs the server (pdftotext): on the phone alone they are typed in
     'GET /api/v1/labs': async () => {
-      const list = (await kv.all<LabReport & { deletedAt: number | null }>('labs')).filter(r => !r.deletedAt)
+      const list = (await kv.all<StoredLab>('labs')).filter(r => !r.deletedAt)
       return { reports: list.sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt).map(({ deletedAt: _, ...r }) => r) }
     },
     'POST /api/v1/labs/read': async () => { throw fail(501, 'needs-server', 'reading a PDF needs a server') },
@@ -338,8 +369,8 @@ export function createLocal(kv: Kv) {
       const c = checkLabReport(body)
       if (!c.ok) throw fail(400, 'invalid', c.problem)
       if (c.r.id) {
-        const same = await kv.get<LabReport>('labs', c.r.id)
-        if (same) return same
+        const same = await kv.get<StoredLab>('labs', c.r.id)
+        if (same) { const { deletedAt: _, ...view } = same; return view }
       }
       const now = Date.now()
       const r = { ...c.r, id: c.r.id ?? crypto.randomUUID(), createdAt: now, updatedAt: now, deletedAt: null }
@@ -348,13 +379,13 @@ export function createLocal(kv: Kv) {
       return view
     },
     'GET /api/v1/labs/:id': async ({ id }) => {
-      const r = await kv.get<LabReport & { deletedAt: number | null }>('labs', id)
+      const r = await kv.get<StoredLab>('labs', id)
       if (!r || r.deletedAt) throw fail(404, 'not-found', 'no such report')
       const { deletedAt: _, ...view } = r
       return view
     },
     'PUT /api/v1/labs/:id': async ({ id }, _q, body) => {
-      const old = await kv.get<LabReport & { deletedAt: number | null }>('labs', id)
+      const old = await kv.get<StoredLab>('labs', id)
       if (!old || old.deletedAt) throw fail(404, 'not-found', 'no such report')
       const c = checkLabReport({ ...(body ?? {}), id: undefined })
       if (!c.ok) throw fail(400, 'invalid', c.problem)
@@ -363,22 +394,8 @@ export function createLocal(kv: Kv) {
       const { deletedAt: _, ...view } = next
       return view
     },
-    'POST /api/v1/labs/delete': async (_p, _q, body) => {
-      const deleted: string[] = []
-      for (const id of idList(body)) {
-        const r = await kv.get<LabReport & { deletedAt: number | null }>('labs', id)
-        if (r && !r.deletedAt) { await kv.put('labs', id, { ...r, deletedAt: Date.now(), updatedAt: Date.now() }); deleted.push(id) }
-      }
-      return { deleted }
-    },
-    'POST /api/v1/labs/restore': async (_p, _q, body) => {
-      let restored = 0
-      for (const id of idList(body)) {
-        const r = await kv.get<LabReport & { deletedAt: number | null }>('labs', id)
-        if (r?.deletedAt) { await kv.put('labs', id, { ...r, deletedAt: null, updatedAt: Date.now() }); restored++ }
-      }
-      return { restored }
-    },
+    'POST /api/v1/labs/delete': async (_p, _q, body) => bury('labs', idList(body)),
+    'POST /api/v1/labs/restore': async (_p, _q, body) => dig('labs', idList(body)),
 
     // ECG strips, as api/ecg.js: analysed when they come in
     'GET /api/v1/ecg': async (_p, q) => {
@@ -398,9 +415,9 @@ export function createLocal(kv: Kv) {
       const row: StoredEcg = {
         id: e.id ?? crypto.randomUUID(), start: e.start, durationMs: Math.round(e.samples.length * 1000 / e.hz), hz: e.hz, unitUv: e.unitUv,
         lead: e.lead, source: e.source, device: e.device, note: e.note, leadOff: e.leadOff, summary: analyseEcg(e.samples, e.hz, e.unitUv, e.leadOff),
-        createdAt: now, updatedAt: now, samples: encodeSamples(e.samples), deletedAt: null,
+        createdAt: now, updatedAt: now, deletedAt: null,
       }
-      await kv.put('ecg', row.id, row)
+      await kv.write([{ store: 'ecg', key: row.id, value: row }, { store: 'samples', key: row.id, value: encodeSamples(e.samples) }])
       const { samples: _s, deletedAt: _d, ...v } = row
       return v
     },
@@ -408,7 +425,9 @@ export function createLocal(kv: Kv) {
       const e = await kv.get<StoredEcg>('ecg', id)
       if (!e || e.deletedAt) throw fail(404, 'not-found', 'no such strip')
       const { deletedAt: _, ...v } = e
-      return v
+      const samples = e.samples ?? await kv.get<string>('samples', id)
+      if (samples === undefined) throw fail(404, 'no-samples', 'the samples of that strip are not here')
+      return { ...v, samples }
     },
     'PATCH /api/v1/ecg/:id': async ({ id }, _q, body) => {
       const e = await kv.get<StoredEcg>('ecg', id)
@@ -418,22 +437,8 @@ export function createLocal(kv: Kv) {
       const { samples: _s, deletedAt: _d, ...v } = next
       return v
     },
-    'POST /api/v1/ecg/delete': async (_p, _q, body) => {
-      const deleted: string[] = []
-      for (const id of idList(body)) {
-        const e = await kv.get<StoredEcg>('ecg', id)
-        if (e && !e.deletedAt) { await kv.put('ecg', id, { ...e, deletedAt: Date.now(), updatedAt: Date.now() }); deleted.push(id) }
-      }
-      return { deleted }
-    },
-    'POST /api/v1/ecg/restore': async (_p, _q, body) => {
-      let restored = 0
-      for (const id of idList(body)) {
-        const e = await kv.get<StoredEcg>('ecg', id)
-        if (e?.deletedAt) { await kv.put('ecg', id, { ...e, deletedAt: null, updatedAt: Date.now() }); restored++ }
-      }
-      return { restored }
-    },
+    'POST /api/v1/ecg/delete': async (_p, _q, body) => bury('ecg', idList(body)),
+    'POST /api/v1/ecg/restore': async (_p, _q, body) => dig('ecg', idList(body)),
 
     // What a band measures, as api/vitals.js
     'PUT /api/v1/curves': async (_p, _q, body) => {
@@ -444,24 +449,26 @@ export function createLocal(kv: Kv) {
         if (!r.ok) throw fail(400, 'invalid', `curve ${i}: ${r.problem}`)
         return r.c
       })
-      let changed = 0
+      // A day may come in several pieces: each goes over what the one before left
+      const rows = new Map<string, StoredCurve>(), laid = new Map<string, Point[]>()
       for (const c of list) {
         for (const [day, points] of byDay(c.points, c.tz)) {
-          const key = `${c.metric}|${day}|${c.device}`
-          const old = await kv.get<StoredCurve>('curves', key)
-          const m = mergeDay(old ?? null, { tz: c.tz, points })
-          if (old && JSON.stringify(old.points) === JSON.stringify(m.points)) continue
-          const row: StoredCurve = { metric: c.metric, day, device: c.device, tz: m.tz, ...curveStats(m.points), updatedAt: now, points: m.points }
-          await kv.put('curves', key, row)
-          changed++
+          const key = curveKey({ metric: c.metric, day, device: c.device })
+          const old = rows.get(key) ?? await kv.get<StoredCurve>('curves', key)
+          const was = laid.get(key) ?? (old && await pointsOf(old))
+          const m = mergeDay(old && was ? { tz: old.tz, points: was } : null, { tz: c.tz, points })
+          if (was && JSON.stringify(was) === JSON.stringify(m.points)) continue
+          rows.set(key, { metric: c.metric, day, device: c.device, tz: m.tz, ...curveStats(m.points), updatedAt: now, ...(old && (!was || old.stale) ? { stale: true } : {}) })
+          laid.set(key, m.points)
         }
       }
-      return { changed }
+      await kv.write([...rows].flatMap(([key, value]) => [{ store: 'curves', key, value }, { store: 'points', key, value: laid.get(key) }] satisfies Op[]))
+      return { changed: rows.size }
     },
     'GET /api/v1/curves': async (_p, q) => {
       const rows = (await curvesIn(...dayRange(q), q.get('metric'))).sort((a, b) => a.day.localeCompare(b.day) || a.metric.localeCompare(b.metric) || a.device.localeCompare(b.device))
       const curves = q.get('all') === '1' ? rows : bestCurves(rows)
-      return { curves: q.get('points') === '0' ? curves.map(({ points: _, ...c }) => c) : curves }
+      return { curves: q.get('points') === '0' ? curves.map(figures) : await drawn(curves) }
     },
     'POST /api/v1/sleeps': async (_p, _q, body) => {
       if (!Array.isArray(body?.sleeps) || body.sleeps.length > 500) throw fail(400, 'invalid', 'up to 500 sleeps')
@@ -472,22 +479,25 @@ export function createLocal(kv: Kv) {
         return r.s
       })
       const all = new Map((await kv.all<StoredSleep>('sleeps')).map(s => [s.id, s]))
-      const n = { created: 0, updated: 0, existing: 0 }
+      const n = { created: 0, updated: 0, existing: 0, ids: [] as string[] }
+      const changed = new Set<string>()
+      const counted = (what: 'created' | 'updated' | 'existing', id: string) => { n[what]++; n.ids.push(id) }
       for (const s of list) {
-        if (s.id && all.has(s.id)) { n.existing++; continue }
+        if (s.id && all.has(s.id)) { counted('existing', s.id); continue }
         const d = sleepDecision(s, [...all.values()].filter(x => x.device === s.device))
-        if (d.action === 'skip') { n.existing++; continue }
+        if (d.action === 'skip') { counted('existing', d.id); continue }
         const old = d.action === 'update' ? all.get(d.id)! : null
         if (d.action === 'update') {
-          for (const id of d.drop) { all.delete(id); await kv.del('sleeps', id) }
-          if (!d.drop.length && old!.start === s.start && old!.end === s.end && JSON.stringify(old!.stages) === JSON.stringify(s.stages)) { n.existing++; continue }
+          for (const id of d.drop) { all.delete(id); changed.add(id) }
+          if (!d.drop.length && old!.start === s.start && old!.end === s.end && JSON.stringify(old!.stages) === JSON.stringify(s.stages)) { counted('existing', d.id); continue }
         }
         // The band read again leaves the person's own times as they were
         const row: StoredSleep = { ...s, own: old ? old.own ?? null : s.own ?? null, id: old?.id ?? s.id ?? crypto.randomUUID(), createdAt: old?.createdAt ?? now, updatedAt: now, deletedAt: null }
         all.set(row.id, row)
-        await kv.put('sleeps', row.id, row)
-        if (old) n.updated++; else n.created++
+        changed.add(row.id)
+        counted(old ? 'updated' : 'created', row.id)
       }
+      await kv.write([...changed].map(id => ({ store: 'sleeps', key: id, value: all.get(id) })))
       return n
     },
     'GET /api/v1/sleeps': async (_p, q) => {
@@ -497,43 +507,25 @@ export function createLocal(kv: Kv) {
     'POST /api/v1/sleeps/times': async (_p, _q, body) => {
       const own = checkOwn(body?.own)
       if (!own.ok) throw fail(400, 'invalid', own.problem)
-      let changed = 0
-      for (const id of idList(body)) {
-        const s = await kv.get<StoredSleep>('sleeps', id)
-        if (s && !s.deletedAt) { await kv.put('sleeps', id, { ...s, own: own.own, updatedAt: Date.now() }); changed++ }
-      }
-      return { changed }
+      const rows = (await rowsOf('sleeps', idList(body)) as StoredSleep[]).filter(s => !s.deletedAt)
+      await changeAll('sleeps', rows, { own: own.own, updatedAt: Date.now() })
+      return { changed: rows.length }
     },
-    'POST /api/v1/sleeps/delete': async (_p, _q, body) => {
-      const deleted: string[] = []
-      for (const id of idList(body)) {
-        const s = await kv.get<StoredSleep>('sleeps', id)
-        if (s && !s.deletedAt) { await kv.put('sleeps', id, { ...s, deletedAt: Date.now(), updatedAt: Date.now() }); deleted.push(id) }
-      }
-      return { deleted }
-    },
-    'POST /api/v1/sleeps/restore': async (_p, _q, body) => {
-      let restored = 0
-      for (const id of idList(body)) {
-        const s = await kv.get<StoredSleep>('sleeps', id)
-        if (s?.deletedAt) { await kv.put('sleeps', id, { ...s, deletedAt: null, updatedAt: Date.now() }); restored++ }
-      }
-      return { restored }
-    },
+    'POST /api/v1/sleeps/delete': async (_p, _q, body) => bury('sleeps', idList(body)),
+    'POST /api/v1/sleeps/restore': async (_p, _q, body) => dig('sleeps', idList(body)),
     'GET /api/v1/vitals': async () => {
       const last = new Map<string, string>()
       for (const k of await kv.keys('curves')) { const [m, day] = k.split('|'); if (day > (last.get(m) ?? '')) last.set(m, day) }
       const curves = (await Promise.all([...last].map(([m, day]) => curvesIn(day, day, m)))).flat()
       const lastDay = (await liveSleeps('1990-01-01', '9999-12-31')).reduce((d, s) => (s.day > d ? s.day : d), '')
-      return vitals(lastDay ? (await nightsOf(lastDay, lastDay)).at(-1) ?? null : null, bestCurves(curves))
+      return vitals(lastDay ? (await nightsOf(lastDay, lastDay)).at(-1) ?? null : null, bestCurves(await drawn(curves)))
     },
     'POST /api/v1/bands/delete': async (_p, _q, body) => {
       const device = body?.device
       if (typeof device !== 'string' || !device) throw fail(400, 'invalid', 'device is the name of a band')
       const keys = (await kv.keys('curves')).filter(k => k.split('|').slice(2).join('|') === device)
-      for (const k of keys) await kv.del('curves', k)
       const sleeps = (await kv.all<StoredSleep>('sleeps')).filter(s => s.device === device)
-      for (const s of sleeps) await kv.del('sleeps', s.id)
+      await kv.write([...keys.flatMap(key => [{ store: 'curves', key }, { store: 'points', key }] satisfies Op[]), ...sleeps.map(s => ({ store: 'sleeps' as const, key: s.id }))])
       return { curves: keys.length, sleeps: sleeps.length }
     },
 
@@ -558,6 +550,8 @@ export function createLocal(kv: Kv) {
   return {
     call,
     routes: match.keys,
+    /** Whether it has that route. */
+    has: (method: string, path: string) => { const m = match(method, new URL(path, 'http://local').pathname); return !!m && 'handler' in m },
     /** Anything kept here that a server doesn't have yet. */
     async hasData() {
       for (const s of DATA) if ((await kv.keys(s)).length) return true
@@ -565,7 +559,7 @@ export function createLocal(kv: Kv) {
     },
     /** Everything gone (it is on a server now). */
     async clear() {
-      for (const s of ['meta', ...DATA] as const) await kv.clear(s)
+      for (const s of ['meta', ...DATA, 'points', 'samples'] as const) await kv.clear(s)
     },
   }
 }

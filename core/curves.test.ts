@@ -99,3 +99,9 @@ test('the tag of some points is the same only for the same points', () => {
   assert.equal(pointsTag(points), pointsTag(structuredClone(points)))
   for (const other of [[], [[29_700_000, 60]], [[29_700_000, 61.5], [29_700_005, 60]], [[29_700_001, 60], [29_700_005, 61.5]]] as Point[][]) assert.notEqual(pointsTag(other), pointsTag(points))
 })
+
+test('two bands with as much of a day, saved at once: the same one whatever the order', () => {
+  const c = (device: string) => ({ metric: 'hr', day: '2026-12-01', device, n: 3, updatedAt: 5 })
+  assert.equal(bestCurves([c('a'), c('b')])[0].device, 'a')
+  assert.equal(bestCurves([c('b'), c('a')])[0].device, 'a')
+})

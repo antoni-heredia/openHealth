@@ -186,19 +186,19 @@ export function createVitals({ db, auth }) {
       json(res, 200, vitals(night, curves))
     },
 
-    // { device, before? }: everything a band gave, for good (forgetting it, with its data). With before (ms), only what was
-    // here by then: a phone says it when it comes back, and another one may have read the band meanwhile
+    // { device, before? }: everything a band gave, for good (forgetting it, with its data). With before (ms), as it was done
+    // then: a phone says it when the server is back, and what was saved since (the band read anew, by any phone) stays
     'POST /api/v1/bands/delete': async (req, res) => {
       const user = auth.requireUser(req)
       const { device, before } = await readJson(req)
       if (typeof device !== 'string' || !device) throw new HttpError(400, 'invalid', 'device is the name of a band')
       if (before !== undefined && !Number.isFinite(before)) throw new HttpError(400, 'invalid', 'before is a time in milliseconds', { field: 'before' })
-      const now = Date.now()
+      const at = Math.min(before ?? Infinity, Date.now())
       json(res, 200, db.tx(() => {
-        const curves = q.dropCurves.all(user.id, device, before ?? Number.MAX_SAFE_INTEGER)
-        const sleeps = q.dropSleeps.all(user.id, device, before ?? Number.MAX_SAFE_INTEGER)
-        for (const c of curves) q.markDropped.run(user.id, 'curves', curveKey(c), now)
-        for (const x of sleeps) q.markDropped.run(user.id, 'sleeps', x.id, now)
+        const curves = q.dropCurves.all(user.id, device, before === undefined ? Number.MAX_SAFE_INTEGER : at)
+        const sleeps = q.dropSleeps.all(user.id, device, before === undefined ? Number.MAX_SAFE_INTEGER : at)
+        for (const c of curves) q.markDropped.run(user.id, 'curves', curveKey(c), at)
+        for (const x of sleeps) q.markDropped.run(user.id, 'sleeps', x.id, at)
         return { curves: curves.length, sleeps: sleeps.length }
       }))
     },
