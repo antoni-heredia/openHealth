@@ -22,3 +22,6 @@ RUN curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-1
  && yes | sdkmanager --licenses > /dev/null \
  && sdkmanager "platform-tools" "platforms;android-36" "build-tools;35.0.0" "build-tools;36.0.0" > /dev/null \
  && chmod -R a+rX $ANDROID_HOME
+
+# Capacitor asks who runs it: 1000 is there already, and this is who GitHub's machines are
+RUN useradd --create-home --uid 1001 runner
