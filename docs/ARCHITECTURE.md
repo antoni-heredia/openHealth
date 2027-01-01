@@ -30,6 +30,9 @@ be down, or the phone without coverage, and nothing changes but a line on top th
 - **The server decides, and the device follows.** What is sent may be there already under another id (the same weigh-in from
   another phone, a run that came from its own app too), or may not be taken: the device keeps the server's row in place of its
   own, and does not send it again.
+- **No copy yet and no server** (an app updated while it was down): the phone starts the copy from the server's last answers
+  (`frontend/src/lib/kept.ts`), so what it had seen is there together with what is added. The first whole answer goes over it, and
+  what the server lost by then goes up. Of the days' totals only what was worked out is known: shown, never sent.
 - **Two devices.** In the profile and in notes, only what changed here goes up. What was deleted on one is deleted on the other, and an
   undo brings it back on both. Two readings of the same day of a band are put together point by point; of steps and of the day's
   totals the higher stays, and of a night, the one that goes on for longer.

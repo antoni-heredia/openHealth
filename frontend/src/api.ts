@@ -6,6 +6,7 @@ import { CapacitorHttp } from '@capacitor/core'
 import { basePath } from './router.ts'
 import { isNative, mode, server, setToken, token } from './lib/native.ts'
 import { ApiError, fromServer, makeApi, NoAnswer, type Call, type User } from './endpoints.ts'
+import type { Kept } from './lib/kept.ts'
 import { indexedDbKv } from './lib/kv.ts'
 import { createLocal } from './lib/local.ts'
 import { createReplica } from './lib/replica.ts'
@@ -87,18 +88,28 @@ async function remember(path: string, data: unknown) {
 /** What a screen is made of without the account's copy; who the other people on the server are is not kept. */
 const KEPT = /^\/api\/(me$|config$|v1\/)/
 
+/** The server, and what it answers is kept. */
+const keeping: Call = async <T,>(method: string, path: string, body?: unknown): Promise<T> => {
+  const data = await serverCall<T>(method, path, body)
+  if (method === 'GET' && (isNative ? KEPT.test(path) : path === '/api/config')) remember(path, data).catch(() => {})
+  return data
+}
+
+/** What is kept of that account; nothing when it is another one's, or nobody knows whose. */
+async function keptOf(userId: string): Promise<Kept[]> {
+  const me = await kv.get<{ data: { user?: User } }>('cache', '/api/me')
+  if (me?.data.user?.id !== userId) return []
+  const paths = await kv.keys('cache')
+  return (await Promise.all(paths.map(async path => ({ path, ...(await kv.get<Omit<Kept, 'path'>>('cache', path))! })))).filter(x => x.at)
+}
+
 /**
  * What the server said last time when it cannot be reached (no answer, or a proxy's error): what the instance offers, the
  * apps it reads and, on a phone, everything it read until its copy of the account is whole.
  */
 const serverOrKept: Call = async <T,>(method: string, path: string, body?: unknown): Promise<T> => {
-  if (method !== 'GET' || !(isNative ? KEPT.test(path) : path === '/api/config')) return serverCall<T>(method, path, body)
-  try {
-    const data = await serverCall<T>(method, path, body)
-    remember(path, data).catch(() => {})
-    return data
-  } catch (e) {
-    if (fromServer(e)) throw e
+  try { return await keeping<T>(method, path, body) } catch (e) {
+    if (method !== 'GET' || fromServer(e)) throw e
     const kept = await kv.get<{ data: T }>('cache', path).catch(() => undefined)
     if (kept) return kept.data
     throw e
@@ -119,6 +130,8 @@ export const replica = createReplica({
   open: userId => indexedDbKv(`openhealth-${userId}`, isNative),
   remote: serverCall,
   before: serverOrKept,
+  ask: keeping,
+  kept: keptOf,
   everything: installed,
   arriving: oldest => { if (isNative) sendAgainFrom(oldest) },
   // Only over https (and in the phone app) can tabs wait for each other; elsewhere each tab keeps its own order

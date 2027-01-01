@@ -6,6 +6,10 @@ release's notes say what its betas brought too.
 
 ## Unreleased
 
+- A phone updated while its server was already down shows everything it had last seen, together with what is added meanwhile (before,
+  that was kept but not shown until the server was back). If the server comes back from an older backup, what the phone had seen
+  after it goes up again too, also from a phone that went on with "On this phone only".
+
 ## 0.4.0-beta.18 — 2027-01-01
 
 - openHealth works without its server, on the phone and on the web. Each device keeps its own copy of the account: everything can be

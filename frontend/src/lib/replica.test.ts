@@ -4,6 +4,7 @@
 import fs from 'node:fs'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { ApiError, makeApi, type Api, type Call } from '../endpoints.ts'
+import { draftOf, type Kept } from './kept.ts'
 import { memoryKv, type Kv } from './kv.ts'
 import { createLocal } from './local.ts'
 import { createReplica } from './replica.ts'
@@ -39,9 +40,9 @@ afterEach(() => t.stop())
 const get = async (path: string) => (await as(`/api/v1/${path}`)).body
 
 type Line = 'up' | 'cut' | 'proxy' | 'signed-out' | 'old'
-/** A device signed in to the server. [kv] kept from before: the app opened again. */
-function device({ kv = memoryKv(), everything = true }: { kv?: Kv; everything?: boolean } = {}) {
-  const line = { is: 'up' as Line, log: [] as string[], after: null as null | ((method: string, path: string) => void) }
+/** A device signed in to the server. [kv] kept from before: the app opened again. [kept]: the server's last answers, as api.ts keeps them. */
+function device({ kv = memoryKv(), everything = true, kept, is = 'up' }: { kv?: Kv; everything?: boolean; kept?: Kept[]; is?: Line } = {}) {
+  const line = { is, log: [] as string[], after: null as null | ((method: string, path: string) => void) }
   const remote: Call = async (method, path, body) => {
     line.log.push(`${method} ${path.replace(/\?.*/, '')}`)
     if (line.is === 'cut') throw new TypeError('Failed to fetch')
@@ -55,11 +56,18 @@ function device({ kv = memoryKv(), everything = true }: { kv?: Kv; everything?: 
   }
   const arrived: object[] = []
   // Nothing goes up by itself in the tests: they say when
-  const replica = createReplica({ open: () => kv, remote, everything: () => everything, arriving: o => arrived.push(o), delayMs: 1e8 })
+  const ask: Call = async <T,>(method: string, path: string, body?: unknown) => {
+    const data = await remote<T>(method, path, body)
+    if (kept && method === 'GET') keep(kept, path, data)
+    return data
+  }
+  const replica = createReplica({ open: () => kv, remote, ask, kept: async () => structuredClone(kept ?? []), everything: () => everything, arriving: o => arrived.push(o), delayMs: 1e8 })
   replica.open('u_toni')
   return { kv, line, replica, arrived, api: makeApi(replica.call) }
 }
 type Device = ReturnType<typeof device>
+let tick = now
+const keep = (kept: Kept[], path: string, data: unknown) => { kept.splice(0, Infinity, ...kept.filter(x => x.path !== path), { path, at: (tick = Math.max(tick + 1, Date.now())), data: structuredClone(data) }) }
 const until = async (f: () => boolean | Promise<boolean>) => { for (let i = 0; i < 300 && !(await f()); i++) await new Promise(r => setTimeout(r, 10)); expect(await f()).toBe(true) }
 const wait = (ms = 15) => new Promise(r => setTimeout(r, ms))
 /** In step, with nothing left to send; and then nothing more is said. */
@@ -742,5 +750,199 @@ describe('a phone left on its own, whose server comes back', () => {
     await join()
     expect(await local.hasData()).toBe(false)
     expect(sizes(await shown(server()))).toEqual([3, 2, 2, 1, 1, 1])
+  })
+})
+
+describe('updated with the server already down: no copy yet, only its last answers', () => {
+  /** The app from before the copy: straight to the server, and what it answers is kept. */
+  const before = (kept: Kept[]) => makeApi(async <T,>(method: string, path: string, body?: unknown) => {
+    const r = await as(path, { method, body })
+    if (r.status >= 300) throw new ApiError(r.status, r.body?.code, r.body?.error)
+    if (method === 'GET') keep(kept, path, r.body)
+    return r.body as T
+  })
+  /** What it asks for going through its screens. */
+  async function look(api: Api) {
+    const from = midnight(30), today = dayAgo(0), week = dayAgo(6)
+    await Promise.all([api.profile(), api.summary(), api.vitals(), api.labs(), api.ecgStrips(), api.activity(tz), api.nights(dayAgo(30), today), api.energy(tz, dayAgo(28), today)])
+    for (const type of ['weight', 'bp'] as const) await api.measurements({ type, from, to: now + DAY, limit: 1000 })
+    await api.sessions({ from: midnight(6), limit: 1000 })
+    for (const metric of ['steps', 'hr']) await api.curves({ metric, from: week, to: today })
+  }
+  const steps = (ago: number, each: number) => ({ device: BAND, metric: 'steps' as const, tz, points: [36, 40, 44].map((q): [number, number] => [midnight(ago) / MIN + q * 15, each]) })
+  async function lived() {
+    const kept: Kept[] = [], old = before(kept)
+    await old.saveProfile({ heightCm: 170, sex: 'f', birthDate: '1990-01-01', goalWeightKg: 65 })
+    await old.addMeasurements([weight(3, 71), weight(2, 70.5), pressure(3)])
+    await old.addSessions([ride(3)]); await old.saveDaily([{ day: dayAgo(3), steps: 8000, activeKcal: 300, totalKcal: 2100 }])
+    await old.saveCurves([pulse(3), steps(3, 400)]); await old.addSleeps([night(3)]); await old.addLab(report)
+    const ecg = await old.addEcg(strip(3))
+    await look(old)
+    return { kept, old, ecg }
+  }
+  const TABLES = ['measurements', 'sessions', 'lab_reports', 'ecg_strips', 'daily_activity', 'sleeps', 'curves']
+  /** The server's data as it is now, to be put back. */
+  const backup = () => { const rows = TABLES.map(x => [x, t.db.prepare(`SELECT * FROM ${x}`).all()] as const); return () => {
+    for (const x of TABLES) t.db.exec(`DELETE FROM ${x}`)
+    for (const [x, list] of rows) for (const r of list) t.db.prepare(`INSERT INTO ${x} (${Object.keys(r)}) VALUES (${Object.keys(r).map(() => '?')})`).run(...Object.values(r) as any[])
+  } }
+  const plain = (x: any) => JSON.parse(JSON.stringify(x, (k, v) => (['updatedAt', 'age'].includes(k) ? undefined : v)))
+
+  for (const down of ['cut', 'proxy', 'signed-out'] as const) {
+    test(`what it knew is there, with what is added; back as it was, once (${down})`, async () => {
+      const { kept, old } = await lived()
+      const was = plain({ nights: await old.nights(), labs: await old.labs(), ecg: await old.ecgStrips(), profile: await old.profile(), summary: await old.summary(), energy: await old.energy(tz, dayAgo(3), dayAgo(3)) })
+      const a = device({ kept, is: down })
+      await a.replica.sync()
+      expect(plain({ nights: await a.api.nights(), labs: await a.api.labs(), ecg: await a.api.ecgStrips(), profile: await a.api.profile(), summary: await a.api.summary(), energy: await a.api.energy(tz, dayAgo(3), dayAgo(3)) })).toEqual(was)
+      // Days later, and asked for other dates than then
+      await a.api.addMeasurements([weight(1, 70), pressure(1)])
+      await a.api.addSessions([ride(1)]); await a.api.saveCurves([pulse(1)]); await a.api.addSleeps([night(1)])
+      expect((await a.api.measurements({ type: 'weight', from: midnight(29), to: now })).measurements.map(m => (m.value as any).kg)).toEqual([70, 70.5, 71])
+      expect((await a.api.measurements({ type: 'bp' })).measurements).toHaveLength(2)
+      expect((await a.api.nights()).nights.map(n => n.day)).toEqual([dayAgo(3), dayAgo(1)])
+      expect((await a.api.summary()).weight!.latest.value.kg).toBe(70)
+      expect((await a.api.sessions()).sessions).toHaveLength(2)
+      expect((await a.api.vitals()).metrics.find(m => m.metric === 'hr')!.day).toBe(dayAgo(1))
+      a.line.is = 'up'
+      await settled(a)
+      const there = await alike(a)
+      expect([there.measurements.length, there.sessions.length, there.nights.nights.length, there.labs.length, there.ecg.length, there.daily.length]).toEqual([5, 2, 2, 1, 1, 1])
+      expect(there.daily[0]).toMatchObject({ steps: 8000, activeKcal: 300, totalKcal: 2100 })
+    })
+  }
+
+  test('the server comes back from a backup older than what was known: that goes up again too', async () => {
+    const { kept, old } = await lived()
+    const put = backup()
+    await old.addMeasurements([weight(1, 69.5), pressure(1)]); await old.addSessions([ride(1)]); await old.saveCurves([pulse(1), steps(1, 500)])
+    await old.addSleeps([night(1)]); await old.addLab({ ...report, title: 'After the backup' })
+    const strip1 = await old.addEcg(strip(1))
+    await look(old); await old.ecgStrip(strip1.id)
+    const whole = await shown(server())
+    const a = device({ kept, is: 'cut' })
+    await a.replica.sync()
+    put()
+    expect((await shown(server())).measurements).toHaveLength(3)
+    a.line.is = 'up'
+    await a.replica.sync(); await a.replica.sync()
+    await settled(a)
+    expect(await alike(a)).toEqual(whole)
+  })
+
+  test('the same, left on its own meanwhile: joining, what was known goes with what it has', async () => {
+    const { kept, old } = await lived()
+    const put = backup()
+    await old.addMeasurement(weight(1, 69.5)); await look(old)
+    const local = createLocal(memoryKv()), alone = makeApi(local.call)
+    await alone.addMeasurement(pressure(0.5))
+    put()
+    const a = device({ kept })
+    await joinAccount({ api: alone, local }, { api: a.api, replica: a.replica, userId: 'u_toni' })
+    await settled(a)
+    expect((await alike(a)).measurements).toHaveLength(5)
+  })
+
+  test('deleted before the last answer: it is not shown, nor sent to a server that lost it', async () => {
+    const { kept, old } = await lived()
+    const put = backup()
+    const m = await old.addMeasurement(pressure(1)), s = (await old.addSessions([ride(1)])).sessions[0]
+    await look(old)
+    await old.measurements({ from: midnight(9), to: now, limit: 1000 })
+    await old.deleteMeasurement(m.id); await old.deleteSessions([s.id])
+    await old.measurements({ type: 'bp', limit: 1000 }); await old.sessions({ from: midnight(20), limit: 1000 })
+    const a = device({ kept, is: 'cut' })
+    await a.replica.sync()
+    expect((await a.api.measurements()).measurements).toHaveLength(3)
+    expect((await a.api.sessions()).sessions).toHaveLength(1)
+    put()
+    a.line.is = 'up'
+    await settled(a)
+    expect((await alike(a)).measurements).toHaveLength(3)
+  })
+
+  test('what was known can be changed, deleted and brought back; what was not says it needs the server', async () => {
+    const { kept } = await lived()
+    const a = device({ kept, is: 'cut' })
+    await a.replica.sync()
+    const [w2, w3] = (await a.api.measurements({ type: 'weight' })).measurements, [bp] = (await a.api.measurements({ type: 'bp' })).measurements
+    await a.api.updateMeasurement(w2.id, { note: 'After lunch' })
+    await a.api.deleteMeasurement(w3.id)
+    await a.api.deleteMeasurement(bp.id); await a.api.restoreMeasurements([bp.id])
+    await a.api.saveProfile({ goalWeightKg: 64 })
+    await expect(a.api.deleteMeasurement('00000000-0000-4000-8000-000000000000')).rejects.not.toHaveProperty('status')
+    await expect(a.api.measurements({ type: 'spo2' })).rejects.toBeTruthy()
+    a.line.is = 'up'
+    await settled(a)
+    const there = await alike(a)
+    expect(there.measurements.map((m: any) => m.note).sort()).toEqual(['', 'After lunch'])
+    expect(there.profile).toMatchObject({ goalWeightKg: 64, heightCm: 170 })
+  })
+
+  test('with an older server, what it answered last each time', async () => {
+    const { kept, old } = await lived()
+    const a = device({ kept, is: 'old' })
+    await a.replica.sync()
+    const [m] = (await a.api.measurements({ type: 'bp' })).measurements
+    await a.api.addMeasurement(weight(1, 69)); await a.api.deleteMeasurement(m.id)
+    await old.addMeasurement(weight(0.5, 68.5))
+    await look(a.api)
+    a.line.is = 'cut'
+    await a.replica.sync()
+    const kg = async (x: Api) => (await x.measurements({ type: 'weight' })).measurements.map(w => (w.value as any).kg)
+    expect(await kg(a.api)).toEqual([68.5, 69, 70.5, 71])
+    expect((await a.api.measurements({ type: 'bp' })).measurements).toEqual([])
+    // The app opened again, still without it; then it comes back updated
+    const b = device({ kv: a.kv, kept, is: 'cut' })
+    await b.api.addMeasurement(weight(0.2, 68))
+    expect(await kg(b.api)).toEqual([68, 68.5, 69, 70.5, 71])
+    b.line.is = 'up'
+    await settled(b)
+    expect(await kg(server())).toEqual([68, 68.5, 69, 70.5, 71])
+    await alike(b)
+  })
+
+  test('a night is known as it was shown, its times corrected: the one the band gave, on the server, stays', async () => {
+    const { kept, old } = await lived()
+    const first = midnight(2) / MIN
+    // Awake for the first 15 minutes, by the pulse
+    await old.saveCurves([{ ...pulse(2), points: Array.from({ length: 84 }, (_, i): [number, number] => [first + i * 5, i < 4 ? 95 : 55]) }])
+    await old.addSleeps([night(2)])
+    await look(old)
+    const raw = (await old.allSleeps()).sleeps
+    kept.splice(0, Infinity, ...kept.filter(x => !x.path.includes('all=1')))
+    const a = device({ kept, is: 'cut' })
+    await a.replica.sync()
+    expect((await a.api.nights()).nights.at(-1)!.sleeps[0].start).toBeGreaterThan(midnight(2))
+    a.line.is = 'up'
+    await settled(a)
+    expect((await server().allSleeps()).sleeps).toEqual(raw)
+    await alike(a)
+  })
+
+  test('a later answer does not go over what was changed here and has not gone up', async () => {
+    const { kept, old } = await lived()
+    const a = device({ kept, is: 'cut' })
+    await a.replica.sync()
+    const [m] = (await a.api.measurements({ type: 'bp' })).measurements
+    await a.api.updateMeasurement(m.id, { note: 'Calm' })
+    await a.api.saveProfile({ goalWeightKg: 64 })
+    await look(old)
+    const b = device({ kv: a.kv, kept, is: 'cut' })
+    expect((await b.api.measurements({ type: 'bp' })).measurements[0].note).toBe('Calm')
+    b.line.is = 'up'
+    await settled(b)
+    const there = await alike(b)
+    expect(there.measurements.filter((x: any) => x.note === 'Calm')).toHaveLength(1)
+    expect(there.profile.goalWeightKg).toBe(64)
+  })
+
+  test('a list cut short says nothing of what comes before it', () => {
+    const m = (id: string, at: number) => ({ id, type: 'weight', at })
+    const list = (path: string, at: number, measurements: object[], more = false): Kept => ({ path: '/api/v1/measurements' + path, at, data: { measurements, more } })
+    const ids = (...x: Kept[]) => draftOf(x).rows.measurements.map(r => r.id).sort()
+    expect(ids(list('?limit=1', 2, [m('b', 20)], true), list('', 1, [m('a', 10), m('c', 30)]))).toEqual(['a', 'b'])
+    expect(ids(list('?type=bp', 2, []), list('?from=15', 1, [m('b', 20)]))).toEqual(['b'])
+    expect(ids(list('?from=5&to=15', 2, []), list('', 1, [m('a', 10), m('b', 20)]))).toEqual(['b'])
   })
 })

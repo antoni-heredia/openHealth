@@ -8,8 +8,9 @@
 // row, which may have another id than here, or none. So what is sent takes the row the server answers ([adopt]) instead of
 // insisting; deletions are kept as tombstones on both sides, and an undo goes up as one.
 
-import { ApiError, fromServer, type Call, type Curve, type EcgStrip } from '../endpoints.ts'
+import { ApiError, fromServer, NoAnswer, type Call, type Curve, type EcgStrip } from '../endpoints.ts'
 import type { Kv, Op, StoreName } from './kv.ts'
+import { draftOf, question, type Kept } from './kept.ts'
 import { createLocal, DATA, type Local, type StoredCurve, type StoredSleep } from './local.ts'
 import { curveKey, curveStats, mergeDay, METRICS, pointsTag, type Metric, type Point } from '../../../core/curves.ts'
 import { BLANK_PROFILE, PROFILE_KEYS, type ProfileFields } from '../../../core/profile.ts'
@@ -69,8 +70,12 @@ export interface ReplicaOptions {
   open: (userId: string) => Kv & { destroy?: () => Promise<void> }
   /** The server itself: an answer of its own, or an error. */
   remote: Call
-  /** What answers the screens until there is a whole copy, and what the copy doesn't have (the account, the links). */
+  /** What answers the screens what the copy doesn't have (the account, the links). */
   before?: Call
+  /** What answers them the rest until there is a whole copy: the server, whose answers are kept. */
+  ask?: Call
+  /** The server's last answers of this account, which the copy starts from until the server gives it whole. */
+  kept?: (userId: string) => Promise<Kept[]>
   /** Whether to bring the points of every curve and the samples of every ECG, or only of what is opened. */
   everything: () => boolean
   /** Something is about to come that was saved on the server at [oldest], by store: lib/healthOut.ts had gone past it. */
@@ -91,7 +96,7 @@ function queue() {
   }
 }
 
-export function createReplica({ open: storage, remote, before = remote, everything, arriving = () => {}, alone = queue(), delayMs = 1000 }: ReplicaOptions) {
+export function createReplica({ open: storage, remote, before = remote, ask: asked = before, kept = async () => [], everything, arriving = () => {}, alone = queue(), delayMs = 1000 }: ReplicaOptions) {
   let user: string | null = null
   let kv: (Kv & { destroy?: () => Promise<void> }) | null = null
   let local: Local | null = null
@@ -99,6 +104,10 @@ export function createReplica({ open: storage, remote, before = remote, everythi
   let quiet: Local | null = null
   /** There is a whole copy: from then on the screens read it, not the server. */
   let ready = false
+  /** There is not, but there is what the server answered last ([draw]): without the server, the screens read that. */
+  let draft = false
+  /** The server has answered something since it was drawn. */
+  let heard = false
   /** Changes sent straight to the server while there is no whole copy: the ones on their way, and how many there have been. */
   const straight = new Set<Promise<unknown>>()
   let went = 0
@@ -197,6 +206,7 @@ export function createReplica({ open: storage, remote, before = remote, everythi
         local = createLocal(noting(k))
         quiet = createLocal(notingProfile(k))
         ready = !!cursor
+        if (!cursor) await draw(k, userId).catch(() => {})
         seen = cursor?.rev ?? null
         say({ state: 'ok', syncedAt: cursor?.syncedAt ?? null })
         await count()
@@ -210,7 +220,7 @@ export function createReplica({ open: storage, remote, before = remote, everythi
   /** Stops using it; it stays on the device, with what it still has to send, for when the account is back. */
   function close() {
     clearTimeout(timer)
-    user = null; kv = null; local = null; quiet = null; ready = false; filled = false; seen = null
+    user = null; kv = null; local = null; quiet = null; ready = false; draft = false; heard = false; filled = false; seen = null
     refusals.clear(); absent.clear(); became.clear()
     say(NONE)
   }
@@ -221,6 +231,42 @@ export function createReplica({ open: storage, remote, before = remote, everythi
     close()
     await k?.destroy?.()
   }
+
+  // ---------- Until there is a whole copy: what the server answered last ----------
+
+  /**
+   * What the last answers say of the account, into the copy (lib/kept.ts), but for what was changed here since. With the first
+   * whole answer it is taken as any other copy: the server's rows go over these, and what it lost goes up.
+   */
+  const draw = (k: Kv, who: string) => alone(`copy ${who}`, async () => {
+    if (await k.get<Cursor>('meta', 'sync')) return
+    const since = (await k.get<{ at: number }>('meta', 'draft'))?.at ?? -Infinity
+    if (user === who) { draft = since > -Infinity; heard = false }
+    const answers = (await kept(who)).filter(x => x.path.startsWith('/api/v1/'))
+    const at = Math.max(-Infinity, ...answers.map(x => x.at))
+    if (!(at > since)) return
+    const d = draftOf(answers)
+    const pending = new Set(await k.keys('pending'))
+    const free = (store: Sent, key: string) => !pending.has(nameOf({ store, key }))
+    const ops: Op[] = []
+    for (const store of ['measurements', 'sessions', 'labs', 'ecg', 'sleeps'] as const) {
+      const ids = new Set(d.rows[store].map(x => x.id))
+      for (const value of d.rows[store]) if (free(store, value.id)) ops.push({ store, key: value.id, value })
+      // Drawn before, and gone by a later answer
+      for (const x of await k.all<any>(store)) if (!ids.has(x.id) && free(store, x.id) && d.covered(store, x, Math.max(since, x.createdAt))) ops.push({ store, key: x.id })
+    }
+    for (const value of d.daily) if (free('daily', value.day)) ops.push({ store: 'daily', key: value.day, value })
+    for (const { row, points } of d.curves) {
+      const key = curveKey(row)
+      if (free('curves', key)) ops.push({ store: 'curves', key, value: row }, ...(points ? [{ store: 'points' as const, key, value: points }] : []))
+    }
+    for (const [key, value] of d.samples) ops.push({ store: 'samples', key, value })
+    if (d.profile && free('meta', 'profile')) ops.push({ store: 'meta', key: 'profile', value: d.profile })
+    await k.write([...ops, { store: 'meta', key: 'draft', value: { at } }])
+    if (user !== who) return
+    draft = true
+    dataChanged()
+  })
 
   // ---------- Down: what the server has ----------
 
@@ -291,7 +337,8 @@ export function createReplica({ open: storage, remote, before = remote, everythi
       for (const key of have.keys()) {
         if (key in versions || !free(store, key)) continue
         // Nobody deleted it: the server lost it (an older backup put back). It goes up again, if it is whole here
-        if (!(key in dropped) && (!weighed || weighed.has(key) || have.get(key).deletedAt)) ops.push(again(store, key, null))
+        // What was worked out from it is not it (lib/kept.ts)
+        if (!have.get(key).draft && !(key in dropped) && (!weighed || weighed.has(key) || have.get(key).deletedAt)) ops.push(again(store, key, null))
         else ops.push({ store, key }, ...(weighs ? [{ store: weighs, key }] : []))
       }
     }
@@ -647,6 +694,7 @@ export function createReplica({ open: storage, remote, before = remote, everythi
       if (everything() && !filled) fill(k, here)
     } catch (e) {
       if (!here()) return status
+      if (!ready && heard) await draw(k, who).catch(() => {})
       await count().catch(() => {})
       failed(e)
     }
@@ -818,6 +866,15 @@ export function createReplica({ open: storage, remote, before = remote, everythi
 
   // ---------- The api the screens use ----------
 
+  /** What was drawn of the account says; null when it knows nothing of what is asked for, which is not that there is none. */
+  async function drafted<T>(k: Kv, l: Local, path: string): Promise<{ is: T } | null> {
+    const is = await l.call<any>('GET', path).catch(() => undefined)
+    if (is === undefined) return null
+    if (path === '/api/v1/profile') return await k.get('meta', 'profile') ? { is } : null
+    const says = (x: any): boolean => (Array.isArray(x) ? x.length > 0 : x && typeof x === 'object' ? Object.values(x).some(says) : typeof x === 'number' && x > 0)
+    return says(is) || (await kept(user!)).some(x => question(x.path) === question(path)) ? { is } : null
+  }
+
   /** What is made here has its id from here: sent twice (an answer that was lost), it is one. */
   const named = (method: string, path: string, body: any) => {
     if (method !== 'POST' || !body || !/^\/api\/v1\/(measurements|labs|ecg)$/.test(path)) return body
@@ -828,30 +885,42 @@ export function createReplica({ open: storage, remote, before = remote, everythi
   const renamed = (path: string, body: any): [string, any] => (became.size
     ? [path.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gi, idNow), Array.isArray(body?.ids) ? { ...body, ids: body.ids.map(idNow) } : body] : [path, body])
 
-  const call: Call = async <T,>(method: string, asked: string, given?: unknown): Promise<T> => {
+  const call: Call = async <T,>(method: string, wanted: string, given?: unknown): Promise<T> => {
     await opening
     const [k, l, p] = [kv, local, quiet]
-    if (!k || !l || !p || !asked.startsWith('/api/v1/') || !l.has(method, asked) || NEEDS_SERVER.has(`${method} ${asked}`)) {
-      const answer = await before<T>(method, asked, given)
+    if (!k || !l || !p || !wanted.startsWith('/api/v1/') || !l.has(method, wanted) || NEEDS_SERVER.has(`${method} ${wanted}`)) {
+      const answer = await before<T>(method, wanted, given)
       // What only the server does (openGym's weigh-ins, a Zepp Life file) leaves something there to bring
-      if (k && method !== 'GET' && asked.startsWith('/api/v1/')) sync().catch(() => {})
+      if (k && method !== 'GET' && wanted.startsWith('/api/v1/')) sync().catch(() => {})
       return answer
     }
-    const [path, body] = renamed(asked, named(method, asked, given))
+    const [path, body] = renamed(wanted, named(method, wanted, given))
     const here = () => change(() => (path === '/api/v1/bands/delete' ? forgetBand(k, body?.device) as Promise<T> : (path === '/api/v1/profile' ? p : l).call<T>(method, path, body)))
     if (!ready) {
-      const keeps = ADDS.has(`${method} ${path}`)
       const silent = ['offline', 'error', 'refused'].includes(status.state)
-      if (!(keeps && silent)) {
+      if (method === 'GET') {
+        // Known to be down, the screens don't wait for it
+        const first = silent && draft ? await drafted<T>(k, l, path) : null
+        if (first) return first.is
+        try { const answer = await asked<T>(method, path); heard = true; return answer } catch (e) {
+          if (fromServer(e) && e.status !== 401) throw e
+          const it = draft ? await drafted<T>(k, l, path) : (await kept(user!)).filter(x => x.path === path).map(x => ({ is: x.data as T }))[0]
+          if (it) return it.is
+          throw e
+        }
+      }
+      const keeps = ADDS.has(`${method} ${path}`)
+      if (!(silent && (keeps || draft))) {
         try {
-          const going = before<T>(method, path, body)
-          if (method === 'GET') return await going
+          const going = asked<T>(method, path, body)
           straight.add(going)
           try { return await going } finally { straight.delete(going); went++ }
-        } catch (e) { if (!keeps || (fromServer(e) && e.status !== 401)) throw e }
+        } catch (e) { if (!(keeps || draft) || (fromServer(e) && e.status !== 401)) throw e }
       }
-      // No whole copy yet and no server: what is measured meanwhile is kept, and goes up with the first answer
-      return here()
+      // No whole copy yet and no server: what is measured meanwhile is kept, and goes up with the first answer. Of what was
+      // there, only what was drawn can be changed
+      try { return await here() } catch (e) { if (keeps || !(e instanceof ApiError && e.status === 404)) throw e }
+      throw new NoAnswer('that is only on the server')
     }
     if (method === 'GET') {
       await weigh(k, path)
