@@ -9,6 +9,7 @@ import { Icon, VITAL_ICONS } from '../components/icons.tsx'
 import { MeasureSheet } from '../components/MeasureSheet.tsx'
 import { ShareButton } from '../components/ShareSheet.tsx'
 import { Card, Empty, Group, Row, Screen, Spinner, Tile, useData } from '../components/ui.tsx'
+import { orNeedsServer } from '../components/SyncBar.tsx'
 import { TrendChart, type Series } from '../components/TrendChart.tsx'
 import { SECOND, VITAL_COLORS, VITAL_DIGITS, VITAL_NAMES, VITAL_NOTES, VITAL_UNITS, type VitalMetric } from '../lib/bandText.ts'
 import { modelOf, useBand } from '../lib/bands.ts'
@@ -117,7 +118,7 @@ export function Vital({ metric }: { metric: VitalMetric }) {
     <Screen title={t(VITAL_NAMES[metric])} back={() => goBack('/health')}>
       {chips}
       {!days.data && !days.error && <Spinner />}
-      {(days.error || one.error) && <Card><div className="error">{t('Could not load. Try again.')}</div></Card>}
+      {(days.error || one.error) && <Card><div className="error">{orNeedsServer(days.error ?? one.error, t('Could not load. Try again.'))}</div></Card>}
       {days.data && !list.length && (never
         ? <Empty icon={<Icon.band />} title={t('Nothing yet')} text={isNative ? t('It comes from a band.') : t('It comes from a band, with the phone app.')}
           action={isNative && !band ? <a className="btn small" {...linkTo('/you/band')}><Icon.band />{t('Add a band')}</a> : undefined} />

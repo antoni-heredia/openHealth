@@ -3,15 +3,17 @@
 
 import { useEffect, useState } from 'react'
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
-import { api, ApiError, type User } from '../api.ts'
+import { api, ApiError, noServer, type User } from '../api.ts'
 import { t } from '../i18n.ts'
 import { Icon } from '../components/icons.tsx'
 import { Segmented } from '../components/ui.tsx'
+import { needsServer } from '../components/SyncBar.tsx'
 import { SIGNIN_ERRORS } from '../lib/errors.ts'
 import { LangPicker } from '../components/LangPicker.tsx'
 import { APK_URL } from '../lib/update.ts'
 
 const message = (e: unknown) => {
+  if (noServer(e)) return needsServer()
   if (e instanceof ApiError) {
     return t(SIGNIN_ERRORS[e.code] ?? 'Something went wrong. Try again.')
   }

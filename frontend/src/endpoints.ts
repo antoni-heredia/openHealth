@@ -51,8 +51,14 @@ export class ApiError extends Error {
   }
 }
 
+/** There was no answer at all: no network, the server off, or too long a wait. */
+export class NoAnswer extends Error {}
+
 /** The server itself said no: not a proxy's page while it is down, nor a failure of its own. */
 export const fromServer = (e: unknown): e is ApiError => e instanceof ApiError && e.status < 500 && e.code !== 'bad-response'
+
+/** The server was not there to answer: what only it can do waits for it (components/SyncBar.tsx NeedsServer). */
+export const noServer = (e: unknown) => e instanceof NoAnswer || (e instanceof ApiError && !fromServer(e))
 
 /** One request: method, path (with its query) and body → the answer's JSON, or an ApiError. */
 export type Call = <T>(method: string, path: string, body?: unknown) => Promise<T>

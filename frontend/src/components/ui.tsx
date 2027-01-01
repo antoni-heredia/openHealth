@@ -3,6 +3,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { replica } from '../api.ts'
 import { Icon } from './icons.tsx'
 import { t } from '../i18n.ts'
 import { sheetOpen } from '../router.ts'
@@ -170,6 +171,8 @@ let round = 0
 const waiting = new Set<() => void>()
 /** Everything on screen, fetched again; what there is stays until the new comes. */
 export function reloadAll() { round++; waiting.forEach(f => f()) }
+// What the server brings to the account's copy shows by itself
+replica.onData(reloadAll)
 
 /** What the main screens last showed, so coming back to one shows it at once, where it was, while the new comes. In memory
     only, and forgotten on leaving the account. */

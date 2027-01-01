@@ -50,6 +50,8 @@ export function sheetOpen(close: () => void): () => void {
   }
 }
 
+/** The screen that is open now. */
+export const currentPath = () => current().split('?')[0]
 const current = () => {
   const p = location.pathname.slice(basePath().length) || '/'
   return p + location.search

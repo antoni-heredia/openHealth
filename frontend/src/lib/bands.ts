@@ -2,7 +2,7 @@
 // what it gives saved piece by piece. The radio is GattPlugin.kt; what the bytes mean, the band's driver. docs/BANDS.md.
 
 import { useSyncExternalStore } from 'react'
-import { ApiError, kv, localApi, serverApi } from '../api.ts'
+import { api, ApiError, kv } from '../api.ts'
 import { BandError, createLink, type BandLink, type Heard } from '../../../core/bands/link.ts'
 import { keepClocks, type BandAlarm, type BandContext, type BandWarnings } from '../../../core/bands/driver.ts'
 import { recognise, speaks, type Known } from '../../../core/bands/index.ts'
@@ -11,7 +11,7 @@ import { bytesHex, hexBytes } from '../../../core/gatt.ts'
 import type { CurveInput, Metric } from '../../../core/curves.ts'
 import type { SleepInput } from '../../../core/sleep.ts'
 import { bandDeleted, healthPush } from './healthOut.ts'
-import { Ble, bluetoothReady, Gatt, mode, phoneSettings, setPhoneSettings, type Connected, type Nearby, type PhoneBand } from './native.ts'
+import { Ble, bluetoothReady, Gatt, phoneSettings, setPhoneSettings, type Connected, type Nearby, type PhoneBand } from './native.ts'
 
 const MINUTE = 60_000
 /** Opening the app reads the band when the last read is older than this. */
@@ -36,6 +36,8 @@ export interface BandState {
 let state: BandState = { phase: 'idle', problem: null, news: 0, oldServer: false, now: null, pulled: false }
 const listeners = new Set<() => void>()
 const set = (p: Partial<BandState>) => { state = { ...state, ...p }; listeners.forEach(f => f()) }
+/** Being read, or measuring: it is not the moment to move things from one place to another. */
+export const bandBusy = () => state.phase !== 'idle'
 export const useBand = () => useSyncExternalStore(f => { listeners.add(f); return () => { listeners.delete(f) } }, () => state)
 
 /** The band's settings, changed on top of what they are now; nothing when it was forgotten meanwhile. */
@@ -47,7 +49,7 @@ function patch(address: string, p: Partial<PhoneBand>) {
 /** The model of a band and its driver: the one it answered to or, before that, the first it may be. */
 export const modelOf = (band: { name: string; driver?: string }): Known | null => recognise(band.name, band.driver)[0] ?? null
 
-// ---------- Saving: the phone itself, or the server (kept until it takes it) ----------
+// ---------- Saving: the phone itself, or its copy of the account (kept until it is there) ----------
 
 type Piece = { curve: CurveInput } | { sleeps: SleepInput[] }
 let pieces = 0
@@ -58,7 +60,6 @@ let flushing: Promise<void> | null = null
 export const flushBand = () => (flushing ??= flush().finally(() => { flushing = null }))
 
 async function flush() {
-  const api = mode() === 'local' ? localApi : serverApi
   const keys = (await kv.keys('bandOutbox')).sort()
   for (let i = 0; i < keys.length; i += 50) {
     const part = keys.slice(i, i + 50)
@@ -391,7 +392,7 @@ export async function forgetBand(data: boolean) {
   if (data) {
     await kv.clear('bandOutbox')
     // A server without room for bands has nothing of it to delete
-    await (mode() === 'local' ? localApi : serverApi).deleteBandData(band.name).catch(e => { if (!(e instanceof ApiError && e.status === 404)) throw e })
+    await api.deleteBandData(band.name).catch(e => { if (!(e instanceof ApiError && e.status === 404)) throw e })
     await bandDeleted().catch(() => {})
   }
   setPhoneSettings({ band: null })

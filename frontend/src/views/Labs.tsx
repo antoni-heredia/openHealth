@@ -9,6 +9,7 @@ import { goBack, linkTo, navigate } from '../router.ts'
 import { Icon } from '../components/icons.tsx'
 import { Card, Empty, Group, Row, Screen, Sheet, Spinner, useData } from '../components/ui.tsx'
 import { TrendChart } from '../components/TrendChart.tsx'
+import { orNeedsServer } from '../components/SyncBar.tsx'
 import { flagOf, markerName, markerOf, type LabFlag } from '../../../core/labs.ts'
 import { FLAG_NAMES, READ_ERRORS } from '../lib/labText.ts'
 
@@ -58,7 +59,7 @@ export function Labs() {
       const d = await api.readLabPdf(await toBase64(f))
       setDraft({ date: d.date ?? new Date().toISOString().slice(0, 10), title: '', note: '', source: 'pdf', results: d.results })
     } catch (e) {
-      setProblem(t(READ_ERRORS[e instanceof ApiError ? e.code : ''] ?? 'That PDF could not be read.'))
+      setProblem(orNeedsServer(e, t(READ_ERRORS[e instanceof ApiError ? e.code : ''] ?? 'That PDF could not be read.')))
     } finally { setReading(false) }
   }
 
@@ -108,7 +109,8 @@ export function Labs() {
 
 export function LabReportView({ id }: { id: string }) {
   const data = useData(() => api.lab(id), [id])
-  const [editing, setEditing] = useState(false)
+  // As it was when it was opened: what the server brings meanwhile does not change what is being typed
+  const [editing, setEditing] = useState<Draft | null>(null)
   const r = data.data
   if (data.error) return <Screen title={t('Lab tests')} back={() => goBack('/labs')}><Card><div className="error">{t('Could not load. Try again.')}</div></Card></Screen>
   if (!r) return <Spinner />
@@ -121,7 +123,7 @@ export function LabReportView({ id }: { id: string }) {
   }
   return (
     <Screen title={cap(dayText(r.date))} subtitle={r.title || undefined} back={() => goBack('/labs')}
-      actions={<button className="icon-btn" aria-label={t('Edit')} onClick={() => setEditing(true)}><Icon.edit /></button>}>
+      actions={<button className="icon-btn" aria-label={t('Edit')} onClick={() => setEditing({ id: r.id, date: r.date, title: r.title, note: r.note, source: r.source, results: r.results })}><Icon.edit /></button>}>
       {out.length > 0 && (
         <Card>
           <div className="card-head"><span className="kicker">{tn(out.length, '{n} out of range', '{n} out of range')}</span></div>
@@ -139,7 +141,7 @@ export function LabReportView({ id }: { id: string }) {
       ))}
       {r.note && <div className="note">{r.note}</div>}
       <button className="btn danger" onClick={remove}><Icon.trash />{t('Delete')}</button>
-      {editing && <LabEditor draft={{ id: r.id, date: r.date, title: r.title, note: r.note, source: r.source, results: r.results }} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); data.reload() }} />}
+      {editing && <LabEditor draft={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); data.reload() }} />}
     </Screen>
   )
 }

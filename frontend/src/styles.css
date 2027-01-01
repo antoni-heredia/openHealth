@@ -462,8 +462,17 @@ body:has(.select-foot) .fab { display: none; }
 .zoom-back.side { left: auto; right: 0; top: -26px; }
 .zoom-back:active { background: var(--surface-3); }
 
+/* Without the server: a line on top that stays, and the bar of each screen sticks below it (components/SyncBar.tsx) */
+.sync-bar { position: sticky; top: 0; z-index: 11; padding: calc(6px + env(safe-area-inset-top)) 12px 6px; background: color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(20px); }
+.sync-bar button { display: flex; align-items: center; gap: 10px; width: 100%; max-width: 696px; margin: 0 auto; padding: 8px 12px; border: 0; border-radius: 12px; background: var(--surface-2); color: var(--label); font: inherit; font-size: 13px; line-height: 1.3; text-align: start; cursor: pointer; }
+.sync-bar svg { flex: none; width: 18px; height: 18px; color: var(--label-2); }
+.sync-bar.bad svg { color: var(--red); }
+.sync-bar span { flex: 1; min-width: 0; }
+.sync-bar b { flex: none; font-weight: 600; }
+.sync-bar ~ .screen .bar { top: var(--sync-h, 0px); height: 48px; padding-top: 0; }
+
 /* Pulling the screen down reads the band (components/PullRead.tsx) */
-.pull { position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 4px); z-index: 30; display: flex; align-items: center; width: max-content; max-width: calc(100vw - 32px);
+.pull { position: fixed; left: 50%; top: calc(max(env(safe-area-inset-top), var(--sync-h, 0px)) + 4px); z-index: 30; display: flex; align-items: center; width: max-content; max-width: calc(100vw - 32px);
   border-radius: 24px; background: var(--surface-2); color: var(--label); box-shadow: 0 8px 28px rgba(0, 0, 0, .35), inset 0 0 0 .5px var(--sep); pointer-events: none;
   transform: translate(-50%, 4px); transition: transform 320ms var(--ease), opacity 220ms var(--ease); }
 .pull.pulling { transition: none; }
@@ -518,7 +527,8 @@ body:has(.select-foot) .fab { display: none; }
   .bar { margin: 0 -32px; padding-inline: 24px; }
   .head { padding: 0 0 18px; }
   /* Without anything in it, the bar is only in the way */
-  .bar:not(.solid):not(:has(button, a)) { height: 28px; }
+  .bar:not(.solid):not(:has(button, a)), .sync-bar ~ .screen .bar:not(.solid):not(:has(button, a)) { height: 28px; }
+  .sync-bar button { max-width: 1096px; }
   /* Only a screen's own stack, not a sheet's: the cards side by side, everything else across both */
   .screen > .stack { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 16px; }
   .screen > .stack > :not(.card) { grid-column: 1 / -1; }

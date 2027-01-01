@@ -831,7 +831,12 @@ export function createReplica({ open: storage, remote, before = remote, everythi
   const call: Call = async <T,>(method: string, asked: string, given?: unknown): Promise<T> => {
     await opening
     const [k, l, p] = [kv, local, quiet]
-    if (!k || !l || !p || !asked.startsWith('/api/v1/') || !l.has(method, asked) || NEEDS_SERVER.has(`${method} ${asked}`)) return before<T>(method, asked, given)
+    if (!k || !l || !p || !asked.startsWith('/api/v1/') || !l.has(method, asked) || NEEDS_SERVER.has(`${method} ${asked}`)) {
+      const answer = await before<T>(method, asked, given)
+      // What only the server does (openGym's weigh-ins, a Zepp Life file) leaves something there to bring
+      if (k && method !== 'GET' && asked.startsWith('/api/v1/')) sync().catch(() => {})
+      return answer
+    }
     const [path, body] = renamed(asked, named(method, asked, given))
     const here = () => change(() => (path === '/api/v1/bands/delete' ? forgetBand(k, body?.device) as Promise<T> : (path === '/api/v1/profile' ? p : l).call<T>(method, path, body)))
     if (!ready) {

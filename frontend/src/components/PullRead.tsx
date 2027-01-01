@@ -2,6 +2,7 @@
 // from elsewhere (what waited on the phone, Health Connect). It comes down with the finger, and stays until it is over.
 
 import { useEffect, useRef, useState } from 'react'
+import { replica } from '../api.ts'
 import { t } from '../i18n.ts'
 import { BAND_PROBLEMS } from '../lib/bandText.ts'
 import { readPulled, useBand } from '../lib/bands.ts'
@@ -30,7 +31,7 @@ export function PullRead({ path }: { path: string }) {
     setPhase({ is: 'reading' })
     const [problem] = await Promise.all([
       readPulled().catch(() => null),
-      flushQueue().catch(() => {}).then(() => healthSync().catch(() => {})).then(reloadAll),
+      flushQueue().catch(() => {}).then(() => replica.sync()).then(() => healthSync().catch(() => {})).then(reloadAll),
     ])
     reloadAll()
     setPhase(problem ? { is: 'wrong', text: t(BAND_PROBLEMS[problem] ?? 'Something went wrong. Try again.') } : { is: 'done' })

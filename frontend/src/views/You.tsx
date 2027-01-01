@@ -73,9 +73,9 @@ export function You() {
       {/* The phone app leaves a server with Disconnect, which keeps everything on the phone */}
       {!isNative && (
         <Group>
-          <Row icon={<Icon.logout />} title={t('Sign out')} onClick={signOut} chevron={false} />
+          <Row icon={<Icon.logout />} title={t('Sign out')} onClick={() => signOut()} chevron={false} />
           <Row icon={<Icon.logout />} color="var(--red)" title={t('Sign out everywhere')} chevron={false}
-            onClick={async () => { if (confirm(t('Sign out on every device?'))) { await api.logoutAll(); signOut() } }} />
+            onClick={() => { if (confirm(t('Sign out on every device?'))) signOut(true) }} />
         </Group>
       )}
     </Screen>

@@ -3,7 +3,8 @@
 
 import { useEffect, useState, type ReactNode } from 'react'
 import { startRegistration } from '@simplewebauthn/browser'
-import { api, ApiError, forgetCache, localApi, serverApi, type Profile } from '../api.ts'
+import { accountApi, api, ApiError, forgetCache, fromServer, localApi, noServer, rememberUser, replica, serverApi, whileMoving, type Profile } from '../api.ts'
+import { NeedsServer, needsServer, orNeedsServer, syncLine, useSyncStatus } from '../components/SyncBar.tsx'
 import { getProof } from '../lib/proof.ts'
 import { askPassword } from '../components/PasswordDialog.tsx'
 import { useSession } from '../context.ts'
@@ -19,7 +20,7 @@ import { METHOD_NAMES, METHOD_NOTES } from '../lib/compositionText.ts'
 import { QrCode } from '../components/QrCode.tsx'
 import { clock } from '../../../core/format.ts'
 import { goBack, linkTo } from '../router.ts'
-import { dequeue, forgetToken, Health, isNative, mode, pairingQr, phoneSettings, queued, server, setMode, setPhoneSettings } from '../lib/native.ts'
+import { apart, dequeue, forgetToken, Health, isNative, mode, pairingQr, phoneSettings, queued, server, setMode, setPhoneSettings } from '../lib/native.ts'
 import { healthSync } from '../lib/devices.ts'
 import { goingOut, healthPush, turnOff, turnOn } from '../lib/healthOut.ts'
 import { OUT_COLORS, OUT_NAMES } from '../lib/cardText.ts'
@@ -278,31 +279,48 @@ function Devices() {
  */
 function ServerGroup({ say }: { say: (s: string) => void }) {
   const { restart } = useSession()
+  const sync = useSyncStatus()
   const [moving, setMoving] = useState<CopyProgress | null>(null)
   const host = server()?.replace(/^https?:\/\//, '') ?? ''
+  const [waits, setWaits] = useState(apart)
   if (mode() === 'local') {
+    // Still paired: it joins by itself when the server answers (App.tsx), unless it is told not to
+    const stay = () => { serverApi.logout().catch(() => {}); forgetToken(); setWaits(false) }
     return (
-      <Group foot={t('With a server you also see everything on the web, and it keeps a copy. What is on the phone goes there.')}>
+      <Group foot={waits ? t('{server} did not answer. When it does, what is on this phone joins your account there by itself.', { server: host })
+        : t('With a server you also see everything on the web, and it keeps a copy. What is on the phone goes there.')}>
         <Row plain icon={<Icon.server />} title={t('On this phone only')} />
         <Row icon={<Icon.server />} title={t('Connect to a server')} href={linkTo('/you/connect')} />
+        {waits && <Row icon={<Icon.logout />} title={t('Stay on this phone only')} chevron={false} onClick={stay} />}
       </Group>
     )
   }
   const disconnect = async () => {
     if (!confirm(t('Disconnect from {server}? Everything comes to this phone, and from then on it stays only here.', { server: host }))) return
     setMoving({ done: 0, total: 0 })
-    try {
-      await copyAll(serverApi, localApi, setMoving)
-    } catch {
-      if (!confirm(t('Not everything could come (no connection?). Disconnect anyway, with what the phone has?'))) { setMoving(null); return }
-    }
-    // What was waiting to go up stays on the phone
-    const q = queued()
-    if (q.length) await localApi.addMeasurements(q).then(() => dequeue(q.map(m => m.id)), () => {})
-    await serverApi.logout().catch(() => {})
-    forgetToken()
-    await forgetCache().catch(() => {})
-    setMode('local')
+    // What waits goes up first; if it can't, the copy stays aside with it for when this account is connected again
+    const { waiting } = await replica.retry()
+    const gone = await whileMoving(async () => {
+      // Straight from the account's copy: what the phone reads meanwhile waits to know where it goes
+      const mine = accountApi
+      try {
+        await copyAll(mine, localApi, setMoving)
+      } catch {
+        if (!confirm(t('Not everything could come (no connection?). Disconnect anyway, with what the phone has?'))) return false
+        await copyAll(mine, localApi, setMoving, true).catch(() => {})
+      }
+      // What was waiting to go up stays on the phone
+      const q = queued()
+      if (q.length) await localApi.addMeasurements(q).then(() => dequeue(q.map(m => m.id)), () => {})
+      await serverApi.logout().catch(() => {})
+      forgetToken()
+      rememberUser(null)
+      await forgetCache().catch(() => {})
+      if (!waiting) await replica.forget().catch(() => {})
+      setMode('local')
+      return true
+    })
+    if (!gone) { setMoving(null); return }
     await flushBand().catch(() => {})
     say(t('On this phone only'))
     restart()
@@ -310,6 +328,8 @@ function ServerGroup({ say }: { say: (s: string) => void }) {
   return (
     <Group>
       <Row plain icon={<Icon.server />} title={host} />
+      <Row icon={<Icon.repeat />} title={t('Sync now')} chevron={false} onClick={async () => say(syncLine(await replica.retry()))}
+        sub={syncLine(sync) + (sync.syncedAt ? ' · ' + t('last time {when}', { when: new Date(sync.syncedAt).toLocaleString(lang, { dateStyle: 'medium', timeStyle: 'short' }) }) : '')} />
       <Row icon={<Icon.logout />} title={t('Disconnect')} chevron={false} onClick={moving ? undefined : disconnect}
         sub={moving ? t('Bringing everything to the phone: {done} of {total}…', { done: moving.done, total: moving.total }) : undefined} />
     </Group>
@@ -325,7 +345,7 @@ function ConnectedApps({ say }: { say: (s: string) => void }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
-  const failed = (e: unknown) => setError(t(e instanceof ApiError ? LINK_ERRORS[e.code] ?? 'Something went wrong. Try again.' : 'Something went wrong. Try again.'))
+  const failed = (e: unknown) => setError(orNeedsServer(e, t(e instanceof ApiError ? LINK_ERRORS[e.code] ?? 'Something went wrong. Try again.' : 'Something went wrong. Try again.')))
   const link = async () => {
     setBusy(true); setError('')
     try {
@@ -341,9 +361,9 @@ function ConnectedApps({ say }: { say: (s: string) => void }) {
   }
   const unlink = async () => {
     if (!confirm(t('Unlink openGym? The weigh-ins already here stay.'))) return
-    await api.unlinkOpenGym().catch(() => {}); links.reload()
+    await api.unlinkOpenGym().catch(failed); links.reload()
   }
-  if (!links.data) return null
+  if (!links.data) return links.error ? <NeedsServer error={links.error} /> : null
   return (
     <Group title={t('Connected apps')} foot={og
       ? t('openHealth reads openGym with that token, never writes to it. Revoke it in openGym whenever you like.')
@@ -381,7 +401,7 @@ function Imports({ say }: { say: (s: string) => void }) {
     try {
       const r = await api.importZepp(await f.text(), Intl.DateTimeFormat().resolvedOptions().timeZone)
       say(t('{n} new weigh-ins, {m} completed with their composition', { n: r.created, m: r.merged }))
-    } catch { say(t('That is not the BODY file of a Zepp Life export')) } finally { setBusy(false) }
+    } catch (e) { say(orNeedsServer(e, t('That is not the BODY file of a Zepp Life export'))) } finally { setBusy(false) }
   }
   return (
     <Group title={t('Import')} foot={t('Zepp Life: Profile → Settings → Export data. In the zip (its password is its name), the file in BODY. Weigh-ins already here are completed, not repeated.')}>
@@ -398,7 +418,7 @@ function Imports({ say }: { say: (s: string) => void }) {
 function Passkeys({ say }: { say: (s: string) => void }) {
   const list = useData(() => api.passkeys())
   const date = (at: number) => new Date(at).toLocaleDateString(lang, { day: 'numeric', month: 'short', year: 'numeric' })
-  const failed = (e: unknown) => say(e instanceof ApiError ? t(SIGNIN_ERRORS[e.code] ?? 'Something went wrong. Try again.')
+  const failed = (e: unknown) => say(noServer(e) ? needsServer() : e instanceof ApiError ? t(SIGNIN_ERRORS[e.code] ?? 'Something went wrong. Try again.')
     // The device already holds a passkey for this account: it can't be added twice
     : e instanceof Error && e.name === 'InvalidStateError' ? t('This device already has a passkey for this account.') : t('Cancelled.'))
   const add = async () => {
@@ -428,6 +448,7 @@ function Passkeys({ say }: { say: (s: string) => void }) {
     if (!confirm(t('Remove the password? You will sign in with a passkey only.'))) return
     try { await api.removePassword(await getProof()); list.reload(); say(t('Password removed')) } catch (e) { failed(e) }
   }
+  if (list.error && !list.data) return <NeedsServer error={list.error} />
   return (
     <Group title={t('Passkeys')} foot={t('One for each device you sign in on. If you lose one, remove it here and sign out everywhere.')}>
       {keys.map(k => (
@@ -443,7 +464,7 @@ function Passkeys({ say }: { say: (s: string) => void }) {
 }
 
 /** A code for the phone app: valid 10 minutes, shown big with a countdown and as a QR code. */
-function PhoneApp() {
+function PhoneApp({ say }: { say: (s: string) => void }) {
   const [pair, setPair] = useState<{ code: string; expiresAt: number } | null>(null)
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
@@ -461,7 +482,7 @@ function PhoneApp() {
           <div className="small muted" style={{ marginTop: 4 }}>{location.host} · {t('valid for {time}', { time: clock(left) })}</div>
         </div>
       ) : (
-        <Row icon={<Icon.key />} title={t('Connect the phone app')} onClick={async () => { try { setPair(await api.pairCode(await getProof())); setNow(Date.now()) } catch { /* cancelled, or refused */ } }} />
+        <Row icon={<Icon.key />} title={t('Connect the phone app')} onClick={async () => { try { setPair(await api.pairCode(await getProof())); setNow(Date.now()) } catch (e) { if (noServer(e)) say(needsServer()) /* else cancelled, or refused */ } }} />
       )}
     </Group>
   )
@@ -471,16 +492,18 @@ function Invites() {
   const list = useData(() => api.invites())
   const [toast, say] = useToast()
   const make = async () => {
-    const r = await api.newInvite()
+    let r
+    try { r = await api.newInvite() } catch (e) { say(orNeedsServer(e, t('Something went wrong. Try again.'))); return }
     list.reload()
     try { await navigator.clipboard.writeText(r.code); say(t('Copied: {code}', { code: r.code })) } catch { say(r.code) }
   }
   const open = list.data?.invites.filter(i => !i.usedAt && (!i.expiresAt || i.expiresAt > Date.now())) ?? []
+  if (list.error && !list.data) return <NeedsServer error={list.error} />
   return (
     <Group title={t('Invites')} foot={t('Someone needs a code to create an account here. Each works once, for 14 days.')}>
       {open.map(i => (
         <Row key={i.code} plain title={<span className="num">{i.code}</span>} sub={i.expiresAt ? t('Until {date}', { date: new Date(i.expiresAt).toLocaleDateString() }) : undefined}
-          right={<button className="icon-btn small plain" aria-label={t('Withdraw')} onClick={async () => { await api.dropInvite(i.code); list.reload() }}><Icon.trash /></button>} />
+          right={<button className="icon-btn small plain" aria-label={t('Withdraw')} onClick={async () => { await api.dropInvite(i.code).catch(e => say(orNeedsServer(e, t('Something went wrong. Try again.')))); list.reload() }}><Icon.trash /></button>} />
       ))}
       <Row icon={<Icon.ticket />} title={t('New invite code')} onClick={make} />
       {toast}
@@ -506,7 +529,7 @@ export function Settings({ screen }: { screen: Setting }) {
       setProfile(r)
       say(r.recomputed ? tn(r.recomputed, '{n} weigh-in worked out again', '{n} weigh-ins worked out again') : t('Saved'))
     }
-    catch (e) { say(e instanceof ApiError ? t('That value is out of range') : t('Could not save. Try again.')) }
+    catch (e) { say(fromServer(e) ? t('That value is out of range') : t('Could not save. Try again.')) }
   }
   const ofProfile = (f: (p: Profile) => ReactNode) => (profile ? f(profile) : <Spinner />)
   return (
@@ -520,7 +543,7 @@ export function Settings({ screen }: { screen: Setting }) {
       {screen === 'server' && <ServerGroup say={say} />}
       {screen === 'about' && <AppVersionGroup />}
       {screen === 'account' && <Passkeys say={say} />}
-      {screen === 'phone' && <><AndroidAppGroup /><PhoneApp /></>}
+      {screen === 'phone' && <><AndroidAppGroup /><PhoneApp say={say} /></>}
       {screen === 'admin' && <><Invites /><People /><ActivityLog /></>}
       {toast}
     </Screen>

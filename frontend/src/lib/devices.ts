@@ -1,9 +1,9 @@
 // The phone's devices, from the radio's bytes to saved readings: the Xiaomi scale (advertisements, core/xiaomi.ts), the
-// blood-pressure monitor (core/gatt.ts), Health Connect both ways, and the queue for readings taken without a
-// connection. Every reading gets an id where it is taken and a source id, so nothing is saved twice.
+// blood-pressure monitor (core/gatt.ts), Health Connect both ways, and the queue for readings that could not be
+// saved. Every reading gets an id where it is taken and a source id, so nothing is saved twice.
 
 import type { PluginListenerHandle } from '@capacitor/core'
-import { ApiError, localApi, serverApi, type Profile } from '../api.ts'
+import { api, ApiError, fromServer, type Profile } from '../api.ts'
 import { checkMeasurement, dayOf, type BpValue, type Measurement, type WeightValue } from '../../../core/measurements.ts'
 import { MAX_POINTS, STEP_MINUTES, type CurveInput } from '../../../core/curves.ts'
 import { appRefOf, checkDaily, checkSession, isSport, type SessionInput } from '../../../core/sessions.ts'
@@ -16,31 +16,29 @@ import { Ble, dequeue, enqueue, Health, mode, phoneSettings, queued, setPhoneSet
 
 const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone
 
-// ---------- Saving: the phone itself, or the server (queued when it can't be reached) ----------
+// ---------- Saving: the phone itself, or its copy of the account, which goes up by itself (lib/replica.ts) ----------
+// The queue is for a phone whose storage takes no copy; older versions kept there what was read without a connection.
 
 /** Saves readings where the app keeps them; those read by Bluetooth or typed in go to Health Connect too when it is on. */
 export async function saveReadings(list: Queued[]): Promise<{ queued: boolean }> {
   if (!list.length) return { queued: false }
   let waiting = false
-  if (mode() === 'local') await localApi.addMeasurements(list)
-  else {
-    try { await serverApi.addMeasurements(list) } catch (e) {
-      if (e instanceof ApiError) throw e
-      enqueue(list)
-      waiting = true
-    }
+  try { await api.addMeasurements(list) } catch (e) {
+    if (mode() === 'local' || fromServer(e)) throw e
+    enqueue(list)
+    waiting = true
   }
   await writeReadings(list)
   return { queued: waiting }
 }
 
-/** What was read without a connection, to the server now. */
+/** What was queued, to the account now. */
 export async function flushQueue() {
   if (mode() !== 'server') return
   const q = queued()
   for (let i = 0; i < q.length; i += 500) {
     const part = q.slice(i, i + 500)
-    await serverApi.addMeasurements(part)
+    await api.addMeasurements(part)
     dequeue(part.map(m => m.id))
   }
 }
@@ -163,16 +161,13 @@ async function healthIn(full: boolean): Promise<number> {
   let created = 0
   for (let i = 0; i < list.length; i += 500) {
     const part = list.slice(i, i + 500)
-    if (mode() === 'local') created += (await localApi.addMeasurements(part)).created
-    else created += (await serverApi.addMeasurements(part)).created
+    created += (await api.addMeasurements(part)).created
   }
   created += await healthActivity(raw.sessions, since)
   // A day of margin: records saved late by their app are read again (and skipped if already here)
   setPhoneSettings({ healthSince: Date.now() - DAY, healthHistory: true })
   return created
 }
-
-const apiHere = () => (mode() === 'local' ? localApi : serverApi)
 
 /**
  * Health Connect's training sessions (any app's: openGym, openRunning, a watch) and each day's steps and active
@@ -199,14 +194,14 @@ async function healthActivity(raw: HcSession[] | undefined, since: number): Prom
       const part = list.slice(i, i + 500)
       const last = i + 500 >= list.length
       const to = last ? now : part[part.length - 1].start
-      created += (await apiHere().addSessions(part, { source: 'healthconnect', from, to })).created
+      created += (await api.addSessions(part, { source: 'healthconnect', from, to })).created
       from = to + 1
     }
   }
   // The days: the stretch read, or the whole history the first time
   const read = await Health.daily({ from: dayOf(since || Date.UTC(2010, 0, 1), tz()), to: dayOf(now, tz()) }).catch(() => null)
   const days = (read?.days ?? []).map(d => checkDaily(d)).flatMap(r => (r.ok ? [r.d] : []))
-  for (let i = 0; i < days.length; i += 2000) await apiHere().saveDaily(days.slice(i, i + 2000))
+  for (let i = 0; i < days.length; i += 2000) await api.saveDaily(days.slice(i, i + 2000))
   await stepCurve(since, now)
   return created
 }
@@ -218,7 +213,7 @@ async function stepCurve(since: number, now: number) {
   if (!read?.points.length) return
   const curves: CurveInput[] = []
   for (let i = 0; i < read.points.length; i += MAX_POINTS) curves.push({ device: 'Health Connect', metric: 'steps_hc', tz: tz(), points: read.points.slice(i, i + MAX_POINTS) })
-  try { await apiHere().saveCurves(curves) } catch (e) {
+  try { await api.saveCurves(curves) } catch (e) {
     // A server from before the bands has no room for them, and does without
     if (e instanceof ApiError && e.status === 404) return
     throw e

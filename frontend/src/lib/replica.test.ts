@@ -584,6 +584,22 @@ describe('the server', () => {
   })
 })
 
+describe('what only the server does', () => {
+  test('a Zepp Life file: what it leaves there comes by itself; without the server it says so and nothing is kept', async () => {
+    const a = device()
+    await a.replica.sync()
+    const csv = 'time,weight,height,bmi,fatRate,bodyWaterRate,boneMass,metabolism,muscleRate,visceralFat\n2026-03-01 07:30:00+0000,70.5,170.0,24.4,null,null,null,null,null,null\n'
+    a.line.is = 'cut'
+    await expect(a.api.importZepp(csv, tz)).rejects.toThrow()
+    await expect(a.api.links()).rejects.toThrow()
+    a.line.is = 'up'
+    expect((await a.api.importZepp(csv, tz)).created).toBe(1)
+    await until(async () => (await a.api.measurements()).measurements.length === 1)
+    await settled(a)
+    await alike(a)
+  })
+})
+
 describe('what weighs', () => {
   test('a browser tab brings only the points and samples of what is opened', async () => {
     const a = device()

@@ -30,14 +30,14 @@ vi.mock('../api.ts', async () => {
   const [{ makeApi }, { createLocal }, { memoryKv }] = await Promise.all([import('../endpoints.ts'), import('./local.ts'), import('./kv.ts')])
   const make = () => makeApi(createLocal(memoryKv()).call)
   const box = { api: make() }
-  const localApi = new Proxy({}, { get: (_, k) => (k === 'reset' ? () => { box.api = make() } : box.api[k as keyof Api]) })
-  return { localApi, serverApi: localApi }
+  return { api: new Proxy({}, { get: (_, k) => (k === 'reset' ? () => { box.api = make() } : box.api[k as keyof Api]) }) }
 })
 
-const { localApi } = await import('../api.ts')
+const { api: localApi } = await import('../api.ts')
+const { sendAgainFrom } = await import('./healthSent.ts')
 const { bandDeleted, goingOut, healthPush, turnOff, turnOn, writeReadings } = await import('./healthOut.ts')
 
-const MIN = 60_000, HOUR = 60 * MIN, tz = 'UTC', device = 'H59 Ultra'
+const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR, tz = 'UTC', device = 'H59 Ultra'
 const held = (type?: string) => ([...phone.held.values()] as HcOut[]).filter(r => !type || r.type === type)
 const pause = () => new Promise(r => setTimeout(r, 5))
 /** The minute since the epoch, that many hours ago. */
@@ -66,6 +66,26 @@ describe('what goes to Health Connect', () => {
     // The round after finds it again, under the same name
     await healthPush()
     expect(held()).toHaveLength(2)
+  })
+
+  test('what another phone sent late to the account goes too, though it had gone past it', async () => {
+    const pressure = await localApi.addMeasurement({ type: 'bp', at: Date.now() - HOUR, value: { sys: 120, dia: 80 }, source: 'ble' })
+    const late = await localApi.addMeasurement({ type: 'weight', at: Date.now() - HOUR, value: { kg: 80 }, source: 'ble' })
+    await pause()
+    await healthPush()
+    expect(held()).toEqual([])
+    const before = phone.settings.healthSent as Record<string, number>
+    // Nothing of the readings' came: everything as it was
+    sendAgainFrom({ sleeps: 1, sessions: 1 })
+    expect(phone.settings.healthSent).toEqual(before)
+    sendAgainFrom({ measurements: late.updatedAt })
+    expect(phone.settings.healthSent).toEqual({ weight: late.updatedAt - 1, fat: late.updatedAt - 1, bp: late.updatedAt - 1 })
+    await healthPush()
+    expect(held('weight').map(r => r.id)).toEqual([`${late.id}-weight`])
+    expect(held('bp')).toHaveLength(pressure.updatedAt >= late.updatedAt ? 1 : 0)
+    // Never forwards
+    sendAgainFrom({ measurements: Date.now() + DAY })
+    expect((phone.settings.healthSent as Record<string, number>).weight).toBeLessThanOrEqual(Date.now())
   })
 
   test('nothing at all while Health Connect is not in use', async () => {

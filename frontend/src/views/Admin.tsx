@@ -4,6 +4,7 @@
 
 import { useEffect, useState } from 'react'
 import { api, ApiError } from '../api.ts'
+import { NeedsServer, orNeedsServer } from '../components/SyncBar.tsx'
 import type { AdminUser, AdminUserDetail, AuditEntry } from '../endpoints.ts'
 import { useSession } from '../context.ts'
 import { t, tn } from '../i18n.ts'
@@ -22,7 +23,7 @@ const REFUSED: Record<string, string> = {
   disabled: 'Unlock the account first.',
   'not-admin': 'Make them an admin first.',
 }
-const refusal = (e: unknown) => (e instanceof ApiError && e.code && REFUSED[e.code] ? t(REFUSED[e.code]) : t('That did not work. Try again.'))
+const refusal = (e: unknown) => (e instanceof ApiError && e.code && REFUSED[e.code] ? t(REFUSED[e.code]) : orNeedsServer(e, t('That did not work. Try again.')))
 
 /** One person: what is known about them and what can be done, as far as the viewer is allowed. */
 function PersonSheet({ id, onClose, onChanged, onRecovery }: {
@@ -32,7 +33,7 @@ function PersonSheet({ id, onClose, onChanged, onRecovery }: {
   const [d, setD] = useState<AdminUserDetail | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const load = () => api.adminUser(id).then(setD, () => setError(t('That did not work. Try again.')))
+  const load = () => api.adminUser(id).then(setD, e => setError(refusal(e)))
   useEffect(() => { load() }, [id])
   const u = d?.user
   const mine = !!me.owner
@@ -100,9 +101,10 @@ export function People() {
   }, [made])
   const make = async (u: { id: string; handle: string }) => {
     if (!confirm(t('Make a recovery code for {name}? They are signed out everywhere.', { name: u.handle }))) return
-    try { setMade({ handle: u.handle, ...(await api.recoveryCode(u.id)) }); list.reload() } catch { setMade(null) }
+    try { setMade({ handle: u.handle, ...(await api.recoveryCode(u.id)) }); list.reload() } catch (e) { setMade(null); alert(refusal(e)) }
   }
   const left = made ? Math.max(0, Math.round((made.expiresAt - now) / 1000)) : 0
+  if (list.error && !list.data) return <NeedsServer error={list.error} />
   return (
     <Group title={t('People')} foot={t('Open someone to lock them, make them an admin or delete them. Someone who lost every passkey enters a recovery code under Sign in → Lost access: it works once, for 24 hours.')}>
       {made && left > 0 && (
@@ -129,12 +131,14 @@ export function ActivityLog() {
   const [more, setMore] = useState(false)
   const [shown, setShown] = useState(false)
   const [toast, say] = useToast()
+  const [error, setError] = useState<unknown>(null)
   const load = async (before?: number) => {
     const r = await api.auditLog(before)
-    setEntries(e => (before ? [...e, ...r.entries] : r.entries)); setMore(r.more)
+    setEntries(e => (before ? [...e, ...r.entries] : r.entries)); setMore(r.more); setError(null)
   }
-  useEffect(() => { if (shown) load().catch(() => {}) }, [shown])
+  useEffect(() => { if (shown) load().catch(setError) }, [shown])
   if (!shown) return <Group><Row icon={<Icon.list />} title={t('Activity log')} onClick={() => setShown(true)} /></Group>
+  if (error && !entries.length) return <NeedsServer error={error} />
   return (
     <Group title={t('Activity log')} foot={t('Sign-ins, recovery codes, locks, roles and deletions, with who and from where.')}>
       {entries.map(e => (
@@ -142,9 +146,9 @@ export function ActivityLog() {
           sub={`${new Date(e.at).toLocaleString()}${e.user ? ` · ${e.user}` : ''}${e.detail ? ` · ${e.detail}` : ''}${e.ip ? ` · ${e.ip}` : ''}`} />
       ))}
       {entries.length === 0 && <Row plain title={<span className="muted">{t('Nothing yet.')}</span>} />}
-      {more && <Row icon={<Icon.down />} title={t('Older')} chevron={false} onClick={() => load(entries.at(-1)?.id).catch(() => {})} />}
+      {more && <Row icon={<Icon.down />} title={t('Older')} chevron={false} onClick={() => load(entries.at(-1)?.id).catch(e => say(refusal(e)))} />}
       {me.owner && <Row icon={<Icon.trash />} color="var(--red)" title={t('Delete entries older than a month')} chevron={false}
-        onClick={async () => { if (!confirm(t('Delete the log entries older than 30 days?'))) return; const r = await api.clearAudit(30); say(tn(r.removed, '{n} entry deleted', '{n} entries deleted')); load().catch(() => {}) }} />}
+        onClick={async () => { if (!confirm(t('Delete the log entries older than 30 days?'))) return; try { const r = await api.clearAudit(30); say(tn(r.removed, '{n} entry deleted', '{n} entries deleted')); load().catch(() => {}) } catch (e) { say(refusal(e)) } }} />}
       {toast}
     </Group>
   )

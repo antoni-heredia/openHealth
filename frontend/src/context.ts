@@ -8,7 +8,8 @@ export interface Session {
   profile: Profile | null
   imperial: boolean
   setProfile: (p: Profile) => void
-  signOut: () => void
+  /** [everywhere]: on every device. */
+  signOut: (everywhere?: boolean) => void
   /** After moving between the phone on its own and a server: everything read again from where it is now. */
   restart: () => void
 }

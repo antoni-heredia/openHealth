@@ -28,6 +28,11 @@ const MODE = 'oh.mode'
 export type Mode = 'local' | 'server'
 export const mode = (): Mode | null => (localStorage.getItem(MODE) as Mode | null) ?? (token() ? 'server' : null)
 export const setMode = (m: Mode) => localStorage.setItem(MODE, m)
+/**
+ * On its own, but still paired: it was left so by a server that did not answer, or by a move to one that stopped half
+ * way. When the server answers, both become one again (App.tsx). Disconnecting takes the pairing away.
+ */
+export const apart = () => mode() === 'local' && !!server() && !!token()
 
 /** "health.example.org" → "https://health.example.org", without the trailing slash. */
 export function normaliseServer(s: string): string {

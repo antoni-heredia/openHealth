@@ -1,10 +1,10 @@
 // Writing to Health Connect what the person chose of what openHealth keeps (core/healthOut.ts says what and how). Each kind
 // remembers up to where it went, by when things were saved: what changed after that is written again, whole days at a time.
 
-import { localApi, serverApi } from '../api.ts'
+import { api } from '../api.ts'
 import { dayOf, type Measurement } from '../../../core/measurements.ts'
 import { isOut, OUT_AT_FIRST, OUT_BAND, OUT_CURVES, OUT_READINGS, outOfCurve, outOfReading, outOfSleep, sleepName, type HcOut, type Out } from '../../../core/healthOut.ts'
-import { Health, isNative, mode, phoneSettings, setPhoneSettings } from './native.ts'
+import { Health, isNative, phoneSettings, setPhoneSettings } from './native.ts'
 
 const DAY = 86400_000
 /** A band hands over a week at most, and a reading of longer ago than this is not looked at again. */
@@ -12,7 +12,6 @@ const BACK = 14 * DAY, READINGS_BACK = 40 * DAY
 /** The nights watched for having been deleted, in days. */
 const NIGHTS = 30
 const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone
-const apiHere = () => (mode() === 'local' ? localApi : serverApi)
 
 /** What goes out: nothing while Health Connect is not in use. */
 export const goingOut = (): Out[] => (phoneSettings().health ? (phoneSettings().healthOut ?? [...OUT_AT_FIRST]).filter(isOut) : [])
@@ -29,7 +28,7 @@ async function readings(kind: Out, since: number): Promise<{ records: HcOut[]; u
   const type = OUT_READINGS[kind]!, records: HcOut[] = []
   let upTo = since, before: number | undefined
   for (;;) {
-    const r = await apiHere().measurements({ type, limit: 1000, from: since ? since - READINGS_BACK : undefined, before })
+    const r = await api.measurements({ type, limit: 1000, from: since ? since - READINGS_BACK : undefined, before })
     for (const m of r.measurements) {
       if (m.updatedAt <= since) continue
       upTo = Math.max(upTo, m.updatedAt)
@@ -42,13 +41,13 @@ async function readings(kind: Out, since: number): Promise<{ records: HcOut[]; u
 
 async function curves(kind: Out, since: number, now: number) {
   const metric = OUT_CURVES[kind]!
-  const all = await apiHere().curves({ metric, points: false, from: since ? dayOf(since - BACK, tz()) : undefined })
+  const all = await api.curves({ metric, points: false, from: since ? dayOf(since - BACK, tz()) : undefined })
   const days = all.curves.filter(c => c.updatedAt > since).map(c => c.day)
   const records: HcOut[] = []
   let upTo = since
   for (let i = 0; i < days.length; i += 30) {
     const part = days.slice(i, i + 30), wanted = new Set(part)
-    const r = await apiHere().curves({ metric, from: part[0], to: part[part.length - 1] })
+    const r = await api.curves({ metric, from: part[0], to: part[part.length - 1] })
     for (const c of r.curves) if (wanted.has(c.day)) { upTo = Math.max(upTo, c.updatedAt); records.push(...outOfCurve(c, now)) }
   }
   return { records, upTo }
@@ -57,7 +56,7 @@ async function curves(kind: Out, since: number, now: number) {
 /** The nights, and those gone since they were written: deleted here or on the web, or joined to another by the band. */
 async function nights(since: number, now: number) {
   const from = dayOf(now - NIGHTS * DAY, tz())
-  const r = await apiHere().nights(since ? from : undefined)
+  const r = await api.nights(since ? from : undefined)
   const list = r.nights.flatMap(n => n.sleeps), here = new Set(list.map(s => s.id))
   const written = phoneSettings().healthNights ?? {}
   const gone = Object.keys(written).filter(id => written[id] >= from && !here.has(id))

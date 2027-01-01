@@ -51,7 +51,7 @@ const noRoute = (e: unknown) => e instanceof ApiError && e.status === 404
  * What bands gave: curves a month at a time (saved again, they change nothing) and nights, with their ids. A server from
  * before bands (0.3) has none to give; asked to take some, it cannot, and that is said instead of leaving them behind.
  */
-async function copyVitals(from: Api, to: Api): Promise<void> {
+async function copyVitals(from: Api, to: Api, whatThereIs: boolean): Promise<void> {
   let index
   try { index = (await from.curves({ points: false, all: true })).curves } catch (e) { if (noRoute(e)) return; throw e }
   const { sleeps } = await from.allSleeps()
@@ -60,7 +60,11 @@ async function copyVitals(from: Api, to: Api): Promise<void> {
   const days = [...new Set(index.map(c => c.day))]
   for (let i = 0; i < days.length; i += 31) {
     const part = days.slice(i, i + 31)
-    const { curves } = await from.curves({ from: part[0], to: part[part.length - 1], all: true })
+    const read = (a: string, b: string) => from.curves({ from: a, to: b, all: true }).then(r => r.curves)
+    const curves = await read(part[0], part[part.length - 1]).catch(async e => {
+      if (!whatThereIs) throw e
+      return (await Promise.all(part.map(d => read(d, d).catch(() => [])))).flat()
+    })
     for (let j = 0; j < curves.length; j += 100) {
       await to.saveCurves(curves.slice(j, j + 100).map(c => ({ device: c.device, metric: c.metric, tz: c.tz, points: c.points ?? [] })))
     }
@@ -70,8 +74,11 @@ async function copyVitals(from: Api, to: Api): Promise<void> {
   }
 }
 
-/** Everything in [from] that [to] lacks: the profile, every reading and session, and the days, in batches of 500. */
-export async function copyAll(from: Api, to: Api, onProgress?: (p: CopyProgress) => void): Promise<{ readings: number }> {
+/**
+ * Everything in [from] that [to] lacks: the profile, every reading and session, and the days, in batches of 500.
+ * [whatThereIs]: a curve or an ECG strip that cannot be read whole is left out instead of stopping there.
+ */
+export async function copyAll(from: Api, to: Api, onProgress?: (p: CopyProgress) => void, whatThereIs = false): Promise<{ readings: number }> {
   const [pf, pt] = await Promise.all([from.profile(), to.profile()])
   const patch = profilePatch(pf, pt)
   if (Object.keys(patch).length) await to.saveProfile(patch)
@@ -102,11 +109,12 @@ export async function copyAll(from: Api, to: Api, onProgress?: (p: CopyProgress)
   // ECG strips, with their samples (one at a time: each is up to a few hundred kB), with their ids
   const haveE = new Set((await to.ecgStrips()).strips.map(e => e.id))
   for (const e of (await from.ecgStrips()).strips.filter(e => !haveE.has(e.id))) {
-    const full = await from.ecgStrip(e.id)
+    const full = await from.ecgStrip(e.id).catch(x => { if (whatThereIs) return null; throw x })
+    if (!full) continue
     await to.addEcg({ id: full.id, start: full.start, hz: full.hz, unitUv: full.unitUv, lead: full.lead, source: full.source, device: full.device,
       note: full.note, leadOff: full.leadOff, samples: full.samples })
   }
-  await copyVitals(from, to)
+  await copyVitals(from, to, whatThereIs)
   // The days: each as it was read last
   const there = new Map((await to.daily()).days.map(d => [d.day, d.updatedAt ?? 0]))
   const days = (await from.daily()).days.filter(d => (d.updatedAt ?? 0) >= (there.get(d.day) ?? 0))

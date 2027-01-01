@@ -1,24 +1,30 @@
 // The phone app's way to a server: its address and a one-time code from the web (You → Phone app). Passkeys belong
 // to the server's own address, so the app pairs instead of signing in (docs/SELF_HOSTING.md). What the phone kept
-// on its own (standalone mode) goes to the server first (lib/sync.ts), then the phone works with the server.
+// on its own (standalone mode) joins the account first (lib/sync.ts), then the phone works with the server.
 
 import { useState } from 'react'
-import { ApiError, forgetCache, local, localApi, serverApi, type User } from '../api.ts'
+import { accountApi, ApiError, forgetCache, fromServer, lastAnswer, local, localApi, replica, serverApi, whileMoving, type User } from '../api.ts'
 import { t } from '../i18n.ts'
 import { Icon } from '../components/icons.tsx'
 import { LangPicker } from '../components/LangPicker.tsx'
-import { normaliseServer, readPairingQr, scanQr, server, setMode, setPairing, token } from '../lib/native.ts'
-import { copyAll, type CopyProgress } from '../lib/sync.ts'
+import { mode, normaliseServer, readPairingQr, scanQr, server, setMode, setPairing, token } from '../lib/native.ts'
+import { joinAccount, type CopyProgress } from '../lib/sync.ts'
+import { sendAgainFrom } from '../lib/healthSent.ts'
 
-/** What the phone kept on its own, to the server; then the phone is the server's. */
-export async function moveToServer(onProgress: (p: CopyProgress) => void) {
+/** What the phone kept on its own joins the account; then the phone is the server's. */
+export const moveToServer = (user: User, onProgress: (p: CopyProgress) => void) => whileMoving(async () => {
   if (await local.hasData()) {
-    await copyAll(localApi, serverApi, onProgress)
-    await local.clear()
+    try { await joinAccount({ api: localApi, local }, { api: accountApi, replica, userId: user.id }, onProgress) } catch (e) {
+      if (mode() !== 'server') replica.close()
+      throw e
+    }
+    // What the account was given elsewhere while the phone was on its own goes to Health Connect too
+    const from = await lastAnswer().catch(() => null)
+    if (from !== null) sendAgainFrom({ measurements: from, curves: from, sleeps: from })
   }
   await forgetCache()
   setMode('server')
-}
+})
 
 export function Pair({ onUser, onBack }: { onUser: (u: User) => void; onBack?: () => void }) {
   const [url, setUrl] = useState(server() ?? '')
@@ -38,7 +44,7 @@ export function Pair({ onUser, onBack }: { onUser: (u: User) => void; onBack?: (
   async function finish(user: User) {
     setBusy(true); setError('')
     try {
-      await moveToServer(setCopying)
+      await moveToServer(user, setCopying)
       onUser(user)
     } catch (e) {
       setError(e instanceof ApiError && e.code === 'old-server'
@@ -76,7 +82,9 @@ export function Pair({ onUser, onBack }: { onUser: (u: User) => void; onBack?: (
     } catch (e) {
       setPairing(before.server ?? '', before.token ?? '')
       setBusy(false)
-      setError(e instanceof ApiError
+      // Whatever is in front of the server while it is down answers too: that is not its answer
+      const answered = fromServer(e) || (e instanceof ApiError && [404, 405].includes(e.status))
+      setError(e instanceof ApiError && answered
         ? (how !== 'code'
           ? (e.status === 404 ? t('This server does not allow passwords.')
             : e.status === 401 ? t('Wrong name or password.')

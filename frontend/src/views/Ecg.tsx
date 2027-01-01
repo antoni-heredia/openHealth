@@ -8,6 +8,7 @@ import { lang, num, t, tn } from '../i18n.ts'
 import { goBack, linkTo, navigate } from '../router.ts'
 import { Icon } from '../components/icons.tsx'
 import { Card, Empty, Group, Row, Screen, Spinner, Tile, useData } from '../components/ui.tsx'
+import { orNeedsServer } from '../components/SyncBar.tsx'
 import { isNative } from '../lib/native.ts'
 import { cleanEcg, decodeSamples } from '../../../core/ecg.ts'
 import { ECG_FIGURES, ECG_SOURCE_NAMES, QUALITY_COLORS, QUALITY_NAMES, type EcgFigure } from '../lib/ecgText.ts'
@@ -56,8 +57,9 @@ export function EcgView({ id }: { id: string }) {
   const [explain, setExplain] = useState<EcgFigure | null>(null)
   const s = data.data
   const clean = useMemo(() => (s ? cleanEcg(decodeSamples(s.samples), s.hz, s.unitUv) : null), [s])
-  useEffect(() => { if (s) setNote(s.note) }, [s])
-  if (data.error) return <Screen title={t('ECG')} back={() => goBack('/ecg')}><Card><div className="error">{t('Could not load. Try again.')}</div></Card></Screen>
+  // Not on every read: what the server brings meanwhile does not take away what is being typed
+  useEffect(() => { if (s) setNote(s.note) }, [s?.id, s?.note])
+  if (data.error && !s) return <Screen title={t('ECG')} back={() => goBack('/ecg')}><Card><div className="error">{orNeedsServer(data.error, t('Could not load. Try again.'))}</div></Card></Screen>
   if (!s || !clean) return <Spinner />
   const m = s.summary
   // Each figure explains itself when tapped; tapped again, it hides
