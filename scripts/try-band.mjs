@@ -446,7 +446,9 @@ if (token) {
     await row(p.page, 'H59_1A2B').click()
     await p.page.locator('.error').first().waitFor({ timeout: 20_000 })
     await p.shot('band-cut')
-    const kept = (await get('/api/v1/sleeps')).nights
+    // What came before the cut is in the phone's copy, and goes up by itself just after
+    let kept = []
+    for (let i = 0; i < 50 && kept.length < 7; i++) { kept = (await get('/api/v1/sleeps')).nights; if (kept.length < 7) await p.page.waitForTimeout(200) }
     assert.ok(kept.length >= 7, `${kept.length} nights`)
     p.world.cutAfter = Infinity
     p.world.online = false

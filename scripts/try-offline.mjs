@@ -235,8 +235,25 @@ await step('phone: the scale, the monitor and the band without the server, close
 })
 await step('phone: deleted and undone without the server, and a note, as they end', async () => {
   const last = (await ask(mine, '/api/v1/measurements')).measurements.find(m => m.value.kg === 70)
-  await server('proxy')
+  p.page.on('dialog', d => d.accept())
+  const remove = async kg => {
+    await p.page.getByRole('button', { name: 'Seleccionar' }).click()
+    await row(p.page, kg).click()
+    await p.page.getByRole('button', { name: 'Borrar 1 medida' }).click()
+    await p.page.getByText('1 medida borrada').waitFor()
+  }
+  // Deleted there too, then the server goes: undone here, it comes back on the server, as the same one
   await p.go('/weight')
+  await remove('70,0')
+  await has(mine, [70.2, '118/76'])
+  await server('proxy')
+  await p.page.getByRole('button', { name: 'Deshacer' }).click()
+  await row(p.page, '70,0').waitFor()
+  // Deleted without the server, for good
+  await remove('70,2')
+  await p.shot('phone-deleted')
+  await p.go('/weight')
+  assert.equal(await row(p.page, '70,2').count(), 0)
   await row(p.page, '70,0').click()
   await p.page.getByRole('dialog').getByLabel('Nota').fill('En ayunas')
   await p.page.getByRole('dialog').getByRole('button', { name: 'Hecho' }).click()
@@ -244,7 +261,7 @@ await step('phone: deleted and undone without the server, and a note, as they en
   await server('up')
   await p.go('/')
   await until(async () => assert.equal((await ask(mine, `/api/v1/measurements/${last.id}`)).note, 'En ayunas'))
-  await has(mine, [70.2, 70, '118/76'])
+  await has(mine, [70, '118/76'])
 })
 await step('phone: one the server no longer accepts keeps everything and says so; connected again, it goes up', async () => {
   // Signed out everywhere: only that takes a phone's token away
@@ -263,7 +280,7 @@ await step('phone: one the server no longer accepts keeps everything and says so
   await p.page.getByLabel('Contraseña').fill(PASSWORD)
   await p.page.locator('form button.btn[type=submit], form button.btn:not([type=button])').last().click()
   await p.page.locator('.tabs').waitFor()
-  await has(other.token, [70.2, 70, '118/76', 69.8])
+  await has(other.token, [70, '118/76', 69.8])
   assert.equal(await bar(p.page).count(), 0)
 })
 await p.close()
