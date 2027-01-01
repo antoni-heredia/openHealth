@@ -23,8 +23,9 @@ core/       shared TypeScript, no dependencies: measurements.ts (types, checks),
 api/        server.js (node:http, routes as keys of one object), db.js (node:sqlite), auth.js and friends (ported
             from openGym through openRunning), profile.js, measurements.js; schema.sql, openapi.yaml; test/
 frontend/   React 19 + Vite + TypeScript: src/views (one per screen), src/components, src/lib, api.ts, endpoints.ts
-            src/lib/local.ts answers the api's routes on the phone (standalone mode), lib/sync.ts moves everything to
-            a server and back, lib/devices.ts turns the radio's bytes into readings, lib/native.ts is the bridge
+            src/lib/local.ts answers the api's routes on the device; lib/replica.ts is the device's copy of a server's
+            account, which every screen reads and writes (docs/ARCHITECTURE.md#without-the-server); lib/sync.ts moves a
+            phone on its own to a server and back, lib/devices.ts turns the radio's bytes into readings, lib/native.ts is the bridge
 frontend/android/  the Capacitor app; its Kotlin in app/src/main/java/com/toniheredia/openhealth/: ble/ (the scale's
             advertisements, the monitor's GATT, a plain radio for the bands; raw bytes only, read in core/) and health/ (Health Connect)
 firmware/ecg/  the ECG device (ESP32 + AD8232, PlatformIO): one environment and one boards/<board>.h per board;
@@ -48,7 +49,8 @@ The Android app: `scripts/android.sh build | test | install [IP:PORT] | apk` (a 
 the signed one a release carries). Without
 the devices, try the phone screens in a browser by mocking Capacitor's bridge (`window.androidBridge` and
 `window.Capacitor.PluginHeaders`, then Capacitor's native-bridge.js), with a fake scale and monitor that send the bytes
-the real ones would. `scripts/try-band.sh` does it for the band, against the test copy, and leaves screenshots.
+the real ones would. `scripts/try-band.sh` does it for the band and `scripts/try-offline.sh` for the app without its server,
+against the test copy, and leave screenshots (`scripts/fake-phone.mjs` is the phone).
 
 ## Branches, versions and releases
 
@@ -84,6 +86,8 @@ The whole process is [docs/RELEASING.md](docs/RELEASING.md). In short:
   fails otherwise; unbuilt routes carry `x-status: planned`).
 - **Every UI string through `t()`**, with its Spanish in `core/locales/es.ts`; the locale test fails otherwise, and
   also when a key is no longer used.
+- **Everything goes through `api`** (`frontend/src/api.ts`), never straight to the server, so it works without it. What only the
+  server can do says so (`components/SyncBar.tsx` NeedsServer). A row the server deletes for good leaves its mark in `dropped`.
 - **`core/` stays erasable TypeScript** with `.ts` imports and no dependencies.
 - **Bytes are read in `core/`, never in Kotlin.** The plugins hand over raw advertisements and indications; the
   parsers live in core/gatt.ts, core/xiaomi.ts and core/bands/ with tests, so they are the same everywhere.

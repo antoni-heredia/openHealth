@@ -1,6 +1,7 @@
 # Docs
 
 - [SELF_HOSTING.md](SELF_HOSTING.md): run it, settings, backups
+- [ARCHITECTURE.md](ARCHITECTURE.md): how the pieces fit, and how it works without the server
 - [DATA_MODEL.md](DATA_MODEL.md): the tables and what each reading holds
 - [HEALTH.md](HEALTH.md): how readings are interpreted, with sources
 - [BANDS.md](BANDS.md): the bands it reads, and how to add one

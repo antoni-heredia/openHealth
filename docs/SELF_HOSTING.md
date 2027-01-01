@@ -30,7 +30,8 @@ used. That first account is the admin: it makes the invites for everyone else (Y
 The Android app reads the Xiaomi scale and a standard Bluetooth blood-pressure monitor, and Health Connect. It works on
 its own (everything stays on the phone) or with this server: on the web, You → Phone app → Connect the phone app shows a
 QR code and a code valid for 10 minutes; in the app, Scan the QR code (or type the address and the code). Whatever the
-phone kept on its own goes to the server then. Build it with `scripts/android.sh build` (needs Docker only).
+phone kept on its own goes to the server then. With the server down or without coverage it goes on as usual, and what was done
+meanwhile goes up when it is back ([ARCHITECTURE.md](ARCHITECTURE.md#without-the-server)); the web does too, over https. Build it with `scripts/android.sh build` (needs Docker only).
 
 **Getting it and keeping it up to date.** Each release on GitHub carries the APK as `openHealth.apk`, so
 <https://github.com/antoni-heredia/openHealth/releases/latest/download/openHealth.apk> is always the latest (the web
@@ -69,7 +70,7 @@ docker compose cp api:/tmp/oh.db ./openhealth-backup.db
 ```
 
 To restore, stop the stack, put the copy in place as `data/openhealth.db` (removing `openhealth.db-wal` and
-`-shm`), and start it again.
+`-shm`), and start it again. What people's phones and browsers have that the copy does not goes up again by itself.
 
 ## Update
 

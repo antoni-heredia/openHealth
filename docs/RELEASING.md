@@ -90,6 +90,9 @@ scripts/test-copy.sh invite    # the first account's code (password sign-in is o
 scripts/test-copy.sh down      # stopped, its data gone
 ```
 
+On it, `scripts/try-band.sh` tries a band and `scripts/try-offline.sh` the app without its server, in a browser that believes it is
+a phone.
+
 Open it as `localhost` (its ORIGIN), not `127.0.0.1`, or the api refuses what the browser sends.
 
 ## The app with a newer or older server

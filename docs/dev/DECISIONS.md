@@ -49,3 +49,9 @@ everywhere and nothing else is coloured (docs/dev/DESIGN_SYSTEM.md).
 **D12. Today's cards belong to the person, not to the device.** Which show and their order are in the profile
 (`today_cards`), so choosing on the phone changes the web too. The server only checks their shape: a card it does not know is
 kept, so a newer app loses nothing on an older server, and a card that arrives later finds its place by itself.
+
+**D13. Each device has the whole account, and the server still decides.** With the server down the app threw people out, when
+what they had just measured mattered most. As in openRunning, the screens now read a copy on the device and changes go up
+later. Not its code as it is, though: there, what is here and not on the server was lost and is sent again; here the server
+may have it under another id or have said no, so the device takes the server's row. What the server deleted without a trace
+(a band's data, a stretch of sleep joined to another) now leaves a mark for the same reason (docs/ARCHITECTURE.md#without-the-server).

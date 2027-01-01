@@ -6,6 +6,19 @@ release's notes say what its betas brought too.
 
 ## Unreleased
 
+- openHealth works without its server, on the phone and on the web. Each device keeps its own copy of the account: everything can be
+  seen, measured, written, changed and deleted with the server down or without coverage, a line on top says so, and what was done
+  goes up once when it is back, together with what other devices did. You → Server has Sync now and says what is left to send.
+- The app no longer signs anyone out because the server does not answer. If the server itself ends the session, a browser asks to
+  sign in again and a phone keeps everything and offers to connect again.
+- A phone that was thrown out and went on with "On this phone only" joins its account by itself when the server answers, with
+  nothing twice. You → Server → Stay on this phone only leaves it as it is. Joining no longer puts the units and the composition
+  method the app comes with over the account's.
+- The web app opens with the server down (over https). What only the server can do says so: linking openGym, importing from Zepp
+  Life, reading a lab's PDF, passkeys and invites.
+- Deleting a band's data on one device deletes it on the others too. For the server: a new route, `GET /api/v1/sync`, and a new
+  table (the migration leaves a copy of the database first).
+
 ## 0.4.0-beta.17 — 2026-12-30
 
 - Activity: a run or a walk that Google Fit (or a watch) notices by itself while openRunning, openGym or openSlope is recording it is no longer shown or counted as a second session.
