@@ -159,7 +159,10 @@ await step('web: only the server\'s own word ends the session, and what was writ
   await w.page.reload()
   await w.page.getByRole('button', { name: 'Usar una contraseña' }).waitFor()
   await signIn(w.page, 'prueba')
+  // In the list: of two typed in the same minute, Today shows one
+  await w.page.goto(SERVER + '/weight')
   await w.page.getByText('80,7').first().waitFor()
+  await w.page.goto(SERVER)
   await has(first, [81.4, 80.9, '121/79', 80.7])
 })
 await step('web: signing out without the server asks first, and comes back to the same', async () => {
@@ -397,7 +400,6 @@ async function update() {
     await o.go('/')
     await o.page.getByText('77,7').first().waitFor()
     await type(o.page, 'Peso', '77,1')
-    await o.page.getByText('77,1').first().waitFor()
     await type(o.page, 'Tensión', 117, 72)
     await o.shot('update-offline')
     await o.go('/')
