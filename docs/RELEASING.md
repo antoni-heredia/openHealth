@@ -49,11 +49,10 @@ scripts/release.sh 0.4.0           # the stable release
 ```
 
 It sets the version, turns "Unreleased" into the version's section of `CHANGELOG.md` (with the date), commits
-`Release <version>`, tags `v<version>` and pushes both. Then it builds the signed APK from that commit
-(`scripts/android.sh apk`: the release key stays on the server, never on GitHub) and creates the GitHub release with
-`openHealth.apk` and `openHealth.apk.sha256` and the changelog section as its notes (a stable release also lists what
-its betas brought), and checks the published checksum is the APK's. It refuses a version that is not after the last
-one.
+`Release <version>`, tags `v<version>` and pushes both. It refuses a version that is not after the last one. The rest is GitHub's
+(`.github/workflows/apk.yml`): it builds the APK without the key, then **waits for the maintainer's approval** to sign it and
+publish the release with `openHealth.apk`, `openHealth.apk.sha256`, the changelog section as its notes (a stable release also lists
+what its betas brought) and the ECG's images.
 
 The tag makes CI build and publish the server's images (`.github/workflows/images.yml`):
 `ghcr.io/antoni-heredia/openhealth-api` and `openhealth-web`, tagged with the version and its channel (`:beta` for a
@@ -61,6 +60,22 @@ beta; `:latest` and `:beta` for a stable release).
 
 **When**: a beta whenever something is worth trying on a phone; a stable release when a change has been fine on the
 beta for a few days; a hotfix only when something is broken on the stable one.
+
+### The signing key
+
+Android only updates an app signed with the same key, so there is one, made once with `scripts/android.sh keystore`. GitHub has it
+in the **`release` environment**, never as a secret of the repository, which any workflow on any branch could use: the environment
+only takes `v*` tags and asks the maintainer each time, and the job that signs runs no npm and no Gradle. A secret can't be
+read back: keep a backup. The workflow refuses to publish with any other key than the one the phones know. To set it up:
+
+```sh
+repo=antoni-heredia/openHealth
+gh api -X PUT repos/$repo/environments/release --input - <<< "{\"reviewers\":[{\"type\":\"User\",\"id\":$(gh api user -q .id)}],\"deployment_branch_policy\":{\"protected_branches\":false,\"custom_branch_policies\":true}}"
+gh api -X POST repos/$repo/environments/release/deployment-branch-policies -f name='v*' -f type=tag
+cd ~/.local/share/openhealth-android
+base64 -w0 release.jks | gh secret set ANDROID_KEYSTORE --env release -R $repo
+sed -n 's/^storePassword=//p' release-signing.properties | tr -d '\n' | gh secret set ANDROID_KEYSTORE_PASSWORD --env release -R $repo
+```
 
 ## Production (server-legion)
 

@@ -9,6 +9,10 @@ on:
     paths: ['firmware/**']
   release:
     types: [published]
+  # From a release the apk workflow makes
+  workflow_call:
+    inputs:
+      tag: { type: string, required: true }
 
 permissions:
   contents: read
@@ -42,14 +46,15 @@ jobs:
           path: firmware/ecg/.pio/build/${{ matrix.board }}/openhealth-ecg-${{ matrix.board }}.bin
 
   release:
-    if: github.event_name == 'release'
+    if: github.event_name == 'release' || inputs.tag
     needs: [detector, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
-        with: { path: out, merge-multiple: true }
-      - run: gh release upload "${{ github.event.release.tag_name }}" out/*.bin --clobber -R "${{ github.repository }}"
+        with: { path: out, pattern: openhealth-ecg-*, merge-multiple: true }
+      - run: gh release upload "$TAG" out/*.bin --clobber -R "${{ github.repository }}"
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.event.release.tag_name }}

@@ -5,7 +5,8 @@
 #   scripts/android.sh test           the native unit tests
 #   scripts/android.sh install [IP:PORT]  build and install on a phone over wireless debugging (adb in the container)
 #   scripts/android.sh keystore       make the release key, once (kept in ~/.local/share/openhealth-android: BACK IT UP)
-#   scripts/android.sh apk            the signed APK of this checkout (scripts/release.sh publishes it: docs/RELEASING.md)
+#   scripts/android.sh apk            the signed APK of this checkout, with the release key here
+#   scripts/android.sh unsigned       the same without the signature (GitHub builds and signs a release's: docs/RELEASING.md)
 #   scripts/android.sh <command…>     anything else, inside the container at /app
 #
 # Gradle's cache lives in ~/.cache/openhealth-android (safe to delete); adb's key and the release key in
@@ -39,13 +40,19 @@ case "${1:-build}" in
     echo "Release key made: $data/release.jks (and its passwords in $signing). Back both up: without them no phone can update." ;;
   apk)
     # The signed APK of this checkout, as a release carries it: frontend/android/app/build/release-out/openHealth.apk and
-    # its .sha256. scripts/release.sh builds it from the release's tag and publishes it
+    # its .sha256. Releases get theirs from GitHub; this is for a phone, or for a day without GitHub's
     [ -f "$signing" ] || { echo "No release key: scripts/android.sh keystore first" >&2; exit 1; }
     run bash -c "$bundle && cd android && ./gradlew --console=plain assembleRelease"
     out="$root/frontend/android/app/build/release-out"; rm -rf "$out"; mkdir -p "$out"
     cp "$root/frontend/android/app/build/outputs/apk/release/app-release.apk" "$out/openHealth.apk"
     (cd "$out" && sha256sum openHealth.apk > openHealth.apk.sha256)
     echo "$out/openHealth.apk" ;;
+  unsigned)
+    # The release APK without its signature, for GitHub to build where the key is not (.github/workflows/apk.yml); then scripts/sign-apk.sh
+    run bash -c "$bundle && cd android && OH_SIGNING=/none ./gradlew --console=plain assembleRelease"
+    out="$root/frontend/android/app/build/release-out"; rm -rf "$out"; mkdir -p "$out"
+    cp "$root/frontend/android/app/build/outputs/apk/release/app-release-unsigned.apk" "$out/"
+    echo "$out/app-release-unsigned.apk" ;;
   release) echo 'Releases are made by scripts/release.sh <version> now (docs/RELEASING.md)' >&2; exit 1 ;;
   test) run bash -c "$bundle && cd android && ./gradlew --console=plain testDebugUnitTest" ;;
   install)

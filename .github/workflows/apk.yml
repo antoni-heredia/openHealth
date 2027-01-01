@@ -1,0 +1,86 @@
+# The phone app. On a branch that touches it: does it compile, and can it be signed. On a release's tag
+# (scripts/release.sh): the APK, signed, and the GitHub release that carries it. docs/RELEASING.md
+#
+# The key is in the "release" environment, which waits for the maintainer's approval and only takes v* tags. So nothing
+# that downloads code (npm, Gradle) runs where the key is, and the actions there are pinned to a commit.
+name: apk
+
+on:
+  push:
+    branches: ['**']
+    paths: ['frontend/android/**', 'scripts/android.sh', 'scripts/android/**', 'scripts/sign-apk.sh', '.github/workflows/apk.yml']
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - name: The tag is the version in it
+        if: github.ref_type == 'tag'
+        run: |
+          for f in frontend api; do [ "v$(jq -r .version $f/package.json)" = "$GITHUB_REF_NAME" ] || { echo "$f is not $GITHUB_REF_NAME"; exit 1; }; done
+          scripts/release-notes.sh "${GITHUB_REF_NAME#v}"
+      - run: scripts/android.sh unsigned
+      # So that a release's day is not the first time the signing runs
+      - name: It can be signed (with a key made here)
+        run: |
+          export ANDROID_KEYSTORE_PASSWORD=only-to-try
+          keytool -genkeypair -keystore try.jks -alias openhealth -keyalg RSA -keysize 2048 -dname CN=try -storepass "$ANDROID_KEYSTORE_PASSWORD" 2>/dev/null
+          ANDROID_KEYSTORE="$(base64 -w0 try.jks)" scripts/sign-apk.sh frontend/android/app/build/release-out/app-release-unsigned.apk try.apk
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: github.ref_type == 'tag'
+        with:
+          name: unsigned
+          path: frontend/android/app/build/release-out/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { name: unsigned, path: unsigned }
+      - name: Sign it
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          # Whose signature every APK so far carries (apksigner verify --print-certs): public, and the only one phones update to
+          CERTIFICATE: 7340c3fbd231d0699d682b048ebbcd2f73c810e3f39ea74c65fe22b883e34a8e
+        run: |
+          mkdir out
+          scripts/sign-apk.sh unsigned/app-release-unsigned.apk out/openHealth.apk "$CERTIFICATE"
+          cd out && sha256sum openHealth.apk > openHealth.apk.sha256
+      - name: Publish it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          scripts/release-notes.sh "$v" > notes.md
+          case "$v" in *-beta.*) kind=--prerelease ;; *) kind=--latest ;; esac
+          gh release create "v$v" out/openHealth.apk out/openHealth.apk.sha256 --title "openHealth $v" --notes-file notes.md --verify-tag "$kind"
+          # What the in-app updater reads is what was signed here
+          gh release download "v$v" --pattern 'openHealth.apk*' --dir published
+          cd published && sha256sum -c openHealth.apk.sha256 && cmp openHealth.apk ../out/openHealth.apk
+
+  # A release made by a workflow starts no other workflow: the ECG's images are asked for from here
+  firmware:
+    needs: release
+    permissions:
+      contents: write
+    uses: ./.github/workflows/firmware.yml
+    with: { tag: "${{ github.ref_name }}" }

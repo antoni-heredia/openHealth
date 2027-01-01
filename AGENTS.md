@@ -46,7 +46,7 @@ docker run --rm -u 1000:1000 -e HOME=/tmp -v "$PWD:/r" -w /r/frontend node:24-sl
 There is no Node on the server itself: run everything in those containers, as uid 1000 (or root-owned caches break).
 
 The Android app: `scripts/android.sh build | test | install [IP:PORT] | apk` (a container with the JDK and the SDK; `apk` is
-the signed one a release carries). Without
+signed with the release key, where it is). Without
 the devices, try the phone screens in a browser by mocking Capacitor's bridge (`window.androidBridge` and
 `window.Capacitor.PluginHeaders`, then Capacitor's native-bridge.js), with a fake scale and monitor that send the bytes
 the real ones would. `scripts/try-band.sh` does it for the band and `scripts/try-offline.sh` for the app without its server,
@@ -61,8 +61,8 @@ The whole process is [docs/RELEASING.md](docs/RELEASING.md). In short:
 - **Every change merged into `main` adds a line under "Unreleased" in `CHANGELOG.md`.** Don't touch the version:
   only `scripts/release.sh` changes it.
 - **A release is `scripts/release.sh <version>`** from `main`: `0.4.0-beta.1` is a beta (a GitHub pre-release, only for
-  whoever turned on "I want betas"), `0.4.0` the stable release for everyone. It tags, builds the signed APK here
-  (the key never goes to GitHub) and publishes it; the tag makes CI publish the server's images.
+  whoever turned on "I want betas"), `0.4.0` the stable release for everyone. It tags; the tag makes GitHub publish
+  the server's images and build the APK, which is signed and released once the maintainer approves it there.
 - **Release only when asked** (or when the owner's standing instructions say so): betas whenever something is worth
   trying on a phone, a stable release once a beta has been fine for a few days.
 - **Production runs a published version: `scripts/deploy.sh <version>`.** Never `docker compose up` in this

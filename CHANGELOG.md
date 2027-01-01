@@ -18,6 +18,7 @@ release's notes say what its betas brought too.
   Life, reading a lab's PDF, passkeys and invites.
 - Deleting a band's data on one device deletes it on the others too. For the server: a new route, `GET /api/v1/sync`, and a new
   table (the migration leaves a copy of the database first).
+- The APK of each release is built and signed by GitHub, once the maintainer approves it.
 
 ## 0.4.0-beta.17 — 2026-12-30
 
