@@ -6,6 +6,8 @@ release's notes say what its betas brought too.
 
 ## Unreleased
 
+## 0.4.0-beta.18 — 2027-01-01
+
 - openHealth works without its server, on the phone and on the web. Each device keeps its own copy of the account: everything can be
   seen, measured, written, changed and deleted with the server down or without coverage, a line on top says so, and what was done
   goes up once when it is back, together with what other devices did. You → Server has Sync now and says what is left to send.
